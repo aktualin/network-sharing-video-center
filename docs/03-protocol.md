@@ -1,0 +1,273 @@
+# 03 — Protokol Pesan
+
+Transport: WebSocket teks JSON di `ws://<ip>:8080/ws`. Satu koneksi per perangkat.
+
+## Amplop
+
+```json
+{ "v": 1, "type": "stats", "id": "uuid-v4", "token": "k7Qx…", "payload": { } }
+```
+
+- `v` — versi protokol, integer. Server menolak `v` ≠ 1 dengan `error {code: "UNSUPPORTED_VERSION"}`.
+- `type` — snake_case, lihat tabel.
+- `id` — UUID pesan; dipakai untuk korelasi (`pong.replyTo`, `show_response.replyTo`, `error.replyTo`).
+- `payload` — objek, boleh kosong `{}`.
+- `token` — opsional di amplop; `sessionToken` dari `hello_ack`. Wajib pada setiap pesan R→S setelah `hello_ack` (lihat di bawah). Bila ada, harus string. Field ini tidak ditulis ke JSON bila kosong.
+
+Pesan tanpa salah satu field wajib (`v`, `type`, `id`, `payload`) → `error {code: "BAD_MESSAGE"}`; sebelum `hello_ack`, pesan selain `hello` → `error {code: "NOT_AUTHENTICATED"}` + close.
+
+### Token per pesan
+
+- `hello` tidak membawa `token` (token baru diterima di `hello_ack`).
+- Setiap pesan R→S lain, termasuk `pong` dan `stats`, wajib membawa `token` yang sama dengan `sessionToken` milik **koneksi WebSocket itu**. Token dari koneksi lama (grace 60 s) hanya berlaku untuk HTTP; setelah reconnect, remote harus memakai token dari `hello_ack` yang baru.
+- Server membandingkan token dalam waktu konstan. Token kosong atau salah → `error {code: "NOT_AUTHENTICATED", replyTo: <id>}`, pesan **tidak** diproses, dan server mencatat peringatan ke Log tanpa nilai token.
+- Setelah 3 pesan berturut-turut dengan token kosong/salah, server menutup koneksi dengan close code `4003` (`invalid token`). Satu pesan bertoken benar mereset hitungan.
+- Remote menempelkan token di satu jalur kirim (`SignalingClient.send`). Pesan selain `hello` yang akan dikirim sebelum `hello_ack` diterima pada koneksi saat ini dibuang (log debug), karena server pasti menolaknya.
+- Pesan S→R tidak membawa `token`: server adalah endpoint tepercaya, dan remote hanya bicara ke server yang dipilihnya.
+- Nilai token tidak boleh ditulis ke log di sisi mana pun.
+
+## Enum
+
+| Enum | Nilai |
+|---|---|
+| `Role` | `source`, `operator` |
+| `StageStatus` | `on_air`, `preview`, `standby` |
+| `StreamKind` | `screen`, `camera`, `mic` |
+| `ContentType` | `screen`, `camera`, `mic`, `file`, `image`, `youtube` |
+| `QualityProfile` | `low`, `medium`, `high` |
+| `TransportMode` | `auto`, `udp_only`, `tcp_only`, `relay_only` |
+| `Transition` | `cut`, `fade` |
+| `ErrorCode` | `BAD_MESSAGE`, `UNSUPPORTED_VERSION`, `NOT_AUTHENTICATED`, `AUTH_FAILED`, `BLOCKED`, `FORBIDDEN`, `LIMIT_REACHED`, `NOT_FOUND`, `INTERNAL` |
+
+## Daftar Pesan
+
+Arah: `R→S` remote ke server, `S→R` server ke remote, `↔` dua arah.
+
+| type | Arah | Role pengirim | Ringkas |
+|---|---|---|---|
+| `hello` | R→S | — | pairing |
+| `hello_ack` | S→R | — | token + role + config awal |
+| `offer` | R→S | source/operator | SDP offer per `streamId` |
+| `answer` | S→R | — | SDP answer |
+| `ice` | ↔ | — | ICE candidate |
+| `stream_started` | R→S | source/operator | track mulai |
+| `stream_stop` | ↔ | — | hentikan stream (S→R = perintah) |
+| `ping` | S→R | — | `{t}` |
+| `pong` | R→S | — | `{t, replyTo}` |
+| `stats` | R→S | — | metrik WebRTC |
+| `config_update` | S→R | — | transport/ice/profil |
+| `quality_request` | S→R | — | profil kualitas target |
+| `stage_state` | S→R | — | status device di Stage |
+| `show_request` | R→S | source/operator | minta tampil |
+| `show_response` | S→R | — | hasil |
+| `control` | R→S | **operator** | kontrol player |
+| `stage_command` | R→S | **operator** | kontrol Stage |
+| `stage_snapshot` | S→R | — | state Stage penuh (untuk operator) |
+| `wallpaper_set` | R→S | **operator** | ganti wallpaper |
+| `youtube_open` | R→S | source/operator | buka YouTube |
+| `youtube_close` | R→S | source/operator | tutup YouTube |
+| `file_uploaded` | S→R | — | broadcast file baru |
+| `kick` | S→R | — | putus paksa |
+| `error` | S→R | — | kesalahan |
+
+## Detail & Contoh
+
+### `hello` (R→S)
+```json
+{ "pin": "4821", "deviceId": "a1b2…", "name": "Tablet Budi", "model": "Samsung SM-T510",
+  "osVersion": "Android 14", "appVersion": "1.0.0",
+  "capabilities": { "screen": true, "camera": true, "mic": true, "h264": true } }
+```
+Validasi: `pin` 4 digit; `deviceId` 8–64 char; `name` 1–40 char; `capabilities` boolean map.
+`deviceId` dibangkitkan sekali di remote (UUID) dan disimpan di `shared_preferences`; stabil antar sesi.
+
+### `hello_ack` (S→R)
+```json
+{ "sessionToken": "k7Qx…", "role": "source", "serverName": "MediaServer-PC",
+  "config": { "transportMode": "auto", "iceServers": [ { "urls": ["stun:stun.l.google.com:19302"] } ],
+              "defaultProfile": "medium", "maxStreams": 9 } }
+```
+`sessionToken` 32 byte random base64url. Di WebSocket, token wajib ditempel di setiap pesan R→S berikutnya pada koneksi ini (lihat "Token per pesan"). Untuk HTTP (`Authorization: Bearer`), token berlaku sampai koneksi putus + grace 60 s (untuk upload yang sedang berjalan saat reconnect).
+
+### `offer` / `answer` (↔)
+```json
+{ "streamId": "scr-1", "sdp": "v=0…", "sdpType": "offer" }
+```
+Satu `RTCPeerConnection` per device. `streamId` dipakai untuk mencocokkan track dengan `stream_started`. Renegosiasi (track baru) tetap memakai `offer` dengan `streamId` baru.
+
+### `ice` (↔)
+```json
+{ "streamId": "scr-1", "candidate": "candidate:…", "sdpMid": "0", "sdpMLineIndex": 0 }
+```
+Dalam mode `udp_only`/`tcp_only`, penerima **membuang** candidate yang protokolnya tidak sesuai (lihat `07-transport-modes.md`).
+
+### `stream_started` (R→S)
+```json
+{ "streamId": "scr-1", "kind": "screen", "width": 1280, "height": 720, "fps": 30, "hasAudio": false }
+```
+Server membuat entri ContentRegistry dengan `sourceId = "<deviceId>:<streamId>"`.
+
+### `stream_stop` (↔)
+```json
+{ "streamId": "scr-1", "reason": "user" }
+```
+S→R berarti perintah operator; remote wajib menghentikan track dan membalas `stream_stop` sendiri.
+
+### `ping` / `pong`
+```json
+{ "t": 1731200000000 }
+{ "t": 1731200000000, "replyTo": "<id ping>" }
+```
+Remote **wajib** membalas segera di handler pesan (bukan di isolate lain). Server menghitung RTT = now − t.
+
+### `stats` (R→S), tiap 2 s
+```json
+{ "streamId": "scr-1", "bitrateKbps": 1450, "fps": 29, "width": 1280, "height": 720,
+  "rttMs": 23, "lossPct": 0.4, "jitterMs": 6, "transport": "udp", "candidateType": "host",
+  "audioLevel": 0.12, "orientation": "landscape" }
+```
+
+### `config_update` (S→R)
+```json
+{ "transportMode": "tcp_only", "iceServers": [ { "urls": ["turn:10.0.0.5:3478?transport=tcp"], "username": "u", "credential": "p" } ],
+  "defaultProfile": "medium", "iceRestart": true }
+```
+`iceRestart: true` → remote melakukan `createOffer({iceRestart: true})` untuk semua stream aktif.
+
+### `quality_request` (S→R)
+```json
+{ "streamId": "scr-1", "profile": "low", "maxBitrateKbps": 600, "maxFps": 20, "scaleDown": 2.0 }
+```
+Remote menerapkan ke `RTCRtpSender.parameters.encodings[0]` lalu `setParameters`.
+
+### `stage_state` (S→R)
+```json
+{ "status": "on_air", "layoutId": "grid2x2",
+  "slots": [ { "sourceId": "a1b2:scr-1", "deviceId": "a1b2", "index": 0, "kind": "screen", "label": "Budi" } ],
+  "previewSlots": [] }
+```
+Dikirim hanya saat status device berubah. `status` = agregat: `on_air` jika ≥1 stream di Program, else `preview` jika ≥1 di Preview, else `standby`.
+
+`slots`/`previewSlots` berisi **hanya slot milik perangkat penerima** (per-device), agar
+remote bisa decides "ON AIR" tanpa perlu tahu semua slot server. `sourceId` =
+`"<deviceId>:<streamId>"` untuk live, `"file:<id>"`, `"yt:<videoId>"`.
+
+### `show_request` / `show_response`
+```json
+{ "streamId": "cam-1", "message": "Presentasi kelompok 2" }
+{ "replyTo": "<id request>", "approved": true, "target": "program", "slotIndex": 2 }
+```
+`target` ∈ `program`, `preview`, `null` (ditolak). Timeout 60 s → `approved: false, reason: "timeout"`.
+
+Untuk berkas upload atau YouTube (B9.6), kirim `sourceId` alih-alih `streamId`:
+```json
+{ "sourceId": "file:3f2a…", "message": "Video kelompok 2" }
+{ "sourceId": "yt:dQw4w9WgXcQ" }
+```
+`sourceId` hanya boleh `file:<id>` atau `yt:<videoId>` (maks 80 karakter) dan harus sudah terdaftar di server; bila tidak → `show_response {approved: false, reason: "not_found"}`. Sumber live selalu lewat `streamId` (server menyusun `<deviceId>:<streamId>` dari koneksi pengirim, jadi HP tidak bisa meminta stream milik HP lain).
+
+### `control` (R→S, operator)
+```json
+{ "sourceId": "file:abc123", "action": "seek", "value": 42.5 }
+```
+`action` ∈ `play`, `pause`, `stop`, `seek` (detik), `volume` (0–1.5), `loop` (bool), `mute` (bool).
+
+### `stage_command` (R→S, operator)
+```json
+{ "command": "assignSlot", "args": { "target": "preview", "slotIndex": 1, "sourceId": "a1b2:scr-1" } }
+```
+| command | args |
+|---|---|
+| `setLayout` | `target` (`preview`/`program`), `layoutId` |
+| `assignSlot` | `target`, `slotIndex`, `sourceId` (null = kosongkan) |
+| `swapSlots` | `target`, `a`, `b` |
+| `take` | `transition` |
+| `showSingle` | `sourceId` |
+| `recallScene` | `sceneId`, `target` |
+| `saveScene` | `name` |
+| `setMasterVolume` | `value` |
+| `setSourceVolume` | `sourceId`, `value`, `mute` |
+
+Server membalas `stage_snapshot` ke semua operator setelah perubahan.
+
+### `stage_snapshot` (S→R, operator)
+```json
+{ "preview": { "layoutId": "single", "slots": [ { "index": 0, "sourceId": null } ] },
+  "program": { "layoutId": "grid2x2", "slots": [ … ] },
+  "sources": [ { "sourceId": "a1b2:scr-1", "type": "screen", "deviceName": "Tablet Budi", "isLive": true } ],
+  "scenes": [ { "id": "s1", "name": "Pembukaan", "hotkey": 1 } ],
+  "audio": { "master": 1.0, "mode": "main_slot" } }
+```
+
+### `wallpaper_set` (R→S, operator)
+```json
+{ "fileId": "abc123" }
+```
+Balasan: `wallpaper_set` S→R `{ "ok": true }` atau `error`.
+
+### `youtube_open` / `youtube_close`
+```json
+{ "videoId": "dQw4w9WgXcQ", "title": "Opsional" }
+{ "videoId": "dQw4w9WgXcQ" }
+```
+`videoId` wajib cocok `^[A-Za-z0-9_-]{11}$`. `sourceId = "yt:<videoId>"`. Melebihi 2 aktif → `error LIMIT_REACHED`.
+
+### `file_uploaded` (S→R broadcast)
+```json
+{ "fileId": "abc123", "name": "video.mp4", "size": 10485760, "type": "file", "uploaderDeviceId": "a1b2" }
+```
+
+### `kick` (S→R)
+```json
+{ "reason": "operator" }
+```
+Server menutup koneksi setelah mengirim. `reason` ∈ `operator`, `blocked`, `server_shutdown`.
+
+### `error` (S→R)
+```json
+{ "code": "FORBIDDEN", "message": "stage_command requires operator role", "replyTo": "<id>" }
+```
+
+## HTTP
+
+| Method | Path | Auth | Keterangan |
+|---|---|---|---|
+| GET | `/health` | — | `{ok:true, name, version, devices}` |
+| GET | `/ws` | — | upgrade WebSocket |
+| POST | `/api/upload` | Bearer | multipart field `file`; `{ok, fileId, name, size}` |
+| GET | `/api/files` | Bearer | daftar file |
+| GET | `/api/files/:id` | Bearer | unduh/stream file (untuk thumbnail remote) |
+| DELETE | `/api/files/:id` | Bearer (operator) | hapus |
+
+`Authorization: Bearer <sessionToken>`. Token tak dikenal → 401. Role kurang → 403.
+
+## Otorisasi
+
+| Aksi | source | operator |
+|---|---|---|
+| Kirim stream, stats, show_request, youtube_open/close | ✓ | ✓ |
+| Upload file | ✓ | ✓ |
+| `control`, `stage_command`, `wallpaper_set`, DELETE file | ✗ | ✓ |
+| Menerima `stage_snapshot` | ✗ | ✓ |
+
+Role ditetapkan per `deviceId` oleh operator PC (persisten di config). Default `source`.
+
+## Pairing PIN
+
+- 4 digit, dibangkitkan acak saat server start; dapat digenerate ulang (semua koneksi lama tetap valid).
+- Salah 5× dari IP yang sama dalam 1 menit → IP ditolak 5 menit (`error AUTH_FAILED`, `retryAfterSec`).
+- Remote menyimpan `deviceId` + `serverId` yang pernah berhasil; saat reconnect tetap kirim PIN yang terakhir berhasil (server dapat menerima PIN lama untuk `deviceId` yang pernah berhasil selama ≤ 24 jam, konfigurasi `rememberPairing`).
+
+## Versi
+
+`v` dinaikkan hanya jika ada perubahan tak kompatibel. Field baru yang opsional tidak menaikkan versi; penerima mengabaikan field tak dikenal.
+
+## QR Pairing (cadangan mDNS)
+
+Server menampilkan QR (tombol **Tampilkan QR** di kartu PIN) berisi
+`nsvc://pair?host=<ip>&port=<port>&pin=<4 digit>&name=<nama server>`.
+Remote memindainya (`mobile_scanner`) lalu langsung mengirim `hello` dengan PIN
+tersebut. Parser/encoder ada di `features/pairing/pairing_qr.dart` (identik di
+kedua app); QR lain atau isi tidak valid diabaikan. QR memuat PIN, jadi
+perlakukan seperti PIN yang tampil di layar (ganti PIN bila QR terlihat orang
+yang tidak berhak).

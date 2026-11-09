@@ -14,7 +14,7 @@ konten, dan HP yang diberi peran operator juga bisa mengatur Stage.
 ```
 
 - `media_server`: Windows (target rilis), dikembangkan di macOS.
-- `media_remote`: Android (minSdk 23; share layar butuh Android 10+).
+- `media_remote`: Android 7.0+ (minSdk 24 dari default Flutter; share layar butuh Android 10+).
 
 > Status: semua fitur di bawah sudah ditulis dan lulus `flutter analyze` +
 > `flutter test`, tetapi **uji di perangkat asli belum dijalankan**. Lihat
@@ -46,8 +46,9 @@ konten, dan HP yang diberi peran operator juga bisa mengatur Stage.
 - 7 layout: single, side-by-side, grid2x2, grid3x3, pip-1, pip-3,
   spotlight-filmstrip. Slot memakai rect relatif, isi slot diseret dari daftar
   sumber.
-- Scene preset dengan hotkey **1–9** (di halaman Stage, memanggil scene ke
-  Program). Scene disimpan per `deviceId`, jadi tetap cocok setelah HP
+- Scene preset: di halaman Stage **1–9** memanggil scene ke Preview,
+  **Shift+1–9** langsung ke Program, **Ctrl/Cmd+S** menyimpan isi Preview
+  sebagai scene baru, **F11** menyalakan/mematikan output fullscreen. Scene disimpan per `deviceId`, jadi tetap cocok setelah HP
   reconnect. State Stage dan scene dipulihkan saat server dibuka ulang.
 - Sumber putus → slot menampilkan "Sinyal hilang", lalu dikosongkan setelah
   ±10 detik.
@@ -315,4 +316,4 @@ Belum diverifikasi di perangkat asli:
 
 Keputusan terbuka (lihat `TODO.md`): token saat ini diperiksa per koneksi
 WebSocket (sesuai `docs/03-protocol.md`), bukan di setiap pesan seperti di
-`CLAUDE.md`; dependensi `desktop_multi_window` masih ada tapi tidak dipakai.
+`CLAUDE.md`; dependensi `desktop_multi_window` sudah dihapus.

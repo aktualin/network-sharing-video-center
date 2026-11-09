@@ -76,7 +76,7 @@ class DevicesPage extends ConsumerWidget {
 }
 
 // Lebar kolom tetap agar baris tidak bergeser saat angka berubah.
-const _colWidths = <double>[0, 120, 70, 90, 70, 60, 80, 50, 90, 90, 90];
+const _colWidths = <double>[0, 120, 70, 90, 70, 60, 80, 50, 90, 104, 90];
 
 class _TableHeader extends StatelessWidget {
   const _TableHeader();

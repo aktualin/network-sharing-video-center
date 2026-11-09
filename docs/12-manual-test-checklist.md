@@ -1,0 +1,122 @@
+# 12 — Checklist Uji Manual & Performa (B11.3)
+
+Lembar kerja untuk uji di perangkat asli. Rencana dan alasan tiap skenario ada di
+[`10-testing.md`](10-testing.md); file ini adalah langkah yang dijalankan dan
+tempat mengisi hasil. Salin tabel hasil ke `TODO.md` setelah selesai.
+
+Isi kolom **Hasil** dengan ✅ / ❌ / ⚠️ dan catatan singkat. Simpan log server
+(halaman **Log → Ekspor .txt**) untuk setiap ❌.
+
+## 0. Persiapan
+
+- [ ] Server: build terbaru (`flutter run -d macos` atau zip Windows dari CI).
+- [ ] HP: APK terbaru (`flutter build apk --release`), data seluler **mati**.
+- [ ] Router: catat merek/model, Wi-Fi 2.4/5 GHz, AP isolation aktif/tidak.
+- [ ] Catat IP server, port 8080, PIN dari sidebar.
+- [ ] Performa: jalankan pencatat sebelum tiap konfigurasi:
+  - Windows: `powershell -ExecutionPolicy Bypass -File tools\perf_snapshot.ps1 -Label I3 -Seconds 120`
+  - macOS: `PID=<pid media_server> tools/perf_snapshot.sh I1 120`
+
+## 1. Integrasi (I1–I4)
+
+### I1 — Emulator + server macOS
+
+1. Emulator Android API 34, buka remote → **Masukkan alamat manual** `10.0.2.2:8080`, PIN.
+2. Kamera → tampil di halaman Konten & Perangkat (kolom Transport terisi, mis. `UDP host`).
+3. Mikrofon → VU meter bergerak.
+4. Stage: seret sumber ke Preview → **TAKE** (dan tombol Spasi) → Program.
+5. Banner HP berubah STANDBY → PREVIEW → ON AIR.
+
+| Langkah | Hasil | Catatan |
+|---|---|---|
+| Pairing PIN | | |
+| Kamera tampil + Transport terisi | | |
+| Mic + VU meter | | |
+| TAKE (tombol & Spasi) | | |
+| Banner HP 3 status | | |
+
+### I2 — 1 HP/tablet fisik + server macOS
+
+1. Remote menemukan server lewat mDNS (tanpa ketik IP).
+2. **Share Screen** → notifikasi foreground service muncul (Android 14+), layar tampil di server.
+3. Taruh di slot kecil (PiP) → log server `quality_request … low`; HP log `kualitas low`.
+4. Pindah ke slot utama → `high` (paling cepat 5 s setelah turun — hysteresis).
+5. **Minta Tampil** dari Home → antrean di Stage → Setujui → masuk Preview.
+6. **Kirim File**: video dari galeri (progress bar), lalu **Minta tampil** pada file → setujui → video diputar di slot.
+7. File mp3 → slot menampilkan ikon musik, audio terdengar.
+
+| Langkah | Hasil | Catatan |
+|---|---|---|
+| mDNS | | |
+| Share screen + foreground service | | |
+| quality_request turun/naik | | |
+| Minta Tampil (live) | | |
+| Upload galeri + Minta tampil (file) | | |
+| mp3 di slot | | |
+
+### I3 — 4 HP + server Windows
+
+1. Layout grid2x2 di Program, 4 HP live.
+2. Simpan scene 1–3 dengan hotkey; tekan 1/2/3 di Stage.
+3. Mixer: master & per sumber, mute.
+4. YouTube dari HP (butuh internet di PC) → **Minta tampil** → Setujui → video main (mute di awal).
+5. Wallpaper: HP operator mengirim `wallpaper_set` gambar upload → wallpaper Windows berganti.
+6. Output fullscreen ke monitor 2, Esc untuk keluar.
+
+| Langkah | Hasil | Catatan |
+|---|---|---|
+| grid2x2 4 HP | | |
+| Scene + hotkey | | |
+| Mixer | | |
+| YouTube embed | | |
+| Wallpaper Windows | | |
+| Output monitor 2 | | |
+
+### I4 — 9 HP + server Windows (performa)
+
+1. grid3x3, semua live. Jalankan `perf_snapshot.ps1 -Label I4-grid3x3 -Seconds 300`.
+2. Halaman Jaringan: budget 25 Mbps → cek total bitrate masuk (Beranda) ≤ budget.
+3. Pindah ke spotlight-filmstrip, lalu pip-3, ulangi pencatatan.
+4. Halaman Konten: maks 6 preview live; jumlah renderer (status pool) tidak terus naik.
+
+## 2. Skenario gagal (F1–F12)
+
+| ID | Langkah singkat | Harapan | Hasil |
+|---|---|---|---|
+| F1 | Tutup app HP saat ON AIR | slot "Sinyal hilang" → kosong ±10 s | |
+| F2 | Matikan Wi-Fi HP 8 s, nyalakan | WS reconnect ≤ 5 s, ICE restart / PC baru, slot tetap, ON AIR kembali | |
+| F3 | Restart server | HP reconnect, PIN lama diterima, stream dikirim ulang, stage.json pulih | |
+| F4 | Tolak izin kamera/mic/notif | pesan jelas, tidak crash, bisa dicoba lagi | |
+| F5 | Ganti mode transport saat 4 stream | **Terapkan ke perangkat aktif** → Transport berubah ≤ 4 s | |
+| F6 | Ganti scene 10× dalam 5 s | renderer kembali ke baseline, UI responsif | |
+| F7 | 3 HP Minta Tampil bersamaan | antrean berurutan, semua dibalas | |
+| F8 | PIN salah 5× | lockout 5 menit + `retryAfterSec` | |
+| F9 | Upload 2.1 GB | 413, tidak ada file sisa di `uploads/` | |
+| F10 | HP ke-10 saat maxStreams=9 | `LIMIT_REACHED` | |
+| F11 | Relay only, TURN dimatikan | gagal dengan pesan jelas di HP & Log | |
+| F12 | Cabut monitor 2 saat output | jendela kembali ke monitor utama | |
+
+Tambahan dari implementasi:
+
+| ID | Langkah | Harapan | Hasil |
+|---|---|---|---|
+| F13 | Upload di HP lalu **Minta tampil** untuk file yang sudah dihapus operator | `show_response` ditolak `not_found`, HP menampilkan "Ditolak" | |
+| F14 | Halaman Log → cari "pin" / "token" setelah semua uji | tidak ada PIN/token terbaca (tersamar `***`) | |
+| F15 | Tes ICE server (STUN coturn LAN) di halaman Jaringan | "STUN menjawab (x ms)" | |
+
+## 3. Tabel performa
+
+| Stream | Layout | Profil (main/kecil) | CPU % | GPU % | RAM MB | Bitrate total | fps Program | Latensi | Hasil |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | single | high | | | | | | | |
+| 4 | grid2x2 | low ×4 | | | | | | | |
+| 4 | pip3 | high + low ×3 | | | | | | | |
+| 9 | grid3x3 | low ×9 | | | | | | | |
+| 9 | spotlight | high + low ×8 | | | | | | | |
+
+Latensi glass-to-glass: stopwatch di layar HP difoto bersamaan dengan TV/monitor
+output; selisih angka = latensi.
+
+**Batas keras jumlah stream** (CLAUDE.md) ditetapkan dari tabel ini: ambil
+jumlah stream terbesar dengan CPU < 70 %, fps Program ≥ 25, dan latensi < 300 ms,
+lalu isi `maxStreams` default dan tulis keputusan itu di `docs/06-streaming-quality.md`.

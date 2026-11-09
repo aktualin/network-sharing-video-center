@@ -37,6 +37,9 @@ class SignalingHub {
   static const attemptWindow = Duration(minutes: 1);
   static const pairingMemory = Duration(hours: 24);
 
+  /// Pesan tanpa/dengan token salah berturut-turut sebelum koneksi ditutup (4003).
+  static const maxInvalidTokens = 3;
+
   /// Type yang hanya boleh dikirim role operator.
   static const operatorOnly = {
     MessageType.control,
@@ -54,7 +57,8 @@ class SignalingHub {
   /// Cari device dari sessionToken (untuk otorisasi HTTP).
   WsConnection? byToken(String token) {
     for (final c in _byDevice.values) {
-      if (c.sessionToken == token) return c;
+      final t = c.sessionToken;
+      if (t != null && constantTimeEquals(t, token)) return c;
     }
     return _recentTokens[token];
   }
@@ -124,6 +128,32 @@ class SignalingHub {
           code: ErrorCode.badMessage, message: 'sudah terautentikasi', replyTo: msg.id));
       return;
     }
+
+    // Token per pesan: setiap pesan setelah hello_ack wajib membawa
+    // sessionToken koneksi ini. Nilai token tidak pernah ditulis ke log.
+    final token = msg.token;
+    if (token == null || !constantTimeEquals(token, conn.sessionToken!)) {
+      conn.invalidTokenCount++;
+      conn.send(SignalMessage.error(
+        code: ErrorCode.notAuthenticated,
+        message: token == null ? 'token wajib' : 'token tidak valid',
+        replyTo: msg.id,
+      ));
+      _log.warn(
+        LogSource.signaling,
+        '${msg.type.wire} ditolak: token ${token == null ? 'kosong' : 'tidak valid'} '
+        '(${conn.invalidTokenCount}/$maxInvalidTokens)',
+        deviceId: conn.deviceId,
+      );
+      if (conn.invalidTokenCount >= maxInvalidTokens) {
+        _log.warn(LogSource.signaling, 'koneksi ditutup: token tidak valid berulang',
+            deviceId: conn.deviceId);
+        await conn.close(4003, 'invalid token');
+        _onClose(conn);
+      }
+      return;
+    }
+    conn.invalidTokenCount = 0;
 
     if (operatorOnly.contains(msg.type) && conn.role != Role.operator) {
       conn.send(SignalMessage.error(
@@ -341,6 +371,19 @@ class SignalingHub {
     final bytes = List<int>.generate(32, (_) => _rng.nextInt(256));
     return base64Url.encode(bytes).replaceAll('=', '');
   }
+}
+
+/// Bandingkan dua string dalam waktu yang tidak bergantung pada posisi
+/// karakter pertama yang berbeda (mencegah timing attack pada token).
+bool constantTimeEquals(String a, String b) {
+  final x = utf8.encode(a);
+  final y = utf8.encode(b);
+  var diff = x.length ^ y.length;
+  final n = x.length < y.length ? x.length : y.length;
+  for (var i = 0; i < n; i++) {
+    diff |= x[i] ^ y[i];
+  }
+  return diff == 0;
 }
 
 class _PinAttempts {

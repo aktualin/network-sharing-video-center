@@ -22,9 +22,10 @@ class TestClient {
     ch.stream.listen(
       (d) {
         final m = SignalMessage.decode(d as String);
+        if (m.type == MessageType.helloAck) token = m.str('sessionToken');
         // Jawab ping server supaya koneksi tidak kicked.
         if (m.type == MessageType.ping) {
-          ch.sink.add(SignalMessage.pong(t: m.integer('t') ?? 0, replyTo: m.id).encode());
+          send(SignalMessage.pong(t: m.integer('t') ?? 0, replyTo: m.id));
         }
         if (_waiter != null && !_waiter!.isCompleted) {
           _waiter!.complete(m);
@@ -41,7 +42,13 @@ class TestClient {
   final _buffer = <SignalMessage>[];
   Completer<SignalMessage>? _waiter;
 
-  void send(SignalMessage m) => ch.sink.add(m.encode());
+  /// sessionToken dari hello_ack; ditempel ke setiap pesan selain hello.
+  String? token;
+
+  void send(SignalMessage m) {
+    final t = token;
+    ch.sink.add((m.type != MessageType.hello && t != null ? m.withToken(t) : m).encode());
+  }
 
   Future<SignalMessage> next({Duration timeout = const Duration(seconds: 3)}) {
     if (_buffer.isNotEmpty) return Future.value(_buffer.removeAt(0));

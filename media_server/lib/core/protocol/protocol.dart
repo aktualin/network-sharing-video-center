@@ -175,12 +175,22 @@ class SignalMessage {
     required this.payload,
     String? id,
     this.v = protocolVersion,
+    this.token,
   }) : id = id ?? _newId();
 
   final int v;
   final MessageType type;
   final String id;
   final Json payload;
+
+  /// `sessionToken` dari `hello_ack`. Wajib pada setiap pesan remote → server
+  /// setelah `hello_ack` (kecuali `hello`). Pesan server → remote tidak
+  /// membawanya. Jangan pernah ditulis ke log.
+  final String? token;
+
+  /// Salinan pesan ini (id sama) dengan [token] terpasang.
+  SignalMessage withToken(String token) =>
+      SignalMessage(type: type, payload: payload, id: id, v: v, token: token);
 
   static int _counter = 0;
   static String _newId() {
@@ -190,7 +200,13 @@ class SignalMessage {
     return '$t-${_counter.toRadixString(36)}';
   }
 
-  Json toJson() => {'v': v, 'type': type.wire, 'id': id, 'payload': payload};
+  Json toJson() => {
+        'v': v,
+        'type': type.wire,
+        'id': id,
+        'token': ?token,
+        'payload': payload,
+      };
 
   String encode() => jsonEncode(toJson());
 
@@ -220,11 +236,16 @@ class SignalMessage {
     if (payload is! Map) {
       throw ProtocolException(ErrorCode.badMessage, 'field "payload" wajib objek');
     }
+    final token = json['token'];
+    if (token != null && token is! String) {
+      throw ProtocolException(ErrorCode.badMessage, 'field "token" wajib string');
+    }
     final msg = SignalMessage(
       v: v,
       type: type,
       id: id,
       payload: Map<String, dynamic>.from(payload),
+      token: token as String?,
     );
     msg.validatePayload();
     return msg;

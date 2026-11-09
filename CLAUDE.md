@@ -25,7 +25,7 @@ Aturan kerja:
 ## Stack
 
 - **Umum:** Flutter/Dart, Riverpod, `flutter_webrtc` (satu PeerConnection per perangkat).
-- **Server:** `shelf`, `shelf_router`, `shelf_web_socket`, `shelf_multipart`, `nsd`, `media_kit`, `window_manager`, `screen_retriever`, `desktop_multi_window`, `fluent_ui`, `flutter_acrylic`, `webview_windows`, `ffi` (wallpaper Windows), `qr_flutter` (QR pairing cadangan mDNS).
+- **Server:** `shelf`, `shelf_router`, `shelf_web_socket`, `shelf_multipart`, `nsd`, `media_kit`, `window_manager`, `screen_retriever`, `fluent_ui`, `flutter_acrylic`, `webview_windows`, `ffi` (wallpaper Windows), `qr_flutter` (QR pairing cadangan mDNS).
 - **Remote:** `web_socket_channel`, `dio`, `file_picker`, `permission_handler`, `device_info_plus`, `shared_preferences`, `nsd`, `mobile_scanner` (pindai QR pairing saat mDNS gagal).
 - **Jaringan:** HTTP dan WebSocket `/ws` di port **8080**. mDNS `_mediaserver._tcp`. TURN (coturn) port 3478 dengan relay 49160 sampai 49200, opsional.
 

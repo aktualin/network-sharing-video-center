@@ -14,6 +14,31 @@ void main() {
       expect(back.payload['t'], 123);
     });
 
+    test('token ikut round-trip; withToken mempertahankan id', () {
+      final m = SignalMessage.ping(t: 1).withToken('tok-abc');
+      final json = m.toJson();
+      expect(json['token'], 'tok-abc');
+      final back = SignalMessage.decode(m.encode());
+      expect(back.token, 'tok-abc');
+      expect(back.id, m.id);
+      expect(back.payload['t'], 1);
+    });
+
+    test('token null tidak ditulis ke JSON', () {
+      final m = SignalMessage.ping(t: 1);
+      expect(m.token, isNull);
+      expect(m.toJson().containsKey('token'), isFalse);
+      expect(SignalMessage.decode(m.encode()).token, isNull);
+    });
+
+    test('token bukan string ditolak dengan BAD_MESSAGE', () {
+      final json = {'v': 1, 'type': 'ping', 'id': 'x', 'token': 5, 'payload': {'t': 1}};
+      expect(
+        () => SignalMessage.fromJson(json),
+        throwsA(isA<ProtocolException>().having((e) => e.code, 'code', ErrorCode.badMessage)),
+      );
+    });
+
     test('versi tidak didukung ditolak', () {
       final json = {'v': 2, 'type': 'ping', 'id': 'x', 'payload': {'t': 1}};
       expect(

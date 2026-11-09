@@ -61,6 +61,9 @@ class SignalingClient extends Notifier<SignalingStatus> {
   String? _pin;
   String? _token;
   Role? _role;
+
+  /// True setelah `hello_ack` diterima pada koneksi saat ini.
+  bool _sessionReady = false;
   int _attempt = 0;
 
   /// Handler per tipe pesan, dipakai fitur lain (WebRTC, studio, upload).
@@ -123,6 +126,7 @@ class SignalingClient extends Notifier<SignalingStatus> {
     if (host == null || port == null) return false;
 
     final uri = Uri.parse('ws://$host:$port/ws');
+    _sessionReady = false;
     try {
       final channel = WebSocketChannel.connect(uri);
       await channel.ready;
@@ -233,6 +237,7 @@ class SignalingClient extends Notifier<SignalingStatus> {
 
   void _onHelloAck(SignalMessage msg) {
     _token = msg.str('sessionToken');
+    _sessionReady = _token != null && _token!.isNotEmpty;
     _role = Role.fromWire(msg.str('role'));
     final serverName = msg.str('serverName');
     final config = msg.payload['config'];
@@ -332,12 +337,25 @@ class SignalingClient extends Notifier<SignalingStatus> {
   // API
   // -------------------------------------------------------------------------
 
-  /// Kirim pesan ke server.
+  /// Kirim pesan ke server. Semua pesan keluar lewat sini.
+  ///
+  /// Setiap pesan selain `hello` diberi `token` sesi dari `hello_ack`. Pesan
+  /// selain `hello` yang dikirim sebelum `hello_ack` dibuang (server akan
+  /// menolaknya dan menutup koneksi).
   bool send(SignalMessage msg) {
     final channel = _channel;
     if (channel == null) return false;
+    var out = msg;
+    if (msg.type != MessageType.hello) {
+      final token = _token;
+      if (!_sessionReady || token == null) {
+        _log.debug(LogSource.signaling, '${msg.type.wire} dibuang: belum ada hello_ack');
+        return false;
+      }
+      out = msg.withToken(token);
+    }
     try {
-      channel.sink.add(jsonEncode(msg.toJson()));
+      channel.sink.add(jsonEncode(out.toJson()));
       return true;
     } catch (e) {
       _log.warn(LogSource.signaling, 'gagal kirim ${msg.type.wire}: $e');
@@ -356,6 +374,7 @@ class SignalingClient extends Notifier<SignalingStatus> {
   Role? get role => _role;
 
   Future<void> _teardown({bool keepTimer = false}) async {
+    _sessionReady = false;
     _countdownTimer?.cancel();
     _countdownTimer = null;
     if (!keepTimer) {

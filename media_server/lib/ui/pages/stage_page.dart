@@ -43,21 +43,34 @@ class _StagePageState extends ConsumerState<StagePage> {
 
     return Focus(
       autofocus: true,
-      // Spasi = TAKE; hotkey 1-9 memanggil scene yang disimpan dengan hotkey tersebut.
       onKeyEvent: (node, event) {
         if (event is! KeyDownEvent) return KeyEventResult.ignored;
-        // Spasi = TAKE (docs/10: widget test StagePage).
-        if (event.logicalKey == LogicalKeyboardKey.space) {
+        final keyboard = HardwareKeyboard.instance;
+        final key = event.logicalKey;
+        // Shortcut halaman Stage (docs/09, FR-82).
+        if (key == LogicalKeyboardKey.space) {
           ref.read(stageControllerProvider.notifier).take();
           return KeyEventResult.handled;
         }
-        final label = event.logicalKey.keyLabel;
-        if (label.length != 1) return KeyEventResult.ignored;
-        final digit = int.tryParse(label);
-        if (digit == null || digit < 1 || digit > 9) return KeyEventResult.ignored;
+        if (key == LogicalKeyboardKey.f11) {
+          ref.read(outputManagerProvider.notifier).toggle();
+          return KeyEventResult.handled;
+        }
+        if (key == LogicalKeyboardKey.keyS &&
+            (keyboard.isControlPressed || keyboard.isMetaPressed)) {
+          _saveSceneFromPreview();
+          return KeyEventResult.handled;
+        }
+        // 1–9 → scene ke Preview, Shift+1–9 → langsung ke Program. Pakai
+        // tombol fisik karena Shift mengubah karakter (mis. Shift+1 = "!").
+        final digit = _digitOf(event.physicalKey);
+        if (digit == null) return KeyEventResult.ignored;
         final scene = ref.read(sceneRegistryProvider.notifier).byHotkey(digit);
         if (scene == null) return KeyEventResult.ignored;
-        _recallScene(scene);
+        _recallScene(
+          scene,
+          target: keyboard.isShiftPressed ? StageBusId.program : StageBusId.preview,
+        );
         return KeyEventResult.handled;
       },
       child: ScaffoldPage(
@@ -152,9 +165,41 @@ class _StagePageState extends ConsumerState<StagePage> {
     );
   }
 
-  void _recallScene(Scene scene) {
+  void _recallScene(Scene scene, {StageBusId target = StageBusId.program}) {
     final controller = ref.read(stageControllerProvider.notifier);
-    controller.recallScene(scene, StageBusId.program, _resolveSource);
+    controller.recallScene(scene, target, _resolveSource);
+    ref.read(stageCommandServiceProvider).broadcastSnapshot();
+  }
+
+  static const _digitKeys = [
+    PhysicalKeyboardKey.digit1, PhysicalKeyboardKey.digit2, PhysicalKeyboardKey.digit3,
+    PhysicalKeyboardKey.digit4, PhysicalKeyboardKey.digit5, PhysicalKeyboardKey.digit6,
+    PhysicalKeyboardKey.digit7, PhysicalKeyboardKey.digit8, PhysicalKeyboardKey.digit9,
+  ];
+  static const _numpadKeys = [
+    PhysicalKeyboardKey.numpad1, PhysicalKeyboardKey.numpad2, PhysicalKeyboardKey.numpad3,
+    PhysicalKeyboardKey.numpad4, PhysicalKeyboardKey.numpad5, PhysicalKeyboardKey.numpad6,
+    PhysicalKeyboardKey.numpad7, PhysicalKeyboardKey.numpad8, PhysicalKeyboardKey.numpad9,
+  ];
+
+  static int? _digitOf(PhysicalKeyboardKey key) {
+    final i = _digitKeys.indexOf(key);
+    if (i >= 0) return i + 1;
+    final j = _numpadKeys.indexOf(key);
+    return j >= 0 ? j + 1 : null;
+  }
+
+  /// Ctrl/Cmd+S: simpan isi Preview sebagai scene baru (docs/09).
+  void _saveSceneFromPreview() {
+    final scenes = ref.read(sceneRegistryProvider);
+    final scene = sceneFromState(
+      id: 's${DateTime.now().millisecondsSinceEpoch}',
+      name: 'Scene ${scenes.length + 1}',
+      state: ref.read(stageControllerProvider),
+      bus: 'preview',
+    );
+    ref.read(sceneRegistryProvider.notifier).add(scene);
+    ref.read(sceneStoreProvider).schedule(ref.read(sceneRegistryProvider));
     ref.read(stageCommandServiceProvider).broadcastSnapshot();
   }
 

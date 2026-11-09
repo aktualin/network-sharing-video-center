@@ -115,6 +115,8 @@ void main() {
     expect(hello.str('pin'), '1234');
     expect(hello.str('deviceId'), isNotNull);
     expect(hello.payload['capabilities'], isA<Map>());
+    // hello dikirim sebelum hello_ack: tidak membawa token.
+    expect(hello.token, isNull);
 
     // Config dari hello_ack tersimpan.
     final config = container.read(remoteConfigProvider);
@@ -150,6 +152,56 @@ void main() {
     await waitFor(() => server.received.any((m) => m.type == MessageType.pong));
     final pong = server.received.firstWhere((m) => m.type == MessageType.pong);
     expect(pong.integer('t'), 123456);
+    // Pesan setelah hello_ack membawa token sesi.
+    expect(pong.token, 'token-123456');
+  });
+
+  test('pesan lewat send() setelah hello_ack membawa token', () async {
+    final server = await FakeServer.start();
+    server.onMessage((msg, s) {
+      if (msg.type == MessageType.hello) {
+        s.send(SignalMessage.helloAck(
+          sessionToken: 'token-xyz789',
+          role: Role.source,
+          serverName: 'S',
+          config: const {},
+        ));
+      }
+    });
+
+    final container = makeContainer();
+    addTearDown(() async {
+      container.dispose();
+      await server.close();
+    });
+
+    final client = container.read(signalingClientProvider.notifier);
+    await client.connect(host: '127.0.0.1', port: server.socketPort, pin: '1234');
+    await waitFor(() => container.read(signalingClientProvider).isConnected);
+
+    expect(client.send(SignalMessage.showRequest(message: 'halo')), isTrue);
+    await waitFor(() => server.received.any((m) => m.type == MessageType.showRequest));
+    final m = server.received.firstWhere((m) => m.type == MessageType.showRequest);
+    expect(m.token, 'token-xyz789');
+    expect(server.received.firstWhere((m) => m.type == MessageType.hello).token, isNull);
+  });
+
+  test('pesan sebelum hello_ack dibuang (tidak dikirim)', () async {
+    final server = await FakeServer.start();
+    // Server sengaja tidak membalas hello.
+    final container = makeContainer();
+    addTearDown(() async {
+      container.dispose();
+      await server.close();
+    });
+
+    final client = container.read(signalingClientProvider.notifier);
+    await client.connect(host: '127.0.0.1', port: server.socketPort, pin: '1234');
+    await waitFor(() => server.received.any((m) => m.type == MessageType.hello));
+
+    expect(client.send(SignalMessage.showRequest(message: 'terlalu cepat')), isFalse);
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    expect(server.received.map((m) => m.type), [MessageType.hello]);
   });
 
   test('kick dari server membuat state kicked', () async {

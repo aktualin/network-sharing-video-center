@@ -1,0 +1,87 @@
+# 06 — Strategi Kualitas Streaming Multi-Source
+
+Konteks: hingga 9 HP mengirim ke satu PC. Bottleneck utama adalah **decode di PC** dan **total bitrate Wi-Fi**, bukan encode di HP.
+
+## Codec
+
+- Utamakan **H.264** (hardware encoder di hampir semua Android, hardware decoder di PC). Fallback VP8.
+- Remote: setelah `addTrack`, panggil `transceiver.setCodecPreferences` dengan H.264 di depan jika tersedia (`RTCRtpSender.getCapabilities('video')`). Jika API tidak tersedia di versi `flutter_webrtc`, manipulasi SDP: pindahkan payload type H.264 ke depan `m=video`.
+- Profil H.264 `42e01f` (constrained baseline) paling luas didukung.
+- Server mengumumkan `capabilities.h264` dari `hello`; jika HP tidak mendukung, biarkan VP8 dan turunkan profil satu tingkat.
+
+## degradationPreference
+
+| Kind | Preferensi | Alasan |
+|---|---|---|
+| `screen` | `maintain-resolution` | teks harus terbaca; fps boleh turun |
+| `camera` | `balanced` | gerak & detail seimbang |
+
+Diset via `sender.parameters.degradationPreference` lalu `setParameters`.
+
+## Profil
+
+| Profil | Resolusi | FPS | Bitrate target | `scaleResolutionDownBy` (dari 1080p) |
+|---|---|---|---|---|
+| `low` | 854×480 | 20 | 600 kbps | 2.25 |
+| `medium` | 1280×720 | 30 | 1500 kbps | 1.5 |
+| `high` | 1920×1080 | 30 | 3500 kbps | 1.0 |
+
+Capture awal di remote selalu pada resolusi tertinggi yang diizinkan profil default (720p), kecuali layar (ikuti resolusi layar, dibatasi 1080p). Penyesuaian selanjutnya hanya lewat `setParameters` (tanpa renegosiasi).
+
+## Aturan Penetapan Profil (QualityManager)
+
+Dievaluasi setiap `StageState` berubah dan setiap 10 s:
+
+1. Untuk tiap stream live, tentukan **posisi**: `mainProgram` (slot index 0 Program atau slot terbesar), `smallProgram`, `preview`, `hidden`.
+2. Profil awal: `mainProgram → high`, `smallProgram → medium` jika slot ≥ 40% lebar canvas, selain itu `low`; `preview → low`; `hidden → low`.
+3. Jika `pauseHidden` aktif: `hidden` → `quality_request {maxFps: 1, maxBitrateKbps: 100}` (video hampir diam, koneksi tetap hidup).
+4. **Budget**: `sum(bitrate) ≤ budgetKbps` (default 25 000). Jika melebihi, turunkan satu tingkat mulai dari posisi `hidden` → `preview` → `smallProgram`; `mainProgram` diturunkan terakhir.
+5. Kirim `quality_request` hanya bila profil berubah (hindari spam).
+6. Hysteresis: kenaikan profil ditunda 5 s setelah penurunan terakhir.
+
+## Adaptasi Berdasarkan Jaringan
+
+Dari `stats` remote (loss, rtt) dan `getStats()` server (packetsLost, jitter, framesDropped):
+
+- `lossPct > 5` selama 3 sampel berturut (6 s) → turun satu tingkat untuk stream itu, catat `degradedUntil`.
+- `lossPct < 1` dan `rtt < 100` selama 10 sampel (20 s) → kembali ke profil yang ditetapkan Stage.
+- Penurunan karena jaringan tidak pernah melebihi batas bawah `low`.
+
+## Biaya Decode di PC
+
+- Perkiraan: 1080p30 H.264 ≈ 1 core modern/ 3–4 stream dengan hardware decode; 720p30 ≈ 2× lebih ringan; 480p ≈ 4×.
+- Target 9 stream: 1×high + 8×low ≈ setara 3 stream 1080p → aman di i5 gen 8 dengan iGPU.
+- Grid 3×3 tanpa slot utama: 9×low.
+- `RendererPool.maxRenderers` default 16; halaman Konten dibatasi 6 preview live; Preview + Program maksimum 18 slot teoretis tetapi praktis ≤ 12 karena layout terbesar 9 + PiP.
+- Thumbnail Konten boleh memakai `RTCVideoView` dengan `filterQuality: FilterQuality.low`.
+
+## Pengukuran via `getStats()`
+
+Server tiap 2 s per PeerConnection:
+- `inbound-rtp` (video): `framesPerSecond`, `frameWidth/Height`, `bytesReceived` → bitrate delta, `packetsLost`, `jitter`, `framesDropped`.
+- `candidate-pair` dengan `nominated/selected` = true: `currentRoundTripTime`, `availableIncomingBitrate`.
+- `local-candidate`/`remote-candidate` dari pair terpilih: `protocol`, `candidateType`.
+- `inbound-rtp` (audio): `audioLevel` → VU meter.
+
+Hasil disimpan ke `DeviceRegistry` dan ditampilkan di Perangkat/Beranda/overlay Stage.
+
+## Reconnect & ICE Restart
+
+- `iceConnectionState`: `disconnected` → tunggu 3 s; jika belum `connected` → `restartIce` (remote `createOffer({iceRestart:true})`), maks 3×.
+- `failed` → langsung restart; jika 3× gagal → remote tutup PC, buat baru, kirim `stream_started` ulang dengan `streamId` sama.
+- WebSocket putus → remote backoff 1/2/5/10 s; setelah `hello_ack`, remote mengirim ulang `stream_started` untuk stream aktif lalu offer baru; server mencocokkan `deviceId:streamId` sehingga slot di Stage tetap.
+- Server menahan `MediaSource` yang `signalLost` selama `lostGraceSec` (default 10) sebelum slot dikosongkan.
+- Server **tidak** langsung menutup PC yang `failed`: ditunggu 20 s (`PeerManager.failedGrace`) agar ICE restart dari HP bisa memakai PC yang sama (DTLS tetap cocok). PC `closed` dibuang langsung.
+- Server membedakan ICE restart dari PC baru lewat fingerprint DTLS di offer (`sdp_utils.dart`): fingerprint berubah → PC server lama dibuang dan dibuat baru; offer ulang untuk stream yang sudah ada tidak dihitung ke batas `maxStreams`.
+- `config_update {iceRestart: true}` → remote `setConfiguration` (ICE server/mode baru) lalu ICE restart; bila `setConfiguration` gagal, PC dibuat ulang.
+- Implementasi: remote `reconnect_policy.dart` (mesin status murni, diuji tanpa plugin) + `RtcSender`; server `PeerManager`.
+
+## Ringkasan Parameter Config
+
+```json
+{ "budgetKbps": 25000, "maxStreams": 9, "defaultProfile": "medium",
+  "pauseHidden": false, "lostGraceSec": 10, "maxRenderers": 16,
+  "profiles": { "low": {"w":854,"h":480,"fps":20,"kbps":600},
+                "medium": {"w":1280,"h":720,"fps":30,"kbps":1500},
+                "high": {"w":1920,"h":1080,"fps":30,"kbps":3500} } }
+```

@@ -56,7 +56,7 @@ class OutputDisplay {
 /// Catatan arsitektur: `MediaStream` dan renderer WebRTC tidak bisa dipindah
 /// antar-isolate/engine Flutter. Karena itu output memakai jendela yang sama
 /// yang dipindahkan ke monitor tujuan dan dipakai fullscreen, bukan jendela
-/// `desktop_multi_window` terpisah. Lihat TODO.md.
+/// kedua (paket `desktop_multi_window` sudah dihapus). Lihat docs/08.
 class OutputManager extends Notifier<OutputState> {
   Rect? _savedBounds;
 

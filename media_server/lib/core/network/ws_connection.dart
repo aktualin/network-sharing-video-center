@@ -15,6 +15,9 @@ class WsConnection {
   Role role = Role.source;
   bool closed = false;
 
+  /// Pesan berturut-turut dengan token kosong/salah (lihat SignalingHub).
+  int invalidTokenCount = 0;
+
   bool get authenticated => deviceId != null && sessionToken != null;
 
   void send(SignalMessage m) {

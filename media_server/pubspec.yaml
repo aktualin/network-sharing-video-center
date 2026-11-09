@@ -52,7 +52,6 @@ dependencies:
   fluent_ui: ^4.17.0
   flutter_acrylic: ^1.1.4
   intl: ^0.20.3
-  desktop_multi_window: ^0.3.1
   web_socket_channel: ^3.0.3
   webview_windows: ^0.4.0
   ffi: ^2.2.0

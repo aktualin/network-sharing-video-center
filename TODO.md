@@ -53,7 +53,7 @@ Legenda: `[x]` selesai · `[~]` sebagian · `[ ]` belum · `[!]` gagal/diblokir 
 - [x] B4.1 rtc_sender (kamera/mic) — `rtc_sender.dart`: PC dari `config_update`,Permission via `permission_handler`, offer + ICE ke server, `stream_started`/`stream_stop`, `replaceTrack` ganti kamera, preview lokal (`local_preview.dart`)
 - [x] B4.2 peer_manager server — `peer_manager.dart`: map deviceId→PC, offer→answer, tukar ICE, `onTrack` → `MediaSource` → `ContentRegistry`; `live_view.dart` + `PooledLiveView`; halaman Stage menampilkan stream live (verifikasi)
 - [x] B4.3 stop / ganti sumber — `stream_stop` membersihkan sumber & PC; ganti kamera via `replaceTrack` (tanpa renegosiasi). **Uji 20x start/stop belum dilakukan** (butuh HP asli)
-- [ ] B4.4 (tambahan) default ICE server STUN eksternal dihapus → LAN-only; STUN/TURN ditambahkan lewat halaman Jaringan (B10.1)
+- [x] B4.4 (tambahan) default ICE server STUN eksternal dihapus → LAN-only; STUN/TURN ditambahkan lewat halaman Jaringan (B10.1, selesai)
 
 ### Fase 5 — Screen share & multi-HP
 - [x] B5.1 screen capture Android — `screen_capture_service.dart` (MethodChannel `nsvc/screen` → foreground service), `RtcSender.startScreen()` (service dulu, lalu `getDisplayMedia`), service dimatikan saat stop
@@ -123,21 +123,20 @@ Dikerjakan paralel oleh 5 subagent (10 Nov 2026), lalu diperiksa ulang.
 
 ## Catatan / Masalah
 
-- **[!] Xcode belum terpasang lengkap** (`flutter doctor`, 2026-11-10). `flutter run -d macos` / `flutter build macos` tidak bisa di mesin ini. Verifikasi dibatasi ke `flutter analyze` + `flutter test`. Untuk uji macOS: pasang Xcode penuh, lalu `sudo xcode-select --switch /Applications/Xcode.app/Contents/Developer && sudo xcodebuild -runFirstLaunch`.
+- **[!] Xcode belum terpasang lengkap** (dicek ulang 10 Nov 2026 06:25: `xcode-select -p` = CommandLineTools, tidak ada Xcode.app; CocoaPods 1.17.0 ada; entitlements network server/client & `MACOSX_DEPLOYMENT_TARGET` 12.0 sudah benar). `flutter run -d macos` / `flutter build macos` tidak bisa di mesin ini. Verifikasi dibatasi ke `flutter analyze` + `flutter test`. Untuk uji macOS: pasang Xcode penuh, lalu `sudo xcode-select --switch /Applications/Xcode.app/Contents/Developer && sudo xcodebuild -runFirstLaunch`.
 - Lingkungan: Flutter 3.47.6 stable, Dart 3.13.5, Android SDK 37.
-- **Perlu keputusan:** `CLAUDE.md` (baru) menyebut "setiap pesan setelah hello_ack wajib membawa token"; `docs/03-protocol.md` dan kode memakai autentikasi per koneksi WS (token hanya untuk HTTP Bearer). Kode mengikuti docs/03. Jika ingin token per pesan, tambahkan field `token` di amplop dan validasi di `SignalingHub._onData`.
-- `CLAUDE.md` juga meminta fallback scan QR (IP+port+PIN) dan aturan firewall UDP 5353 di installer — belum ada di BUILD.md; dicatat sebagai backlog (B3.1-ekstra, B12.3).
+- **Token per pesan — selesai (10 Nov 2026), mengikuti `CLAUDE.md`.** Amplop `{v,type,id,payload}` punya field opsional `token`; setelah `hello_ack` setiap pesan HP→server (termasuk `pong`, `stats`) wajib membawa token koneksi itu, dibandingkan constant-time (`constantTimeEquals` di `signaling_hub.dart`). Token hilang/salah → `error NOT_AUTHENTICATED`, pesan tidak diproses; 3× berturut-turut → koneksi ditutup 4003. Pesan server→HP tanpa token. Remote: `SignalingClient.send` menempelkan token ke semua pesan kecuali `hello`, pesan sebelum `hello_ack` dibuang. `docs/03-protocol.md` (bagian "Token per pesan") dan `docs/02-architecture.md` diperbarui. **Konsekuensi:** APK lama (sebelum perubahan ini) akan diputus server — kedua app harus diperbarui bersamaan.
+- `CLAUDE.md` juga meminta fallback scan QR (IP+port+PIN) dan aturan firewall UDP 5353 di installer — keduanya **selesai** di Fase 12 (QR pairing, `installer/media_server.iss`).
 - Test server memakai `test/helpers.dart` (override `appDirProvider` ke temp dir); `Override` tidak diekspor flutter_riverpod sehingga parameter bertipe `List<dynamic>`.
 - Remote: `shared_preferences` versi 2.5.6 memisahkan `SharedPreferencesAsync` dari store platform yang di-mock `setMockInitialValues`, jadi `SessionStore` memakai abstraksi `SessionBackend` (produksi: `PrefsSessionBackend`, test: `MemorySessionBackend`).
 - Protocol: `hello_ack` mewajibkan `sessionToken` minimal 8 karakter — token server memenuhi, tapi test wajib memakai token panjang.
 - Nama perangkat dipotong 40 karakter di sisi remote karena validasi `hello` server membatasi `name` 1–40 karakter.
 - [x] Backlog: fallback scan QR (IP+port+PIN) untuk kasus mDNS gagal — selesai (Fase 12) (diminta `CLAUDE.md`, belum ada di BUILD.md).
-- **B7.4 menyimpang dari BUILD.md:** output fullscreen memakai jendela yang sama yang dipindah ke monitor kedua (`window_manager.setBounds` + `setFullScreen`), bukan jendela baru `desktop_multi_window`. Alasan: `MediaStream` dan `RTCVideoRenderer` hanya hidup di isolate asal; engine kedua tidak bisa merender stream yang sama, dan tidak ada kanal lintas-isolate di flutter_webrtc. Konsekuensi: saat mode output aktif, operator memakai tombol keluar / tombol Esc (bukan jendela terpisah). `desktop_multi_window` tetap ada di `pubspec.yaml` tetapi belum dipakai — kalau tetap tidak dipakai, hapus dependensinya.
+- **B7.4 menyimpang dari BUILD.md:** output fullscreen memakai jendela yang sama yang dipindah ke monitor kedua (`window_manager.setBounds` + `setFullScreen`), bukan jendela baru `desktop_multi_window`. Alasan: `MediaStream` dan `RTCVideoRenderer` hanya hidup di isolate asal; engine kedua tidak bisa merender stream yang sama, dan tidak ada kanal lintas-isolate di flutter_webrtc. Konsekuensi: saat mode output aktif, operator memakai tombol keluar / tombol Esc (bukan jendela terpisah). `desktop_multi_window` **sudah dihapus** dari `pubspec.yaml` (registrant macOS/Windows ikut terbarui).
 - `docs/08-stage-design.md` sudah diperbarui: bagian "Output Fullscreen (B7.4)" menjelaskan jendela-sama + alasan `desktop_multi_window` tidak dipakai.
-- Server: 153 test lulus (`flutter test`), `flutter analyze` bersih. Remote: 63 test lulus, analyze bersih.
+- Server: 162 test lulus (`flutter test`), `flutter analyze` bersih. Remote: 68 test lulus, analyze bersih.
 - Widget test `test/stage_page_test.dart` (2 test) memverifikasi kanvas + TAKE. Slot live di widget test tidak dirender karena `flutter_webrtc` butuh plugin native.
 - B8.4 (kontrol studio dari HP) diverifikasi lewat integration test WebSocket (`test/stage_commands_test.dart`), **belum** diuji di HP Android asli.
-- `desktop_multi_window` masih ada di `pubspec.yaml` tapi tidak dipakai (lihat catatan B7.4).
 - **YouTube butuh internet di PC** (embed resmi memuat `youtube.com/iframe_api`). Satu-satunya fitur yang bergantung internet, sesuai FR-54. **Disetujui user 10 Nov 2026.** Fitur lain tetap jalan di LAN tanpa internet. Tidak ada unduh/ekstraksi stream.
 - webview_windows hanya Windows → di macOS slot YouTube menampilkan keterangan, tidak bisa diuji di mesin ini. Wallpaper FFI juga belum diuji di Windows asli (hanya jalur simulasi yang di-test).
 - Test server yang memakai HTTP/WS dulu memilih port `18000 + ms % 1000`; dua file bisa bentrok (bind `shared: true`) dan test kadang gagal. Sekarang `start(0)` + `ServerService.boundPort`; 3× `flutter test` berturut-turut lulus.
@@ -147,14 +146,14 @@ Dikerjakan paralel oleh 5 subagent (10 Nov 2026), lalu diperiksa ulang.
 - B10.1–B10.3 hanya diuji dengan unit/widget test. `getStats` dan `setParameters` sungguhan belum pernah dijalankan (butuh PC + HP). Field getStats berbeda antar versi libwebrtc → parser sudah punya beberapa jalur cadangan, tapi perlu dicek di B11.3.
 - Remote juga memakai `remote-inbound-rtp` untuk loss; server memakai `inbound-rtp`. Keduanya menulis ke `DeviceRegistry.onStats` (nilai null tidak menimpa).
 - Pemutar berkas (media_kit) dan webview YouTube belum pernah dijalankan karena aplikasi macOS tidak bisa di-build di sini (Xcode).
-- **YouTube butuh internet di PC** (embed resmi memuat `youtube.com/iframe_api`). Ini satu-satunya fitur yang bergantung internet, sesuai FR-54; semua fitur lain tetap jalan di LAN tanpa internet. Tidak ada unduh/ekstraksi stream.
-- webview_windows hanya Windows → di macOS slot YouTube menampilkan keterangan, tidak bisa diuji di mesin ini. Wallpaper FFI juga belum diuji di Windows asli (hanya jalur simulasi yang di-test).
 
-## Keputusan yang menunggu user (10 Nov 2026)
+## Keputusan (10 Nov 2026)
 
-1. `.gitignore` baris `docs` → seluruh folder `docs/` tidak ikut commit. Hapus baris itu?
-2. Hotkey scene: docs (FR-35/FR-82) bilang 1–9 → Preview, Shift+1–9 → Program; kode sekarang 1–9 → **Program**, Shift belum ada. Ikut docs atau kode?
-3. F11 untuk output fullscreen ada di docs, belum di kode. Tambah atau hapus dari docs?
-4. `minSdk` remote sekarang 24 (migrasi Flutter). Pertahankan atau paksa 23?
-5. Aturan firewall installer hanya profil Private+Domain; Wi-Fi berprofil Public → HP tidak bisa connect. Tambah profil Public?
-6. Kolom STAGE di halaman Perangkat 90 px: label STANDBY nyaris terpotong (terlihat di widget test). Lebarkan?
+User menempelkan daftar keputusan tanpa jawaban; diterapkan opsi yang mengikuti `docs/` (sumber kebenaran menurut `CLAUDE.md`) atau yang paling aman. Semua bisa dibalik.
+
+1. [x] `.gitignore` baris `docs` **dihapus** → `docs/` ikut commit.
+2. [x] Hotkey scene **ikut docs**: 1–9 → Preview, Shift+1–9 → Program (tombol fisik, termasuk numpad). Juga Ctrl/Cmd+S simpan isi Preview sebagai scene (docs/09). Test di `widgets_test.dart`.
+3. [x] **F11** = toggle output fullscreen di halaman Stage (Esc tetap keluar).
+4. [x] `minSdk` **dipertahankan 24** (default Flutter); `docs/01`, `docs/05`, README diperbarui.
+5. [x] Firewall installer **tetap Private+Domain** (membuka port di profil Public = server terbuka di Wi-Fi publik). README installer menjelaskan cara mengubah profil jaringan ke Private.
+6. [x] Kolom STAGE di halaman Perangkat dilebarkan 90 → 104 px; trik skala teks di `devices_page_test.dart` dihapus.

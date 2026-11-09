@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_server/core/protocol/protocol.dart';
 import 'package:media_server/features/stage/layout.dart';
+import 'package:media_server/features/stage/scene.dart';
 import 'package:media_server/features/stage/stage_controller.dart';
 import 'package:media_server/features/stage/stage_state.dart';
 import 'package:media_server/ui/pages/stage_page.dart';
@@ -109,5 +110,41 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.space);
     await tester.pumpAndSettle();
     expect(container.read(stageControllerProvider).program.slots.first.sourceId, 'file:abc');
+  });
+  testWidgets('StagePage: 1–9 scene ke Preview, Shift+1–9 ke Program, Ctrl+S simpan', (tester) async {
+    await tester.pumpWidget(ProviderScope(
+      child: FluentApp(theme: buildDarkTheme(0xFF0078D4), home: const StagePage()),
+    ));
+    await tester.pump();
+    final container = ProviderScope.containerOf(tester.element(find.text('TAKE')));
+    container.read(sceneRegistryProvider.notifier).add(const Scene(
+          id: 'sc1',
+          name: 'Berkas',
+          layoutId: 'single',
+          slots: [SceneSlot(index: 0, sourceId: 'file:abc')],
+          hotkey: 1,
+        ));
+    await tester.pump();
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit1);
+    await tester.pump();
+    var state = container.read(stageControllerProvider);
+    expect(state.preview.slots.first.sourceId, 'file:abc');
+    expect(state.program.slots.firstOrNull?.sourceId, isNull);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit1);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pump();
+    state = container.read(stageControllerProvider);
+    expect(state.program.slots.first.sourceId, 'file:abc');
+
+    final before = container.read(sceneRegistryProvider).length;
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyS);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pump();
+    expect(container.read(sceneRegistryProvider).length, before + 1);
+    await tester.pump(const Duration(seconds: 1));
   });
 }

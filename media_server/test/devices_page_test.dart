@@ -38,12 +38,6 @@ Widget _wrap(Map<String, ConnectedDevice> devices) => ProviderScope(
       child: FluentApp(
         theme: buildDarkTheme(0xFF0078D4),
         darkTheme: buildDarkTheme(0xFF0078D4),
-        // Font uji (Ahem) memberi tiap huruf lebar 1 em, jadi chip "STANDBY" di kolom
-        // 90 px meluap ~1 px. Perkecil sedikit skala teks; dengan font asli tidak meluap.
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(0.9)),
-          child: child!,
-        ),
         home: const DevicesPage(),
       ),
     );

@@ -1,0 +1,206 @@
+# 02 — Arsitektur & Diagram
+
+## Komponen Server (`media_server`)
+
+```mermaid
+flowchart TB
+  subgraph UI[UI Fluent]
+    Shell[AppShell / NavigationView]
+    PBeranda[Beranda] & PPerangkat[Perangkat] & PKonten[Konten] & PStage[Stage] & PJaringan[Jaringan] & PLog[Log]
+    Output[OutputWindow fullscreen]
+  end
+
+  subgraph Core
+    ServerService[ServerService shelf :8080 /health /ws /api]
+    SignalingHub[SignalingHub router pesan + auth role]
+    ConfigStore[ConfigStore JSON]
+    Logger[Logger memori + file]
+  end
+
+  subgraph Features
+    Mdns[MdnsBroadcaster nsd]
+    DeviceRegistry[DeviceRegistry ping/stats/role/block]
+    PeerManager[PeerManager deviceId→RTCPeerConnection]
+    RendererPool[RendererPool]
+    ContentRegistry[ContentRegistry live/file/youtube]
+    Stage[StageController preview/program/scenes]
+    Quality[QualityManager budget→quality_request]
+    Mixer[AudioMixer]
+    Player[Player media_kit per slot]
+    YouTube[YouTubeSlot webview]
+    Upload[UploadService /api/upload]
+    Wallpaper[WallpaperService]
+  end
+
+  ServerService --> SignalingHub
+  SignalingHub --> DeviceRegistry
+  SignalingHub --> PeerManager
+  SignalingHub --> Stage
+  SignalingHub --> ContentRegistry
+  SignalingHub --> Wallpaper
+  ServerService --> Upload --> ContentRegistry
+  PeerManager --> ContentRegistry
+  PeerManager --> RendererPool
+  ContentRegistry --> Stage
+  Stage --> Quality --> SignalingHub
+  Stage --> Mixer
+  Stage --> Player
+  Stage --> YouTube
+  Stage -->|stage_state| SignalingHub
+  ConfigStore --> ServerService & Mdns & PeerManager & Quality
+  UI --> Stage & DeviceRegistry & ContentRegistry & ConfigStore & Logger
+  Output --> Stage
+```
+
+Semua komponen di `Features` dan `Core` adalah Riverpod provider (lihat `04-code-structure.md`). UI hanya membaca state dan memanggil aksi; tidak ada logika jaringan di widget.
+
+## Komponen Remote (`media_remote`)
+
+```mermaid
+flowchart TB
+  Discovery[MdnsScanner + DiscoveryScreen]
+  Signaling[SignalingClient ws reconnect/backoff]
+  Session[SessionStore token/role/serverIp]
+  Sender[RtcSender camera/mic/screen]
+  FgService[ScreenCaptureService Kotlin foreground]
+  Stats[StatsReporter getStats 2s]
+  Quality[QualityApplier setParameters]
+  Home[HomeScreen banner ON AIR]
+  Upload[UploadScreen dio]
+  YT[YouTubeScreen]
+  Studio[StudioControlScreen operator]
+
+  Discovery --> Signaling --> Session
+  Signaling -->|offer/answer/ice| Sender
+  Sender --> FgService
+  Sender --> Stats --> Signaling
+  Signaling -->|quality_request| Quality --> Sender
+  Signaling -->|stage_state| Home
+  Home --> Sender & Upload & YT & Studio
+  Upload -->|HTTP Bearer| ServerAPI[(server /api/upload)]
+  Studio -->|stage_command| Signaling
+```
+
+## Sequence
+
+### (a) Discovery → Pairing
+```mermaid
+sequenceDiagram
+  participant R as Remote
+  participant M as mDNS
+  participant S as Server
+  S->>M: register _mediaserver._tcp :8080 TXT ver=1
+  R->>M: discover _mediaserver._tcp
+  M-->>R: MediaServer-PC (192.168.1.10:8080)
+  R->>S: WS connect ws://192.168.1.10:8080/ws
+  R->>S: hello {pin, deviceId, name, model, caps}
+  alt PIN salah / diblokir
+    S-->>R: error {code: AUTH_FAILED}
+    S->>R: close
+  else PIN benar
+    S-->>R: hello_ack {sessionToken, role, config}
+    S->>S: DeviceRegistry.add
+    Note over R,S: semua pesan R→S berikutnya membawa token di amplop
+    loop tiap 2 s
+      S->>R: ping {t}
+      R-->>S: pong {t} + token
+    end
+  end
+```
+
+### (b) Negosiasi WebRTC per device
+```mermaid
+sequenceDiagram
+  participant R as Remote
+  participant S as Server (PeerManager)
+  R->>R: getUserMedia / getDisplayMedia
+  R->>R: pc = RTCPeerConnection(config) ; addTrack
+  R->>S: stream_started {streamId, kind, w, h}
+  R->>S: offer {streamId, sdp}
+  S->>S: pc[deviceId] ??= create ; setRemote ; createAnswer
+  S-->>R: answer {streamId, sdp}
+  par ICE
+    R->>S: ice {streamId, candidate}
+    S->>R: ice {streamId, candidate}
+  end
+  S->>S: onTrack → MediaSource → ContentRegistry.add
+```
+
+### (c) Share → Slot → Take → ON AIR
+```mermaid
+sequenceDiagram
+  participant R as Remote
+  participant S as Server
+  participant O as Operator UI
+  R->>S: stream_started
+  S->>S: ContentRegistry.add(source)
+  O->>S: assignSlot(preview, 0, sourceId)
+  S->>R: stage_state {status: preview, slot: 0, layout}
+  O->>S: take(fade)
+  S->>S: program = preview ; recompute status tiap device
+  S->>R: stage_state {status: on_air, slot: 0, layout}
+  S->>S: QualityManager.recompute
+```
+
+### (d) quality_request saat pindah slot
+```mermaid
+sequenceDiagram
+  participant O as Operator
+  participant S as StageController
+  participant Q as QualityManager
+  participant R as Remote
+  O->>S: setPreviewLayout(grid2x2) ; take
+  S->>Q: onStageChanged(program)
+  Q->>Q: slot utama=high, slot kecil=low, cap total ≤ budget
+  Q->>R: quality_request {profile: low, maxBitrate: 600000, maxFps: 20}
+  R->>R: sender.setParameters(encodings[0].maxBitrate…)
+```
+
+### (e) show_request
+```mermaid
+sequenceDiagram
+  participant R as Remote
+  participant S as Server
+  participant O as Operator UI
+  R->>S: show_request {sourceId?}
+  alt auto-approve & ada slot kosong Program
+    S->>S: assign ke slot kosong
+    S-->>R: show_response {approved: true}
+  else manual
+    S->>O: InfoBar "X ingin tampil" [Program][Preview][Tolak]
+    O->>S: pilih
+    S-->>R: show_response {approved, target}
+  end
+```
+
+### (f) Upload file lalu tampil
+```mermaid
+sequenceDiagram
+  participant R as Remote
+  participant S as Server
+  R->>S: POST /api/upload (Bearer token, multipart)
+  S->>S: validasi ekstensi/ukuran ; simpan ; ContentRegistry.addFile
+  S-->>R: 200 {ok, fileId, name, size}
+  S->>S: broadcast file_uploaded
+  Note over S: Operator drag file ke slot → media_kit Player
+```
+
+### (g) URL YouTube
+```mermaid
+sequenceDiagram
+  participant R as Remote
+  participant S as Server
+  R->>R: parse URL → videoId
+  R->>S: youtube_open {videoId, title?}
+  S->>S: cek jumlah aktif < 2 ; ContentRegistry.addYouTube
+  S->>S: slot → webview embed/<id>?autoplay=1&enablejsapi=1
+  R->>S: youtube_close {videoId}
+  S->>S: hapus sumber ; kosongkan slot
+```
+
+## Prinsip
+
+- **Satu PeerConnection per device**, banyak track. Mengurangi overhead ICE dan memudahkan pembacaan transport per device.
+- **ContentRegistry adalah sumber kebenaran** daftar sumber; Stage hanya merujuk `sourceId`.
+- **StageController murni** (tanpa I/O) agar bisa di-unit-test; efek samping (kirim `stage_state`, `quality_request`) dilakukan listener provider.
+- **RendererPool** memisahkan `MediaStream` dari `RTCVideoRenderer`; satu stream → banyak renderer, dibuat lazy, dispose saat tidak terlihat.

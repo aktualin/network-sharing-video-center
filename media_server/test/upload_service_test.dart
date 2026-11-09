@@ -92,7 +92,9 @@ void main() {
           token = m.str('sessionToken');
         }
         if (m.type == MessageType.ping) {
-          ch.sink.add(SignalMessage.pong(t: m.integer('t') ?? 0, replyTo: m.id).encode());
+          final pong = SignalMessage.pong(t: m.integer('t') ?? 0, replyTo: m.id);
+          final t = token;
+          if (t != null) ch.sink.add(pong.withToken(t).encode());
         }
       });
       addTearDown(sub.cancel);

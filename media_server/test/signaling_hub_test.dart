@@ -20,6 +20,7 @@ class TestClient {
     ch.stream.listen(
       (d) {
         final m = SignalMessage.decode(d as String);
+        if (m.type == MessageType.helloAck) token = m.str('sessionToken');
         if (_waiter != null && !_waiter!.isCompleted) {
           _waiter!.complete(m);
           _waiter = null;
@@ -39,7 +40,16 @@ class TestClient {
 
   Future<void> get closed => _closed.future;
 
-  void send(SignalMessage m) => ch.sink.add(m.encode());
+  /// sessionToken dari hello_ack; ditempel ke setiap pesan selain hello.
+  String? token;
+
+  void send(SignalMessage m) {
+    final t = token;
+    sendRaw(m.type != MessageType.hello && t != null ? m.withToken(t) : m);
+  }
+
+  /// Kirim apa adanya (tanpa menempel token).
+  void sendRaw(SignalMessage m) => ch.sink.add(m.encode());
 
   /// Pesan berikutnya; yang tiba sebelum dipanggil tetap tersimpan di buffer.
   Future<SignalMessage> next({Duration timeout = const Duration(seconds: 3)}) {
@@ -216,6 +226,82 @@ void main() {
     expect(m.payload['message'], 'halo');
     expect(hub.byToken(ack.payload['sessionToken'] as String)?.deviceId, 'dev-handler1');
     await cl.close();
+  });
+
+  group('token per pesan', () {
+    Future<(TestClient, Completer<SignalMessage>)> setUpClient(String deviceId) async {
+      final hub = c.read(signalingHubProvider);
+      final got = Completer<SignalMessage>();
+      hub.registerHandler(MessageType.showRequest, (conn, msg) async {
+        if (!got.isCompleted) got.complete(msg);
+      });
+      final cl = connect();
+      cl.send(hello(deviceId, '1234'));
+      await cl.expectType(MessageType.helloAck);
+      return (cl, got);
+    }
+
+    test('tanpa token → NOT_AUTHENTICATED, tidak di-dispatch', () async {
+      final (cl, got) = await setUpClient('dev-notoken1');
+      final m = SignalMessage.showRequest(message: 'x');
+      cl.sendRaw(m);
+      final err = await cl.expectType(MessageType.error);
+      expect(err.payload['code'], 'NOT_AUTHENTICATED');
+      expect(err.payload['replyTo'], m.id);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(got.isCompleted, isFalse);
+      await cl.close();
+    });
+
+    test('token salah → NOT_AUTHENTICATED, tidak di-dispatch', () async {
+      final (cl, got) = await setUpClient('dev-badtoken');
+      cl.sendRaw(SignalMessage.showRequest(message: 'x').withToken('bukan-token-yang-benar'));
+      final err = await cl.expectType(MessageType.error);
+      expect(err.payload['code'], 'NOT_AUTHENTICATED');
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(got.isCompleted, isFalse);
+      await cl.close();
+    });
+
+    test('token benar → di-dispatch', () async {
+      final (cl, got) = await setUpClient('dev-oktoken1');
+      cl.send(SignalMessage.showRequest(message: 'halo'));
+      final m = await got.future.timeout(const Duration(seconds: 3));
+      expect(m.payload['message'], 'halo');
+      await cl.close();
+    });
+
+    test('${SignalingHub.maxInvalidTokens} token salah berturut-turut → koneksi ditutup', () async {
+      final (cl, _) = await setUpClient('dev-tokspam1');
+      for (var i = 0; i < SignalingHub.maxInvalidTokens; i++) {
+        cl.sendRaw(SignalMessage.showRequest(message: 'x'));
+        await cl.expectType(MessageType.error);
+      }
+      await cl.closed.timeout(const Duration(seconds: 3));
+      expect(c.read(signalingHubProvider).connectionOf('dev-tokspam1'), isNull);
+    });
+
+    test('pesan valid mereset hitungan token salah', () async {
+      final (cl, got) = await setUpClient('dev-tokreset');
+      for (var i = 0; i < SignalingHub.maxInvalidTokens - 1; i++) {
+        cl.sendRaw(SignalMessage.showRequest(message: 'x'));
+        await cl.expectType(MessageType.error);
+      }
+      cl.send(SignalMessage.showRequest(message: 'ok'));
+      await got.future.timeout(const Duration(seconds: 3));
+      cl.sendRaw(SignalMessage.showRequest(message: 'x'));
+      await cl.expectType(MessageType.error);
+      expect(c.read(signalingHubProvider).connectionOf('dev-tokreset'), isNotNull);
+      await cl.close();
+    });
+  });
+
+  test('constantTimeEquals', () {
+    expect(constantTimeEquals('abc', 'abc'), isTrue);
+    expect(constantTimeEquals('abc', 'abd'), isFalse);
+    expect(constantTimeEquals('abc', 'abcd'), isFalse);
+    expect(constantTimeEquals('', ''), isTrue);
+    expect(constantTimeEquals('', 'a'), isFalse);
   });
 }
 
