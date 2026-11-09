@@ -1,0 +1,234 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:media_server/core/config/config_store.dart';
+import 'package:media_server/core/network/server_service.dart';
+import 'package:media_server/core/network/signaling_hub.dart';
+import 'package:media_server/core/protocol/protocol.dart';
+import 'package:media_server/features/devices/device_registry.dart';
+import 'package:media_server/features/pairing/pin_controller.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
+
+import 'helpers.dart';
+
+/// Klien WS uji: antre pesan masuk.
+class TestClient {
+  TestClient(this.ch) {
+    ch.stream.listen(
+      (d) {
+        final m = SignalMessage.decode(d as String);
+        if (_waiter != null && !_waiter!.isCompleted) {
+          _waiter!.complete(m);
+          _waiter = null;
+        } else {
+          _buffer.add(m);
+        }
+      },
+      onDone: () => _closed.complete(),
+      onError: (_) => _closed.complete(),
+    );
+  }
+
+  final WebSocketChannel ch;
+  final _closed = Completer<void>();
+  final _buffer = <SignalMessage>[];
+  Completer<SignalMessage>? _waiter;
+
+  Future<void> get closed => _closed.future;
+
+  void send(SignalMessage m) => ch.sink.add(m.encode());
+
+  /// Pesan berikutnya; yang tiba sebelum dipanggil tetap tersimpan di buffer.
+  Future<SignalMessage> next({Duration timeout = const Duration(seconds: 3)}) {
+    if (_buffer.isNotEmpty) return Future.value(_buffer.removeAt(0));
+    _waiter = Completer<SignalMessage>();
+    return _waiter!.future.timeout(timeout);
+  }
+
+  /// Tunggu pesan dengan type tertentu, abaikan `ping`.
+  Future<SignalMessage> expectType(MessageType t) async {
+    for (var i = 0; i < 10; i++) {
+      final m = await next();
+      if (m.type == t) return m;
+      if (m.type == MessageType.ping) continue;
+      fail('dapat ${m.type.wire}, berharap ${t.wire}: ${m.payload}');
+    }
+    fail('tidak ada ${t.wire}');
+  }
+
+  Future<void> close() => ch.sink.close();
+}
+
+void main() {
+  late ProviderContainer c;
+  late int port;
+
+  setUp(() async {
+    final (cc, _) = await testContainer();
+    c = cc;
+    // Port 0: OS memilih port bebas, tidak bentrok antar file test.
+    await c.read(serverServiceProvider).start(0);
+    port = c.read(serverServiceProvider).boundPort!;
+    c.read(pinProvider.notifier).set('1234');
+  });
+
+  tearDown(() async {
+    await c.read(serverServiceProvider).stop();
+    c.dispose();
+  });
+
+  TestClient connect() =>
+      TestClient(WebSocketChannel.connect(Uri.parse('ws://127.0.0.1:$port/ws')));
+
+  SignalMessage hello(String deviceId, String pin, {String name = 'Uji'}) =>
+      SignalMessage.hello(pin: pin, deviceId: deviceId, name: name, model: 'Test', osVersion: 'T', appVersion: '1');
+
+  test('/health menjawab', () async {
+    final client = HttpClientLite();
+    final body = await client.get('http://127.0.0.1:$port/health');
+    expect(body, contains('"ok":true'));
+  });
+
+  test('pesan sebelum hello → NOT_AUTHENTICATED + close', () async {
+    final cl = connect();
+    cl.send(SignalMessage.ping());
+    final err = await cl.expectType(MessageType.error);
+    expect(err.payload['code'], 'NOT_AUTHENTICATED');
+    await cl.closed.timeout(const Duration(seconds: 3));
+  });
+
+  test('PIN salah → AUTH_FAILED + close; PIN benar → hello_ack', () async {
+    final bad = connect();
+    bad.send(hello('dev-aaaaaaaa', '0000'));
+    final err = await bad.expectType(MessageType.error);
+    expect(err.payload['code'], 'AUTH_FAILED');
+    await bad.closed.timeout(const Duration(seconds: 3));
+
+    final good = connect();
+    good.send(hello('dev-aaaaaaaa', '1234', name: 'Tablet'));
+    final ack = await good.expectType(MessageType.helloAck);
+    expect(ack.payload['role'], 'source');
+    expect((ack.payload['sessionToken'] as String).length, greaterThan(20));
+    expect(ack.obj('config')?['transportMode'], 'auto');
+
+    // Terdaftar di registry
+    final reg = c.read(deviceRegistryProvider);
+    expect(reg['dev-aaaaaaaa']?.name, 'Tablet');
+    expect(reg['dev-aaaaaaaa']?.online, isTrue);
+    await good.close();
+  });
+
+  test('role source mengirim stage_command → FORBIDDEN', () async {
+    final cl = connect();
+    cl.send(hello('dev-bbbbbbbb', '1234'));
+    await cl.expectType(MessageType.helloAck);
+    cl.send(SignalMessage.stageCommand(command: 'take'));
+    final err = await cl.expectType(MessageType.error);
+    expect(err.payload['code'], 'FORBIDDEN');
+    await cl.close();
+  });
+
+  test('operator dari config mendapat role operator', () async {
+    await c.read(configProvider.notifier).mutate((x) => x.copyWith(operatorDevices: {'dev-opopopop'}));
+    final cl = connect();
+    cl.send(hello('dev-opopopop', '1234'));
+    final ack = await cl.expectType(MessageType.helloAck);
+    expect(ack.payload['role'], 'operator');
+    await cl.close();
+  });
+
+  test('perangkat diblokir ditolak dengan BLOCKED tanpa cek PIN', () async {
+    await c.read(configProvider.notifier).mutate((x) => x.copyWith(blockedDevices: {'dev-blocked1'}));
+    final cl = connect();
+    cl.send(hello('dev-blocked1', '1234'));
+    final err = await cl.expectType(MessageType.error);
+    expect(err.payload['code'], 'BLOCKED');
+    await cl.closed.timeout(const Duration(seconds: 3));
+  });
+
+  test('ping dari server dibalas pong → wsPingMs terisi', () async {
+    final cl = connect();
+    cl.send(hello('dev-pingping', '1234'));
+    await cl.expectType(MessageType.helloAck);
+    final ping = await cl.next(timeout: const Duration(seconds: 4));
+    expect(ping.type, MessageType.ping);
+    cl.send(SignalMessage.pong(t: ping.integer('t')!, replyTo: ping.id));
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(c.read(deviceRegistryProvider)['dev-pingping']?.wsPingMs, isNotNull);
+    await cl.close();
+  });
+
+  test('koneksi kedua dengan deviceId sama menggantikan yang lama (kick replaced)', () async {
+    final a = connect();
+    a.send(hello('dev-dupdupdup', '1234'));
+    await a.expectType(MessageType.helloAck);
+    final b = connect();
+    b.send(hello('dev-dupdupdup', '1234'));
+    await b.expectType(MessageType.helloAck);
+    final kick = await a.expectType(MessageType.kick);
+    expect(kick.payload['reason'], 'replaced');
+    await a.closed.timeout(const Duration(seconds: 3));
+    expect(c.read(signalingHubProvider).connectedCount, 1);
+    await b.close();
+  });
+
+  test('rememberPairing: PIN lama diterima ≤ 24 jam untuk device yang pernah berhasil', () async {
+    final first = connect();
+    first.send(hello('dev-remember', '1234'));
+    await first.expectType(MessageType.helloAck);
+    await first.close();
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+
+    c.read(pinProvider.notifier).set('9999');
+    final again = connect();
+    again.send(hello('dev-remember', '1234')); // PIN lama
+    await again.expectType(MessageType.helloAck);
+    await again.close();
+  });
+
+  test('lockout setelah 5 PIN salah dari IP yang sama', () async {
+    for (var i = 0; i < SignalingHub.maxPinFailures; i++) {
+      final cl = connect();
+      cl.send(hello('dev-brute00$i', '0000'));
+      await cl.expectType(MessageType.error);
+      await cl.closed.timeout(const Duration(seconds: 3));
+    }
+    final cl = connect();
+    cl.send(hello('dev-brute-ok', '1234')); // PIN benar tapi IP terkunci
+    final err = await cl.expectType(MessageType.error);
+    expect(err.payload['code'], 'AUTH_FAILED');
+    expect(err.payload['retryAfterSec'], isA<int>());
+    await cl.closed.timeout(const Duration(seconds: 3));
+  });
+
+  test('handler fitur terdaftar dipanggil; token dapat dicari', () async {
+    final hub = c.read(signalingHubProvider);
+    final got = Completer<SignalMessage>();
+    hub.registerHandler(MessageType.showRequest, (conn, msg) async => got.complete(msg));
+    final cl = connect();
+    cl.send(hello('dev-handler1', '1234'));
+    final ack = await cl.expectType(MessageType.helloAck);
+    cl.send(SignalMessage.showRequest(message: 'halo'));
+    final m = await got.future.timeout(const Duration(seconds: 3));
+    expect(m.payload['message'], 'halo');
+    expect(hub.byToken(ack.payload['sessionToken'] as String)?.deviceId, 'dev-handler1');
+    await cl.close();
+  });
+}
+
+/// GET sederhana tanpa dependency tambahan.
+class HttpClientLite {
+  Future<String> get(String url) async {
+    final client = HttpClient();
+    try {
+      final req = await client.getUrl(Uri.parse(url));
+      final res = await req.close();
+      return await res.transform(const Utf8Decoder()).join();
+    } finally {
+      client.close();
+    }
+  }
+}

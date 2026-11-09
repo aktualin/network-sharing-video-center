@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Remote berbicara ke server lewat HTTP dan WebSocket polos
+  (http://<ip-lan>:8080 dan ws://<ip-lan>:8080/ws). Android 9+ memblokir
+  cleartext secara default, jadi build release akan gagal konek tanpa ini.
+  IP LAN tidak bisa didaftarkan satu per satu (DHCP, subnet berbeda-beda),
+  dan <domain-config> tidak mendukung rentang IP, sehingga cleartext
+  diizinkan di base-config. Aplikasi tidak memakai layanan internet.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

@@ -28,5 +28,15 @@
 	<string>MainMenu</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Aplikasi menerima koneksi dari perangkat di jaringan lokal untuk menampilkan layar, kamera, dan media.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_mediaserver._tcp</string>
+	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Dibutuhkan oleh komponen WebRTC.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Dibutuhkan oleh komponen WebRTC.</string>
 </dict>
 </plist>

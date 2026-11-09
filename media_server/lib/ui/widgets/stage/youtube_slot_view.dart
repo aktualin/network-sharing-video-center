@@ -1,0 +1,100 @@
+import 'package:fluent_ui/fluent_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:webview_windows/webview_windows.dart';
+
+import '../../../features/youtube/youtube_player_pool.dart';
+
+/// Slot YouTube: embed resmi lewat webview (Windows). Di platform lain
+/// atau saat video sudah tampil di slot lain, yang muncul hanya keterangan.
+class YoutubeSlotView extends ConsumerStatefulWidget {
+  const YoutubeSlotView({
+    super.key,
+    required this.sourceId,
+    required this.viewKey,
+    required this.title,
+  });
+
+  final String sourceId;
+  final String viewKey;
+  final String title;
+
+  @override
+  ConsumerState<YoutubeSlotView> createState() => _YoutubeSlotViewState();
+}
+
+class _YoutubeSlotViewState extends ConsumerState<YoutubeSlotView> {
+  WebviewController? _controller;
+  bool _loading = true;
+
+  String get _videoId => widget.sourceId.substring(3);
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _acquire());
+  }
+
+  @override
+  void didUpdateWidget(covariant YoutubeSlotView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.sourceId != widget.sourceId || oldWidget.viewKey != widget.viewKey) {
+      ref.read(youtubePlayerPoolProvider.notifier).release(oldWidget.sourceId, oldWidget.viewKey);
+      _controller = null;
+      _loading = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _acquire());
+    }
+  }
+
+  @override
+  void dispose() {
+    ref.read(youtubePlayerPoolProvider.notifier).release(widget.sourceId, widget.viewKey);
+    super.dispose();
+  }
+
+  Future<void> _acquire() async {
+    final controller = await ref.read(youtubePlayerPoolProvider.notifier).acquire(
+          sourceId: widget.sourceId,
+          videoId: _videoId,
+          viewKey: widget.viewKey,
+        );
+    if (!mounted) return;
+    setState(() {
+      _controller = controller;
+      _loading = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = _controller;
+    if (controller != null) return Webview(controller);
+
+    final String detail;
+    if (!YoutubePlayerPool.supported) {
+      detail = 'Pemutar YouTube hanya tersedia di Windows';
+    } else if (_loading) {
+      detail = 'Memuat…';
+    } else {
+      detail = 'Sedang tampil di slot lain';
+    }
+    return Container(
+      color: const Color(0xFF151515),
+      alignment: Alignment.center,
+      padding: const EdgeInsets.all(8),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(FluentIcons.play, size: 22, color: Color(0xFFBDBDBD)),
+          const SizedBox(height: 4),
+          Text(widget.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12)),
+          Text(detail,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 10, color: Color(0xFFBDBDBD))),
+        ],
+      ),
+    );
+  }
+}

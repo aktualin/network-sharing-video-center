@@ -1,0 +1,82 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../core/config/config_store.dart';
+import '../core/logger/app_logger.dart';
+import '../core/network/server_service.dart';
+import 'activity/activity_feed.dart';
+import 'devices/device_registry.dart';
+import 'discovery/mdns_broadcaster.dart';
+import 'pairing/pin_controller.dart';
+import 'stage/stage_commands.dart';
+import 'stage/stage_sync.dart';
+import 'webrtc/peer_manager.dart';
+import 'webrtc/quality_manager.dart';
+import 'wallpaper/wallpaper_service.dart';
+import 'youtube/youtube_service.dart';
+
+/// Menyalakan semua layanan server saat aplikasi mulai, dan restart saat
+/// port/nama berubah.
+class ServerRuntime {
+  ServerRuntime(this.ref);
+  final Ref ref;
+  bool _started = false;
+
+  Future<void> start() async {
+    if (_started) return;
+    _started = true;
+    final log = ref.read(loggerProvider.notifier);
+    final cfg = await ref.read(configProvider.future);
+
+    log.info(LogSource.server, 'NSVC Server mulai (v$appVersion)');
+    ref.read(pinProvider); // generate PIN
+    ref.read(lanAddressProvider);
+    ref.read(deviceRegistryProvider.notifier).startPingLoop();
+    // Handler WebRTC (offer/answer/ice) didaftarkan ke hub.
+    ref.read(peerManagerProvider).attach();
+    // Sinkronisasi status stage ke perangkat + persistensi stage.json.
+    ref.read(stageSyncProvider).start();
+    // Handler show_request & stage_command dari HP.
+    ref.read(stageCommandServiceProvider).attach();
+    // Handler youtube_open/close dan wallpaper_set.
+    ref.read(youtubeServiceProvider).attach();
+    ref.read(wallpaperServiceProvider).attach();
+    // quality_request mengikuti posisi stage, budget, dan kondisi jaringan.
+    ref.read(qualityManagerProvider).start();
+
+    try {
+      await ref.read(serverServiceProvider).start(cfg.port);
+    } catch (_) {
+      // status error sudah dicatat ServerService
+    }
+    await ref.read(mdnsProvider.notifier).start(serverName: cfg.serverName, port: cfg.port);
+    ref.read(activityFeedProvider.notifier).add('Server dimulai di port ${cfg.port}', ActivityKind.system);
+
+    // Restart bila port / nama berubah.
+    var lastPort = cfg.port;
+    var lastName = cfg.serverName;
+    ref.listen(configValueProvider, (prev, next) async {
+      if (next.port != lastPort || next.serverName != lastName) {
+        lastPort = next.port;
+        lastName = next.serverName;
+        log.info(LogSource.server, 'konfigurasi berubah → restart server & mDNS');
+        try {
+          await ref.read(serverServiceProvider).start(next.port);
+        } catch (_) {}
+        await ref.read(mdnsProvider.notifier).start(serverName: next.serverName, port: next.port);
+      }
+    });
+  }
+
+  Future<void> stop() async {
+    await ref.read(mdnsProvider.notifier).stop();
+    await ref.read(serverServiceProvider).stop();
+    _started = false;
+  }
+}
+
+final serverRuntimeProvider = Provider<ServerRuntime>((ref) {
+  ref.keepAlive();
+  final r = ServerRuntime(ref);
+  ref.onDispose(r.stop);
+  return r;
+});

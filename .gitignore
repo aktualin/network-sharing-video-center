@@ -37,3 +37,8 @@ coverage/
 
 # Logs
 *.log
+.claude
+docs
+# Installer Windows (B12.3): hasil build & redistributable tidak di-commit
+installer/Output/
+installer/redist/

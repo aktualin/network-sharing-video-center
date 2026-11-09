@@ -1,0 +1,87 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:media_remote/core/config/session_store.dart';
+import 'package:media_remote/features/discovery/discovered_server.dart';
+import 'package:media_remote/features/discovery/mdns_scanner.dart';
+import 'package:media_remote/ui/screens/discovery_screen.dart';
+
+/// Scanner palsu: hasil tetap, tanpa mDNS sungguhan.
+class _FakeScanner extends MdnsScanner {
+  _FakeScanner(this.servers);
+  final List<DiscoveredServer> servers;
+  int startCount = 0;
+
+  @override
+  MdnsScanResult build() => MdnsScanResult(state: MdnsScanState.stopped, servers: servers);
+
+  @override
+  Future<void> start() async => startCount++;
+
+  @override
+  Future<void> refresh() async {}
+
+  @override
+  Future<void> stop() async {}
+}
+
+Future<_FakeScanner> _pump(WidgetTester tester, List<DiscoveredServer> servers) async {
+  final scanner = _FakeScanner(servers);
+  await tester.pumpWidget(ProviderScope(
+    overrides: [
+      mdnsScannerProvider.overrideWith(() => scanner),
+      sessionStoreProvider.overrideWithValue(SessionStore(MemorySessionBackend())),
+      deviceIdProvider.overrideWith((ref) async => 'hp-uji'),
+    ],
+    child: const MaterialApp(home: DiscoveryScreen()),
+  ));
+  await tester.pumpAndSettle();
+  return scanner;
+}
+
+void main() {
+  testWidgets('menampilkan daftar server hasil discovery', (tester) async {
+    // Dua server agar auto-connect (hanya untuk satu server) tidak terpicu.
+    final scanner = await _pump(tester, const [
+      DiscoveredServer(host: '192.168.1.11', port: 8080, name: 'Studio PC'),
+      DiscoveredServer(host: '192.168.1.20', port: 8080, name: 'Aula PC'),
+    ]);
+
+    expect(scanner.startCount, 1);
+    expect(find.text('Server di jaringan'), findsOneWidget);
+    expect(find.text('Studio PC'), findsOneWidget);
+    expect(find.text('192.168.1.11:8080'), findsOneWidget);
+    expect(find.text('Aula PC'), findsOneWidget);
+    expect(find.text('192.168.1.20:8080'), findsOneWidget);
+    expect(find.byType(ListTile), findsNWidgets(2));
+    expect(find.textContaining('Server tidak ditemukan'), findsNothing);
+  });
+
+  testWidgets('tanpa server: pesan kosong, input IP manual dan tombol Hubungkan aktif',
+      (tester) async {
+    await _pump(tester, const []);
+
+    expect(find.textContaining('Server tidak ditemukan'), findsOneWidget);
+    expect(find.text('Hubungkan manual'), findsOneWidget);
+
+    final field = find.byType(TextField);
+    expect(field, findsOneWidget);
+    expect(find.text('192.168.1.10:8080'), findsOneWidget); // hint
+
+    final button = tester.widget<FilledButton>(
+        find.ancestor(of: find.text('Hubungkan'), matching: find.byType(FilledButton)));
+    expect(button.onPressed, isNotNull);
+
+    await tester.enterText(field, '10.0.2.2:8080');
+    expect(find.text('10.0.2.2:8080'), findsOneWidget);
+  });
+
+  testWidgets('alamat manual kosong memunculkan pesan validasi', (tester) async {
+    await _pump(tester, const []);
+
+    await tester.tap(find.text('Hubungkan'));
+    await tester.pump();
+
+    expect(find.textContaining('Alamat tidak valid'), findsOneWidget);
+  });
+}

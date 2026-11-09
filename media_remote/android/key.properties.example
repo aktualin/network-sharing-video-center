@@ -1,0 +1,15 @@
+# Contoh konfigurasi release signing untuk media_remote (B12.1).
+#
+# Salin ke android/key.properties (file itu di-.gitignore, JANGAN di-commit)
+# lalu isi dengan nilai asli. Keystore bisa dibuat dengan:
+#   tools/create_android_keystore.sh
+#
+# Kalau android/key.properties tidak ada, `flutter build apk --release`
+# tetap jalan tapi memakai DEBUG key (Gradle menampilkan peringatan).
+#
+# storeFile: path absolut ke .jks, atau relatif terhadap folder android/app.
+# Simpan keystore DI LUAR repo (default script: ~/.nsvc/nsvc-release.jks).
+storePassword=GANTI_DENGAN_PASSWORD_KEYSTORE
+keyPassword=GANTI_DENGAN_PASSWORD_KEY
+keyAlias=nsvc-release
+storeFile=/Users/NAMA_ANDA/.nsvc/nsvc-release.jks

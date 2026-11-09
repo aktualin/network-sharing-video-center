@@ -1,0 +1,287 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/config/session_store.dart';
+import '../../features/discovery/discovered_server.dart';
+import '../../features/discovery/mdns_scanner.dart';
+import '../../features/signaling/connection_state.dart';
+import '../../features/signaling/signaling_client.dart';
+import '../../features/pairing/pairing_qr.dart';
+import '../theme/app_theme.dart';
+import 'pairing_dialog.dart';
+import 'qr_scan_screen.dart';
+
+/// Halaman awal: cari server di jaringan, atau ketik IP manual.
+class DiscoveryScreen extends ConsumerStatefulWidget {
+  const DiscoveryScreen({super.key});
+
+  @override
+  ConsumerState<DiscoveryScreen> createState() => _DiscoveryScreenState();
+}
+
+class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
+  final _manualController = TextEditingController();
+  bool _autoTried = false;
+
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(() async {
+      await ref.read(mdnsScannerProvider.notifier).start();
+      await _tryAutoConnect();
+    });
+  }
+
+  @override
+  void dispose() {
+    _manualController.dispose();
+    super.dispose();
+  }
+
+  /// Auto-connect bila hanya ada satu server dan perangkat ini pernah pairing.
+  Future<void> _tryAutoConnect() async {
+    if (_autoTried) return;
+    final servers = ref.read(discoveredServersProvider);
+    if (servers.length != 1) return;
+
+    final session = ref.read(sessionStoreProvider);
+    if (!await session.isPaired()) return;
+
+    final lastHost = await session.lastHost();
+    if (lastHost != null && lastHost != servers.first.host) return;
+
+    _autoTried = true;
+    final pin = await session.lastPin() ?? '';
+    await _connect(servers.first, pin: pin);
+  }
+
+  Future<void> _connect(DiscoveredServer server, {String? pin, String? name}) async {
+    final client = ref.read(signalingClientProvider.notifier);
+
+    if (pin == null) {
+      final session = ref.read(sessionStoreProvider);
+      final initialName = name ?? await session.displayName();
+      if (!mounted) return;
+      final result = await showPairingDialog(
+        context,
+        initialName: initialName,
+        subtitle: 'Server ${server.displayName} (${server.host}:${server.port})\n'
+            'Masukkan PIN 4 digit yang tampil di server.',
+      );
+      if (result == null) return;
+      if (result.name.isNotEmpty) {
+        await ref.read(sessionStoreProvider).setDisplayName(result.name);
+      }
+      await client.connect(host: server.host, port: server.port, pin: result.pin);
+    } else {
+      if (name != null && name.isNotEmpty) {
+        await ref.read(sessionStoreProvider).setDisplayName(name);
+      }
+      await client.connect(host: server.host, port: server.port, pin: pin);
+    }
+  }
+
+  /// QR berisi host, port, PIN → langsung terhubung tanpa dialog PIN.
+  Future<void> _scanQr() async {
+    final qr = await Navigator.of(context).push<PairingQr>(
+      MaterialPageRoute(builder: (_) => const QrScanScreen()),
+    );
+    if (qr == null || !mounted) return;
+    final server = DiscoveredServer(host: qr.host, port: qr.port, name: qr.name ?? qr.host);
+    ref.read(manualServerProvider.notifier).set(server);
+    await _connect(server, pin: qr.pin);
+  }
+
+  void _submitManual() {
+    final server = DiscoveredServer.fromManual(_manualController.text);
+    if (server == null) {
+      _showSnack('Alamat tidak valid. Contoh: 192.168.1.10 atau 192.168.1.10:8080');
+      return;
+    }
+    ref.read(manualServerProvider.notifier).set(server);
+    _manualController.clear();
+    _connect(server);
+  }
+
+  void _showSnack(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scan = ref.watch(mdnsScannerProvider);
+    final servers = ref.watch(discoveredServersProvider);
+    final connection = ref.watch(signalingClientProvider);
+
+    ref.listen(signalingClientProvider, (prev, next) {
+      if (next.phase == ConnectionPhase.failed && next.lastError != null) {
+        _showSnack(next.lastError!);
+      }
+    });
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('NSVC Remote'),
+        actions: [
+          IconButton(
+            tooltip: 'Scan ulang',
+            onPressed: () => ref.read(mdnsScannerProvider.notifier).refresh(),
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          children: [
+            _StatusCard(connection: connection),
+            const SizedBox(height: AppSpacing.lg),
+            Text(
+              'Server di jaringan',
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(color: AppColors.text),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            if (scan.state == MdnsScanState.scanning && servers.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (servers.isEmpty)
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(AppSpacing.lg),
+                  child: Column(
+                    children: [
+                      const Icon(Icons.wifi_find_outlined,
+                          size: 36, color: AppColors.textSecondary),
+                      const SizedBox(height: AppSpacing.sm),
+                      const Text(
+                        'Server tidak ditemukan.\n'
+                        'Pastikan HP dan server di Wi-Fi yang sama, lalu ketik IP manual di bawah.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            else
+              ...servers.map((s) => _ServerTile(
+                    server: s,
+                    onTap: () => _connect(s),
+                  )),
+            const SizedBox(height: AppSpacing.xl),
+            Text(
+              'Hubungkan manual',
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(color: AppColors.text),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _manualController,
+                    style: const TextStyle(color: AppColors.text),
+                    keyboardType: TextInputType.url,
+                    decoration: const InputDecoration(
+                      hintText: '192.168.1.10:8080',
+                      hintStyle: TextStyle(color: AppColors.textSecondary),
+                    ),
+                    onSubmitted: (_) => _submitManual(),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                FilledButton(onPressed: _submitManual, child: const Text('Hubungkan')),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            OutlinedButton.icon(
+              icon: const Icon(Icons.qr_code_scanner),
+              label: const Text('Pindai QR dari server'),
+              onPressed: _scanQr,
+            ),
+            const SizedBox(height: AppSpacing.md),
+            const Text(
+              'Catatan: emulator Android tidak bisa melihat mDNS di LAN. '
+              'Gunakan input IP manual.',
+              style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _StatusCard extends StatelessWidget {
+  const _StatusCard({required this.connection});
+  final SignalingStatus connection;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = switch (connection.phase) {
+      ConnectionPhase.connected => AppColors.success,
+      ConnectionPhase.failed => AppColors.onAir,
+      ConnectionPhase.kicked => AppColors.onAir,
+      ConnectionPhase.reconnecting => AppColors.warning,
+      _ => AppColors.textSecondary,
+    };
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        child: Row(
+          children: [
+            Container(
+              width: 12,
+              height: 12,
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+            ),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(connection.statusText,
+                      style: const TextStyle(color: AppColors.text, fontWeight: FontWeight.w600)),
+                  if (connection.host != null)
+                    Text('${connection.host}:${connection.port}',
+                        style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
+                ],
+              ),
+            ),
+            if (connection.isBusy && connection.nextRetrySeconds != null)
+              Text('retry ${connection.nextRetrySeconds}s',
+                  style: const TextStyle(color: AppColors.warning, fontSize: 12)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ServerTile extends StatelessWidget {
+  const _ServerTile({required this.server, required this.onTap});
+
+  final DiscoveredServer server;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+      child: Card(
+        child: ListTile(
+          leading: const Icon(Icons.cast, color: AppColors.accent),
+          title: Text(server.displayName, style: const TextStyle(color: AppColors.text)),
+          subtitle: Text(
+            '${server.host}:${server.port}',
+            style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
+          ),
+          trailing: const Icon(Icons.chevron_right, color: AppColors.textSecondary),
+          onTap: onTap,
+        ),
+      ),
+    );
+  }
+}

@@ -1,0 +1,223 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:media_server/core/protocol/protocol.dart';
+
+void main() {
+  group('amplop', () {
+    test('round-trip encode/decode mempertahankan semua field', () {
+      final m = SignalMessage.ping(t: 123);
+      final back = SignalMessage.decode(m.encode());
+      expect(back.v, protocolVersion);
+      expect(back.type, MessageType.ping);
+      expect(back.id, m.id);
+      expect(back.payload['t'], 123);
+    });
+
+    test('versi tidak didukung ditolak', () {
+      final json = {'v': 2, 'type': 'ping', 'id': 'x', 'payload': {'t': 1}};
+      expect(
+        () => SignalMessage.fromJson(json),
+        throwsA(isA<ProtocolException>()
+            .having((e) => e.code, 'code', ErrorCode.unsupportedVersion)),
+      );
+    });
+
+    test('field hilang ditolak dengan BAD_MESSAGE', () {
+      for (final json in [
+        {'type': 'ping', 'id': 'x', 'payload': {'t': 1}},
+        {'v': 1, 'id': 'x', 'payload': {'t': 1}},
+        {'v': 1, 'type': 'ping', 'payload': {'t': 1}},
+        {'v': 1, 'type': 'ping', 'id': 'x'},
+        {'v': 1, 'type': 'ping', 'id': 'x', 'payload': 'bukan objek'},
+      ]) {
+        expect(
+          () => SignalMessage.fromJson(Map<String, dynamic>.from(json)),
+          throwsA(isA<ProtocolException>()
+              .having((e) => e.code, 'code', ErrorCode.badMessage)),
+          reason: jsonEncode(json),
+        );
+      }
+    });
+
+    test('type tidak dikenal ditolak', () {
+      expect(
+        () => SignalMessage.decode('{"v":1,"type":"nope","id":"x","payload":{}}'),
+        throwsA(isA<ProtocolException>()),
+      );
+    });
+
+    test('JSON rusak ditolak', () {
+      expect(() => SignalMessage.decode('{oops'), throwsA(isA<ProtocolException>()));
+      expect(() => SignalMessage.decode('[1,2]'), throwsA(isA<ProtocolException>()));
+    });
+
+    test('id unik antar pesan', () {
+      final ids = {for (var i = 0; i < 500; i++) SignalMessage.ping().id};
+      expect(ids.length, 500);
+    });
+  });
+
+  group('enum wire', () {
+    test('MessageType wire name sesuai spesifikasi', () {
+      expect(MessageType.helloAck.wire, 'hello_ack');
+      expect(MessageType.streamStarted.wire, 'stream_started');
+      expect(MessageType.qualityRequest.wire, 'quality_request');
+      expect(MessageType.stageSnapshot.wire, 'stage_snapshot');
+      expect(MessageType.ping.wire, 'ping');
+      expect(MessageType.fromWire('stage_command'), MessageType.stageCommand);
+      expect(MessageType.fromWire('unknown'), isNull);
+    });
+
+    test('StageStatus & TransportMode', () {
+      expect(StageStatus.onAir.wire, 'on_air');
+      expect(StageStatus.fromWire('on_air'), StageStatus.onAir);
+      expect(StageStatus.fromWire('x'), StageStatus.standby);
+      expect(TransportMode.udpOnly.wire, 'udp_only');
+      expect(TransportMode.fromWire('relay_only'), TransportMode.relayOnly);
+      expect(TransportMode.fromWire(null), TransportMode.auto);
+    });
+
+    test('ErrorCode', () {
+      expect(ErrorCode.fromWire('FORBIDDEN'), ErrorCode.forbidden);
+      expect(ErrorCode.fromWire('???'), ErrorCode.internal);
+    });
+  });
+
+  group('validasi payload', () {
+    test('hello valid', () {
+      final m = SignalMessage.hello(
+        pin: '4821',
+        deviceId: 'abcdefgh-1234',
+        name: 'Tablet Budi',
+        capabilities: {'screen': true},
+      );
+      final back = SignalMessage.decode(m.encode());
+      expect(back.str('pin'), '4821');
+      expect(back.obj('capabilities')?['screen'], true);
+    });
+
+    test('hello PIN bukan 4 digit ditolak', () {
+      final json = SignalMessage.hello(pin: '12', deviceId: 'abcdefgh', name: 'A').toJson();
+      expect(() => SignalMessage.fromJson(json), throwsA(isA<ProtocolException>()));
+    });
+
+    test('hello deviceId terlalu pendek ditolak', () {
+      final json = SignalMessage.hello(pin: '1234', deviceId: 'abc', name: 'A').toJson();
+      expect(() => SignalMessage.fromJson(json), throwsA(isA<ProtocolException>()));
+    });
+
+    test('stream_started kind tidak valid ditolak', () {
+      final json = {
+        'v': 1, 'type': 'stream_started', 'id': 'x',
+        'payload': {'streamId': 's1', 'kind': 'hologram'},
+      };
+      expect(() => SignalMessage.fromJson(json), throwsA(isA<ProtocolException>()));
+    });
+
+    test('youtube videoId format', () {
+      expect(
+        () => SignalMessage.decode(
+            SignalMessage.youtubeOpen(videoId: 'dQw4w9WgXcQ').encode()),
+        returnsNormally,
+      );
+      expect(
+        () => SignalMessage.decode(SignalMessage.youtubeOpen(videoId: 'short').encode()),
+        throwsA(isA<ProtocolException>()),
+      );
+    });
+
+    test('pong wajib t int', () {
+      final json = {'v': 1, 'type': 'pong', 'id': 'x', 'payload': {'t': 'abc'}};
+      expect(() => SignalMessage.fromJson(json), throwsA(isA<ProtocolException>()));
+    });
+
+    test('field tak dikenal diabaikan', () {
+      final json = {
+        'v': 1, 'type': 'ping', 'id': 'x',
+        'payload': {'t': 1, 'extraFutureField': 'ok'},
+      };
+      expect(SignalMessage.fromJson(json).payload['extraFutureField'], 'ok');
+    });
+  });
+
+  group('factory', () {
+    test('semua factory menghasilkan pesan yang lolos validasi', () {
+      final all = <SignalMessage>[
+        SignalMessage.hello(pin: '0000', deviceId: 'deviceid-1', name: 'n'),
+        SignalMessage.helloAck(
+            sessionToken: 'tokentoken', role: Role.operator, serverName: 's', config: {}),
+        SignalMessage.offer(streamId: 's', sdp: 'v=0'),
+        SignalMessage.answer(streamId: 's', sdp: 'v=0'),
+        SignalMessage.ice(streamId: 's', candidate: 'candidate:1', sdpMid: '0', sdpMLineIndex: 0),
+        SignalMessage.streamStarted(streamId: 's', kind: StreamKind.screen, width: 1, height: 1),
+        SignalMessage.streamStop(streamId: 's'),
+        SignalMessage.ping(),
+        SignalMessage.pong(t: 1, replyTo: 'x'),
+        SignalMessage.stats({'rttMs': 1}),
+        SignalMessage.configUpdate(transportMode: TransportMode.auto, iceServers: []),
+        SignalMessage.qualityRequest(
+            streamId: 's', profile: QualityProfile.low, maxBitrateKbps: 600, maxFps: 20),
+        SignalMessage.stageState(status: StageStatus.onAir, slots: []),
+        SignalMessage.showRequest(),
+        SignalMessage.showResponse(replyTo: 'x', approved: false),
+        SignalMessage.control(sourceId: 'file:1', action: 'play'),
+        SignalMessage.stageCommand(command: 'take'),
+        SignalMessage.stageSnapshot({}),
+        SignalMessage.wallpaperSet(fileId: 'f'),
+        SignalMessage.wallpaperResult(ok: true),
+        SignalMessage.youtubeOpen(videoId: 'dQw4w9WgXcQ'),
+        SignalMessage.youtubeClose(videoId: 'dQw4w9WgXcQ'),
+        SignalMessage.fileUploaded(fileId: 'f', name: 'a.mp4', size: 1, type: ContentType.file),
+        SignalMessage.kick(),
+        SignalMessage.error(code: ErrorCode.forbidden, message: 'no'),
+      ];
+      for (final m in all) {
+        expect(() => SignalMessage.decode(m.encode()), returnsNormally, reason: m.type.wire);
+      }
+      // Pastikan setiap MessageType tercakup.
+      final covered = all.map((m) => m.type).toSet();
+      expect(covered, containsAll(MessageType.values));
+    });
+
+    test('error membawa replyTo dan extra', () {
+      final m = SignalMessage.error(
+          code: ErrorCode.authFailed, message: 'x', replyTo: 'r1', extra: {'retryAfterSec': 300});
+      expect(m.payload['replyTo'], 'r1');
+      expect(m.payload['retryAfterSec'], 300);
+      expect(m.payload['code'], 'AUTH_FAILED');
+    });
+  });
+
+  group('helper', () {
+    test('akses payload bertipe', () {
+      final m = SignalMessage(type: MessageType.stats, payload: {
+        'a': 'x', 'b': 2, 'c': 2.7, 'd': true, 'e': {'k': 1}, 'f': [{'i': 1}, 'junk'],
+      });
+      expect(m.str('a'), 'x');
+      expect(m.str('b'), isNull);
+      expect(m.integer('b'), 2);
+      expect(m.integer('c'), 3);
+      expect(m.dbl('b'), 2.0);
+      expect(m.boolean('d'), true);
+      expect(m.obj('e')?['k'], 1);
+      expect(m.objList('f').length, 1);
+      expect(m.objList('zzz'), isEmpty);
+    });
+
+    test('SourceId', () {
+      expect(SourceId.live('dev', 'scr-1'), 'dev:scr-1');
+      expect(SourceId.deviceOf('dev:scr-1'), 'dev');
+      expect(SourceId.streamOf('dev:scr-1'), 'scr-1');
+      expect(SourceId.isLive('file:abc'), isFalse);
+      expect(SourceId.isYoutube('yt:dQw4w9WgXcQ'), isTrue);
+      expect(SourceId.deviceOf('file:abc'), isNull);
+    });
+  });
+  test('show_request sourceId hanya file:/yt:', () {
+    final ok = SignalMessage.showRequest(sourceId: 'file:abc').encode();
+    expect(SignalMessage.decode(ok).str('sourceId'), 'file:abc');
+    final live = SignalMessage.showRequest(sourceId: 'hp-lain:s1').encode();
+    expect(() => SignalMessage.decode(live), throwsA(isA<ProtocolException>()));
+  });
+}

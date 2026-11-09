@@ -1,0 +1,20 @@
+# Jalankan: TURN_USER=nsvc TURN_PASSWORD='rahasia-panjang' docker compose up -d
+# Opsional — lihat infra/coturn/README.md.
+services:
+  coturn:
+    image: coturn/coturn:4.6.3
+    restart: unless-stopped
+    # Host network: relay port 49160–49200 tidak perlu dipetakan satu per satu.
+    # Docker Desktop (Windows/macOS) tidak mendukung host network → pakai
+    # blok "ports" di bawah sebagai gantinya.
+    network_mode: host
+    volumes:
+      - ./turnserver.conf:/etc/coturn/turnserver.conf:ro
+    command:
+      - -c
+      - /etc/coturn/turnserver.conf
+      - --user=${TURN_USER:?isi TURN_USER}:${TURN_PASSWORD:?isi TURN_PASSWORD}
+    # ports:
+    #   - "3478:3478/udp"
+    #   - "3478:3478/tcp"
+    #   - "49160-49200:49160-49200/udp"

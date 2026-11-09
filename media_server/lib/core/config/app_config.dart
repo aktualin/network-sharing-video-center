@@ -1,0 +1,209 @@
+import '../protocol/protocol.dart';
+
+class IceServerConfig {
+  const IceServerConfig({required this.urls, this.username, this.credential});
+
+  final List<String> urls;
+  final String? username;
+  final String? credential;
+
+  bool get isTurn => urls.any((u) => u.startsWith('turn:') || u.startsWith('turns:'));
+
+  Map<String, dynamic> toJson() => {
+        'urls': urls,
+        'username': ?username,
+        'credential': ?credential,
+      };
+
+  factory IceServerConfig.fromJson(Map<String, dynamic> j) => IceServerConfig(
+        urls: (j['urls'] as List?)?.cast<String>() ?? const [],
+        username: j['username'] as String?,
+        credential: j['credential'] as String?,
+      );
+
+  IceServerConfig copyWith({List<String>? urls, String? username, String? credential}) =>
+      IceServerConfig(
+        urls: urls ?? this.urls,
+        username: username ?? this.username,
+        credential: credential ?? this.credential,
+      );
+}
+
+class QualityProfileSpec {
+  const QualityProfileSpec({
+    required this.width,
+    required this.height,
+    required this.fps,
+    required this.kbps,
+  });
+
+  final int width, height, fps, kbps;
+
+  Map<String, dynamic> toJson() => {'w': width, 'h': height, 'fps': fps, 'kbps': kbps};
+  factory QualityProfileSpec.fromJson(Map<String, dynamic> j) => QualityProfileSpec(
+        width: j['w'] as int,
+        height: j['h'] as int,
+        fps: j['fps'] as int,
+        kbps: j['kbps'] as int,
+      );
+}
+
+const defaultProfiles = <QualityProfile, QualityProfileSpec>{
+  QualityProfile.low: QualityProfileSpec(width: 854, height: 480, fps: 20, kbps: 600),
+  QualityProfile.medium: QualityProfileSpec(width: 1280, height: 720, fps: 30, kbps: 1500),
+  QualityProfile.high: QualityProfileSpec(width: 1920, height: 1080, fps: 30, kbps: 3500),
+};
+
+class AppConfig {
+  const AppConfig({
+    this.serverName = '',
+    this.port = 8080,
+    this.accentColor = 0xFF0078D4,
+    this.transportMode = TransportMode.auto,
+    // Default LAN-only: tanpa STUN/TURN eksternal. Host candidate cukup
+    // untuk jaringan lokal. STUN/TURN ditambahkan lewat halaman Jaringan (B10.1).
+    this.iceServers = const [],
+    this.defaultProfile = QualityProfile.medium,
+    this.budgetKbps = 25000,
+    this.maxStreams = 9,
+    this.pauseHidden = false,
+    this.autoApproveShowRequest = false,
+    this.autoFill = false,
+    this.lostGraceSec = 10,
+    this.labelsOnOutput = false,
+    this.rememberPairing = true,
+    this.maxRenderers = 16,
+    this.blockedDevices = const {},
+    this.operatorDevices = const {},
+    this.deviceNames = const {},
+    this.pairedDevices = const {},
+  });
+
+  final String serverName;
+  final int port;
+  final int accentColor;
+  final TransportMode transportMode;
+  final List<IceServerConfig> iceServers;
+  final QualityProfile defaultProfile;
+  final int budgetKbps;
+  final int maxStreams;
+  final bool pauseHidden;
+  final bool autoApproveShowRequest;
+  final bool autoFill;
+  final int lostGraceSec;
+  final bool labelsOnOutput;
+  final bool rememberPairing;
+  final int maxRenderers;
+  final Set<String> blockedDevices;
+  final Set<String> operatorDevices;
+  final Map<String, String> deviceNames;
+
+  /// deviceId → epoch ms terakhir pairing berhasil (untuk rememberPairing).
+  final Map<String, int> pairedDevices;
+
+  bool get needsTurnWarning =>
+      (transportMode == TransportMode.tcpOnly || transportMode == TransportMode.relayOnly) &&
+      !iceServers.any((s) => s.isTurn);
+
+  Map<String, dynamic> toJson() => {
+        'serverName': serverName,
+        'port': port,
+        'accentColor': accentColor,
+        'transportMode': transportMode.wire,
+        'iceServers': iceServers.map((e) => e.toJson()).toList(),
+        'defaultProfile': defaultProfile.name,
+        'budgetKbps': budgetKbps,
+        'maxStreams': maxStreams,
+        'pauseHidden': pauseHidden,
+        'autoApproveShowRequest': autoApproveShowRequest,
+        'autoFill': autoFill,
+        'lostGraceSec': lostGraceSec,
+        'labelsOnOutput': labelsOnOutput,
+        'rememberPairing': rememberPairing,
+        'maxRenderers': maxRenderers,
+        'blockedDevices': blockedDevices.toList(),
+        'operatorDevices': operatorDevices.toList(),
+        'deviceNames': deviceNames,
+        'pairedDevices': pairedDevices,
+      };
+
+  factory AppConfig.fromJson(Map<String, dynamic> j) {
+    const d = AppConfig();
+    return AppConfig(
+      serverName: j['serverName'] as String? ?? d.serverName,
+      port: j['port'] as int? ?? d.port,
+      accentColor: j['accentColor'] as int? ?? d.accentColor,
+      transportMode: TransportMode.fromWire(j['transportMode'] as String?),
+      iceServers: (j['iceServers'] as List?)
+              ?.whereType<Map>()
+              .map((e) => IceServerConfig.fromJson(Map<String, dynamic>.from(e)))
+              .toList() ??
+          d.iceServers,
+      defaultProfile: QualityProfile.fromWire(j['defaultProfile'] as String?),
+      budgetKbps: j['budgetKbps'] as int? ?? d.budgetKbps,
+      maxStreams: j['maxStreams'] as int? ?? d.maxStreams,
+      pauseHidden: j['pauseHidden'] as bool? ?? d.pauseHidden,
+      autoApproveShowRequest: j['autoApproveShowRequest'] as bool? ?? d.autoApproveShowRequest,
+      autoFill: j['autoFill'] as bool? ?? d.autoFill,
+      lostGraceSec: j['lostGraceSec'] as int? ?? d.lostGraceSec,
+      labelsOnOutput: j['labelsOnOutput'] as bool? ?? d.labelsOnOutput,
+      rememberPairing: j['rememberPairing'] as bool? ?? d.rememberPairing,
+      maxRenderers: j['maxRenderers'] as int? ?? d.maxRenderers,
+      blockedDevices: (j['blockedDevices'] as List?)?.cast<String>().toSet() ?? const {},
+      operatorDevices: (j['operatorDevices'] as List?)?.cast<String>().toSet() ?? const {},
+      deviceNames: (j['deviceNames'] as Map?)?.cast<String, String>() ?? const {},
+      pairedDevices: (j['pairedDevices'] as Map?)?.cast<String, int>() ?? const {},
+    );
+  }
+
+  AppConfig copyWith({
+    String? serverName,
+    int? port,
+    int? accentColor,
+    TransportMode? transportMode,
+    List<IceServerConfig>? iceServers,
+    QualityProfile? defaultProfile,
+    int? budgetKbps,
+    int? maxStreams,
+    bool? pauseHidden,
+    bool? autoApproveShowRequest,
+    bool? autoFill,
+    int? lostGraceSec,
+    bool? labelsOnOutput,
+    bool? rememberPairing,
+    int? maxRenderers,
+    Set<String>? blockedDevices,
+    Set<String>? operatorDevices,
+    Map<String, String>? deviceNames,
+    Map<String, int>? pairedDevices,
+  }) =>
+      AppConfig(
+        serverName: serverName ?? this.serverName,
+        port: port ?? this.port,
+        accentColor: accentColor ?? this.accentColor,
+        transportMode: transportMode ?? this.transportMode,
+        iceServers: iceServers ?? this.iceServers,
+        defaultProfile: defaultProfile ?? this.defaultProfile,
+        budgetKbps: budgetKbps ?? this.budgetKbps,
+        maxStreams: maxStreams ?? this.maxStreams,
+        pauseHidden: pauseHidden ?? this.pauseHidden,
+        autoApproveShowRequest: autoApproveShowRequest ?? this.autoApproveShowRequest,
+        autoFill: autoFill ?? this.autoFill,
+        lostGraceSec: lostGraceSec ?? this.lostGraceSec,
+        labelsOnOutput: labelsOnOutput ?? this.labelsOnOutput,
+        rememberPairing: rememberPairing ?? this.rememberPairing,
+        maxRenderers: maxRenderers ?? this.maxRenderers,
+        blockedDevices: blockedDevices ?? this.blockedDevices,
+        operatorDevices: operatorDevices ?? this.operatorDevices,
+        deviceNames: deviceNames ?? this.deviceNames,
+        pairedDevices: pairedDevices ?? this.pairedDevices,
+      );
+
+  /// Bagian config yang dikirim ke remote lewat `hello_ack.config` / `config_update`.
+  Map<String, dynamic> toRemoteConfig() => {
+        'transportMode': transportMode.wire,
+        'iceServers': iceServers.map((e) => e.toJson()).toList(),
+        'defaultProfile': defaultProfile.name,
+        'maxStreams': maxStreams,
+      };
+}

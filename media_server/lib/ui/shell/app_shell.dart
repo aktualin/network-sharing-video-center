@@ -1,0 +1,236 @@
+import 'package:fluent_ui/fluent_ui.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:qr_flutter/qr_flutter.dart';
+
+import '../../core/config/config_store.dart';
+import '../../core/network/server_service.dart';
+import '../../features/pairing/pairing_qr.dart';
+import '../../features/pairing/pin_controller.dart';
+import '../../features/output/output_manager.dart';
+import '../../features/server_runtime.dart';
+import '../pages/content_page.dart';
+import '../pages/demo_page.dart';
+import '../pages/devices_page.dart';
+import '../pages/home_page.dart';
+import '../pages/log_page.dart';
+import '../pages/network_page.dart';
+import '../pages/settings_page.dart';
+import '../pages/stage_page.dart';
+import '../theme/app_theme.dart';
+import '../widgets/stage/output_view.dart';
+import 'title_bar.dart';
+
+enum AppPage { home, devices, content, stage, network, log, demo, settings }
+
+final selectedPageProvider = NotifierProvider<SelectedPage, AppPage>(SelectedPage.new);
+
+class SelectedPage extends Notifier<AppPage> {
+  @override
+  AppPage build() => AppPage.home;
+  void select(AppPage p) => state = p;
+}
+
+class AppShell extends ConsumerStatefulWidget {
+  const AppShell({super.key});
+
+  @override
+  ConsumerState<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends ConsumerState<AppShell> {
+  static const _pages = [
+    AppPage.home, AppPage.devices, AppPage.content, AppPage.stage,
+    AppPage.network, AppPage.log, AppPage.demo, AppPage.settings,
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    // Nyalakan server, mDNS, ping loop setelah frame pertama.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ref.read(serverRuntimeProvider).start();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final page = ref.watch(selectedPageProvider);
+    final cfg = ref.watch(configValueProvider);
+    final online = ref.watch(serverStatusProvider.select((s) => s.running));
+    final name = cfg.serverName.isEmpty ? 'NSVC Server' : cfg.serverName;
+
+    // Mode output: hanya program, tanpa navigasi.
+    final output = ref.watch(outputManagerProvider);
+    if (output.active) {
+      return CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.escape): () =>
+              ref.read(outputManagerProvider.notifier).disable(),
+        },
+        child: const Focus(autofocus: true, child: OutputView()),
+      );
+    }
+
+    return NavigationView(
+      titleBar: AppTitleBar(title: name),
+      pane: NavigationPane(
+        selected: _pages.indexOf(page),
+        onChanged: (i) => ref.read(selectedPageProvider.notifier).select(_pages[i]),
+        displayMode: PaneDisplayMode.auto,
+        size: const NavigationPaneSize(openWidth: 240, compactWidth: 48),
+        header: _PaneHeader(name: name, online: online),
+        items: [
+          _item(AppPage.home, FluentIcons.home, 'Beranda'),
+          _item(AppPage.devices, FluentIcons.cell_phone, 'Perangkat'),
+          _item(AppPage.content, FluentIcons.photo_video_media, 'Konten'),
+          _item(AppPage.stage, FluentIcons.t_v_monitor, 'Stage'),
+          _item(AppPage.network, FluentIcons.network_tower, 'Jaringan'),
+          _item(AppPage.log, FluentIcons.text_document, 'Log'),
+        ],
+        footerItems: [
+          PaneItemSeparator(),
+          _item(AppPage.demo, FluentIcons.color, 'Demo widget'),
+          PaneItemHeader(header: const _PinCard()),
+          _item(AppPage.settings, FluentIcons.settings, 'Pengaturan'),
+        ],
+      ),
+      transitionBuilder: (child, animation) =>
+          EntrancePageTransition(animation: animation, child: child),
+      paneBodyBuilder: (item, child) {
+        final body = switch (page) {
+          AppPage.home => const HomePage(),
+          AppPage.devices => const DevicesPage(),
+          AppPage.content => const ContentPage(),
+          AppPage.stage => const StagePage(),
+          AppPage.network => const NetworkPage(),
+          AppPage.log => const LogPage(),
+          AppPage.demo => const DemoPage(),
+          AppPage.settings => const SettingsPage(),
+        };
+        return KeyedSubtree(key: ValueKey(page), child: body);
+      },
+    );
+  }
+
+  PaneItem _item(AppPage p, IconData icon, String title) => PaneItem(
+        key: ValueKey(p),
+        icon: Icon(icon, size: 16),
+        title: Text(title),
+        body: const SizedBox.shrink(),
+      );
+}
+
+class _PaneHeader extends StatelessWidget {
+  const _PaneHeader({required this.name, required this.online});
+  final String name;
+  final bool online;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = FluentTheme.of(context).accentColor;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+      child: Row(
+        children: [
+          Container(
+            width: 28,
+            height: 28,
+            decoration: BoxDecoration(color: accent, borderRadius: BorderRadius.circular(6)),
+            alignment: Alignment.center,
+            child: const Icon(FluentIcons.streaming, size: 14, color: Colors.white),
+          ),
+          const SizedBox(width: AppSpacing.s),
+          Expanded(
+            child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.w600)),
+          ),
+          Tooltip(
+            message: online ? 'Server aktif' : 'Server berhenti',
+            child: Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: online ? AppColors.ok : AppColors.standby,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PinCard extends ConsumerWidget {
+  const _PinCard();
+
+  /// QR berisi IP, port, PIN: cadangan saat mDNS gagal (AP isolation,
+  /// UDP 5353 diblokir). HP memindainya dari layar Discovery.
+  void _showQr(BuildContext context, PairingQr qr) {
+    showDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      builder: (context) => ContentDialog(
+        title: const Text('Pindai dari HP'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              color: Colors.white,
+              padding: const EdgeInsets.all(12),
+              child: QrImageView(data: qr.encode(), size: 240),
+            ),
+            const SizedBox(height: AppSpacing.s),
+            Text('${qr.host}:${qr.port} · PIN ${qr.pin}',
+                style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+          ],
+        ),
+        actions: [
+          Button(onPressed: () => Navigator.of(context).pop(), child: const Text('Tutup')),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final pin = ref.watch(pinProvider);
+    final ip = ref.watch(lanAddressProvider).value ?? '…';
+    final cfg = ref.watch(configValueProvider);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+      child: Container(
+        padding: const EdgeInsets.all(AppSpacing.m),
+        decoration: BoxDecoration(
+          color: AppColors.card,
+          borderRadius: BorderRadius.circular(AppRadius.card),
+          border: Border.all(color: AppColors.border),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('PIN pairing', style: TextStyle(color: AppColors.textSecondary, fontSize: 11)),
+            Text(
+              pin.split('').join(' '),
+              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, letterSpacing: 2),
+            ),
+            const SizedBox(height: 2),
+            Text('$ip:${cfg.port}', style: const TextStyle(color: AppColors.textSecondary, fontSize: 11)),
+            const SizedBox(height: 4),
+            HyperlinkButton(
+              // Alamat LAN belum terbaca → QR belum bisa dibuat.
+              onPressed: ip == '…' ? null : () => _showQr(context, PairingQr(
+                host: ip,
+                port: cfg.port,
+                pin: pin,
+                name: cfg.serverName,
+              )),
+              child: const Text('Tampilkan QR', style: TextStyle(fontSize: 11)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
