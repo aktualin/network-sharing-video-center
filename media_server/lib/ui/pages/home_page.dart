@@ -333,8 +333,7 @@ class _BandwidthChart extends ConsumerWidget {
         children: [
           Row(
             children: [
-              const SectionHeader('Bandwidth masuk'),
-              const Spacer(),
+              const Expanded(child: SectionHeader('Bandwidth masuk')),
               Text(label,
                   style: const TextStyle(
                       fontSize: 13,
