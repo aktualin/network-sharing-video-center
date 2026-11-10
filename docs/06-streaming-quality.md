@@ -26,7 +26,24 @@ Diset via `sender.parameters.degradationPreference` lalu `setParameters`.
 | `medium` | 1280×720 | 30 | 1500 kbps | 1.5 |
 | `high` | 1920×1080 | 30 | 3500 kbps | 1.0 |
 
-Capture awal di remote selalu pada resolusi tertinggi yang diizinkan profil default (720p), kecuali layar (ikuti resolusi layar, dibatasi 1080p). Penyesuaian selanjutnya hanya lewat `setParameters` (tanpa renegosiasi).
+Capture awal di remote mengikuti preset resolusi yang dipilih user (bawaan
+`auto`): `auto` → 720p untuk ≤2 PC tujuan, ~540p untuk 3–4 PC, 480p untuk 5+
+PC. Layar mengikuti resolusi layar (MediaProjection tidak bisa di-resize),
+kamera dibuka ulang pada ukuran preset. Penyesuaian selanjutnya hanya lewat
+`setParameters` (`scaleResolutionDownBy`) — tanpa renegosiasi.
+
+### Skala output dari HP
+
+User di HP bisa memilih skala 100% / 75% / 50%. Ini diterapkan lewat
+`scaleResolutionDownBy` di encoder, untuk **semua** PC tujuan (satu encoder
+per PeerSession).
+
+Faktor `scaleDown` yang dikirim server dihitung relatif terhadap 1080p
+(`1080 / tinggiProfil`). Karena capture HP bisa sudah lebih kecil dari
+1080p, remote menerjemahkan ulang faktor itu terhadap tinggi capture lokal
+sendiri (`serverScaleToCapture`) supaya ukuran tidak ter-downscale dua kali.
+Faktor server dan faktor user digabung dengan mengambil yang lebih agresif
+(`effectiveScaleDown`).
 
 ## Aturan Penetapan Profil (QualityManager)
 

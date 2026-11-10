@@ -1,16 +1,23 @@
 // Server NSVC tanpa UI — dipakai untuk pengujian end-to-end dan skrip.
 //
 // Menjalankan signaling + HTTP + mDNS persis seperti aplikasi desktop, tetapi
-// tanpa jendela. Berguna untuk:
+// tanpa jendela (jadi tidak ada dashboard — PIN dibaca dari sumber di bawah).
+// Berguna untuk:
 //   - menguji remote Android terhadap beberapa server sekaligus
 //   - mengulang skenario multi-PC tanpa harus membuka beberapa jendela
 //
 // Contoh:
-//   dart run tool/headless_server.dart --port 45678 --name "Studio PC"
+//   flutter run -d macos -t tool/headless_server.dart
 //
-// Isle lalu tekan Ctrl+C untuk berhenti.
+// Argumen setelah `--` tidak selalu diteruskan oleh `flutter run`, jadi
+// opsi di bawah dibaca dari environment atau file:
+//   NSVC_PORT=45678 NSVC_NAME="Studio PC" flutter run -d macos -t tool/headless_server.dart
+//   echo -n 1234 > "$TMPDIR/nsvc_headless/pin.txt"   # PIN tetap untuk pairing
+//
+// Hentikan dengan 'q' di `flutter run` (atau SIGTERM).
 import 'dart:io';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_server/core/config/config_store.dart';
 import 'package:media_server/core/network/server_service.dart';
@@ -18,11 +25,22 @@ import 'package:media_server/features/pairing/pin_controller.dart';
 import 'package:media_server/features/server_runtime.dart';
 
 Future<void> main(List<String> args) async {
-  final port = _intArg(args, '--port') ?? 45678;
-  final name = _stringArg(args, '--name') ?? 'NSVC Headless';
-  final dataDir = _stringArg(args, '--data-dir');
+  // Wajib: plugin Flutter (mDNS, ds: ds) butuh binding yang sudah diinisialisasi.
+  WidgetsFlutterBinding.ensureInitialized();
+
+  final port = _intArg(args, '--port') ??
+      int.tryParse(Platform.environment['NSVC_PORT'] ?? '') ??
+      45678;
+  final name = _stringArg(args, '--name') ??
+      Platform.environment['NSVC_NAME'] ??
+      'NSVC Headless';
+  final dataDir = _stringArg(args, '--data-dir') ??
+      Platform.environment['NSVC_DATA_DIR'];
   // PIN tetap untuk pengujian; tidak dicetak ke stdout.
-  final pin = _stringArg(args, '--pin');
+  // Env var dipakai karena `flutter run` tidak selalu meneruskan argumen.
+  final pin = _stringArg(args, '--pin') ??
+      Platform.environment['NSVC_PIN'] ??
+      _pinFromFile(dataDir);
 
   final container = ProviderContainer(
     overrides: [
@@ -58,8 +76,13 @@ Future<void> main(List<String> args) async {
     ..writeln('  alamat  : $lan:$activePort')
     ..writeln('  mDNS    : _mediaserver._tcp');
 
-  // Tunggu Ctrl+C.
-  await ProcessSignal.sigint.watch().first;
+  // Tunggu proses dihentikan.
+  //
+  // SIGINT diabaikan: `flutter run` mengirimnya ke aplikasi saat start, dan
+  // tool ini akan langsung mati kalau SIGINT itu yang ditunggu.
+  // Berhenti lewat SIGTERM, atau lewat 'q' di `flutter run`.
+  ProcessSignal.sigint.watch().listen((_) {});
+  await ProcessSignal.sigterm.watch().first;
   stdout.writeln('\nMenghentikan server…');
   await container.read(serverRuntimeProvider).stop();
   container.dispose();
@@ -76,4 +99,15 @@ String? _stringArg(List<String> args, String key) {
   final i = args.indexOf(key);
   if (i < 0 || i + 1 >= args.length) return null;
   return args[i + 1];
+}
+
+/// PIN tetap dari file `<dataDir>/pin.txt` — dipakai saat `flutter run` tidak
+/// meneruskan argumen ke aplikasi.
+String? _pinFromFile(String? dataDir) {
+  final dir = dataDir ??
+      '${Directory.systemTemp.path}${Platform.pathSeparator}nsvc_headless';
+  final file = File('$dir${Platform.pathSeparator}pin.txt');
+  if (!file.existsSync()) return null;
+  final pin = file.readAsStringSync().trim();
+  return RegExp(r'^\d{4}$').hasMatch(pin) ? pin : null;
 }

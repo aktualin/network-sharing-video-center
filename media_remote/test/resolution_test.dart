@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:media_remote/core/config/session_store.dart';
 import 'package:media_remote/core/protocol/protocol.dart';
 import 'package:media_remote/features/signaling/connection_manager.dart';
+import 'package:media_remote/features/webrtc/capture_sizing.dart';
 import 'package:media_remote/features/webrtc/peer_session_manager.dart';
 
 import 'fake_server.dart';
@@ -112,6 +113,46 @@ void main() {
       await mgr.setResolution(ResolutionPreset.p1080);
       expect(c.read(peerSessionManagerProvider).resolutionPreset,
           ResolutionPreset.p1080);
+    });
+
+    test('setCaptureScale menyimpan skala di state', () async {
+      final c = _container();
+      addTearDown(c.dispose);
+
+      final mgr = c.read(peerSessionManagerProvider.notifier);
+      await mgr.setCaptureScale(CaptureScale.half);
+      expect(c.read(peerSessionManagerProvider).captureScale,
+          CaptureScale.half);
+    });
+
+    test('skala bertahan setelah stop (preferensi user)', () async {
+      // stop() memanggil plugin foreground service → butuh binding.
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final c = _container();
+      addTearDown(c.dispose);
+
+      final mgr = c.read(peerSessionManagerProvider.notifier);
+      await mgr.setResolution(ResolutionPreset.p720);
+      await mgr.setCaptureScale(CaptureScale.threeQuarter);
+      await mgr.stop();
+
+      final s = c.read(peerSessionManagerProvider);
+      expect(s.resolutionPreset, ResolutionPreset.p720);
+      expect(s.captureScale, CaptureScale.threeQuarter);
+    });
+
+    test('skala di state tidak mengubah preset (dua kontrol terpisah)',
+        () async {
+      final c = _container();
+      addTearDown(c.dispose);
+
+      final mgr = c.read(peerSessionManagerProvider.notifier);
+      await mgr.setResolution(ResolutionPreset.p480);
+      await mgr.setCaptureScale(CaptureScale.half);
+
+      final s = c.read(peerSessionManagerProvider);
+      expect(s.resolutionPreset, ResolutionPreset.p480);
+      expect(s.captureScale, CaptureScale.half);
     });
   });
 

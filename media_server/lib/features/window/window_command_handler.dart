@@ -1,3 +1,7 @@
+// window_manager 0.6 menandai API 0.5 (windowManager/WindowOptions) deprecated,
+// tetapi API nativeapi penggantinya belum stabil; tetap pakai legacy dulu
+// (sama seperti lib/main.dart).
+// ignore_for_file: deprecated_member_use
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:window_manager/legacy.dart';
 

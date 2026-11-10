@@ -201,6 +201,61 @@ void main() {
     await again.close();
   });
 
+  test('perangkat yang pernah pairing diterima tanpa PIN', () async {
+    final first = connect();
+    first.send(hello('dev-nopin00', '1234'));
+    await first.expectType(MessageType.helloAck);
+    await first.close();
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+
+    // PIN server berubah → yang bisa menerima hanya pairing memory.
+    c.read(pinProvider.notifier).set('9999');
+    final again = connect();
+    again.send(hello('dev-nopin00', '')); // tanpa PIN
+    final ack = await again.expectType(MessageType.helloAck);
+    expect(ack.payload['role'], 'source');
+    await again.close();
+  });
+
+  test('percobaan tanpa PIN tidak menambah penghitung kegagalan PIN', () async {
+    // Banyak percobaan tanpa PIN dari IP yang sama (mis. remote mencoba
+    // pairing ulang tanpa PIN) tidak boleh mengunci IP.
+    for (var i = 0; i < 8; i++) {
+      final cl = connect();
+      cl.send(hello('dev-nopin-$i', ''));
+      final err = await cl.expectType(MessageType.error);
+      expect(err.payload['code'], 'AUTH_FAILED');
+      await cl.closed.timeout(const Duration(seconds: 3));
+    }
+
+    // PIN benar masih diterima → IP tidak terkunci oleh percobaan tanpa PIN.
+    final ok = connect();
+    ok.send(hello('dev-nopin-ok', '1234'));
+    await ok.expectType(MessageType.helloAck);
+    await ok.close();
+  });
+
+  test('percobaan tanpa PIN tidak me-reset penghitung PIN salah', () async {
+    // 4 PIN salah + beberapa percobaan tanpa PIN → masih di bawah batas.
+    for (var i = 0; i < SignalingHub.maxPinFailures - 1; i++) {
+      final cl = connect();
+      cl.send(hello('dev-campur-$i', '0000'));
+      await cl.expectType(MessageType.error);
+      await cl.closed.timeout(const Duration(seconds: 3));
+    }
+    for (var i = 0; i < 3; i++) {
+      final cl = connect();
+      cl.send(hello('dev-campur-ks-$i', ''));
+      await cl.expectType(MessageType.error);
+      await cl.closed.timeout(const Duration(seconds: 3));
+    }
+
+    final ok = connect();
+    ok.send(hello('dev-campur-ok', '1234'));
+    await ok.expectType(MessageType.helloAck);
+    await ok.close();
+  });
+
   test('lockout setelah 5 PIN salah dari IP yang sama', () async {
     for (var i = 0; i < SignalingHub.maxPinFailures; i++) {
       final cl = connect();

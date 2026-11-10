@@ -25,6 +25,10 @@ Langkah eksekusi dan lembar hasil uji manual: [`12-manual-test-checklist.md`](12
 | `StagePage` | render Preview/Program; drag sumber ke slot Preview → assign; tekan TAKE → Program sama dengan Preview; Space memicu take |
 | `DevicesPage` | tabel kosong → EmptyState; 3 device → 3 baris; klik → panel detail |
 | `StageCanvas` | grid2x2 → 4 Positioned dengan rect benar; placeholder "Sinyal hilang" |
+| `ContentPage` | kartu live tanpa sumber live → preview "Menyiapkan video…", tombol Program/Preview/Hentikan tetap hidup (stage berubah, konten terhapus saat Hentikan); sumber live muncul belakangan → preview acquire renderer lagi |
+| `PooledLiveView` | `acquire()` tidak dipanggil saat widget tree dibangun (fase scheduler bukan `persistentCallbacks`); sumber live muncul belakangan → acquire ulang dan video view tampil |
+| `AppLogger` | `log()` dipanggil dari dalam `build()` → tidak melempar "Tried to modify a provider while the widget tree was building"; entri log tetap tercatat |
+| `YoutubeSlotView` | ganti sumber → pool player tidak diubah saat build; widget dibuang → `dispose()` tidak memakai `ref` |
 | `DiscoveryScreen` (remote) | daftar server; input IP manual; tombol connect |
 | `HomeScreen` (remote) | banner berubah warna/teks per `StageStatus` |
 | Widgets | `PingBadge` warna ambang 50/150; `OnAirBadge` 3 varian; `TransportChip` |

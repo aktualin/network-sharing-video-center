@@ -1,11 +1,29 @@
 import 'dart:io';
 
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_server/core/logger/app_logger.dart';
 import 'package:media_server/core/logger/log_filter.dart';
 import 'package:media_server/core/logger/log_redactor.dart';
 
 import 'helpers.dart';
+
+/// Widget yang menulis log dari dalam `build()`.
+///
+/// Ini kondisi yang dulu bikin Riverpod melempar "Tried to modify a provider
+/// while the widget tree was building" (lihat `RendererPool.acquire()` yang
+/// dipanggil dari `initState`).
+class _LogDuringBuild extends ConsumerWidget {
+  const _LogDuringBuild();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.read(loggerProvider.notifier).info(LogSource.server, 'log dari build');
+    return const SizedBox.shrink();
+  }
+}
+
 
 LogEntry entry(LogLevel level, String source, String msg, {String? device}) =>
     LogEntry(time: DateTime(2026, 11, 10, 9), level: level, source: source, message: msg, deviceId: device);
@@ -65,5 +83,26 @@ void main() {
     final text = await File(path).readAsString();
     expect(text, contains('pin=***'));
     expect(text, isNot(contains('1234')));
+  });
+
+  testWidgets('AppLogger aman dipanggil dari dalam build widget',
+      (tester) async {
+    final container = widgetTestContainer();
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: container,
+      child: const Directionality(
+        textDirection: TextDirection.ltr,
+        child: _LogDuringBuild(),
+      ),
+    ));
+    await tester.pump();
+
+    // Tidak ada exception Riverpod yang lolos ke widget tree.
+    expect(tester.takeException(), isNull);
+    // Log tetap tercatat (perubahan state ditunda satu tick bila perlu).
+    final entries = container.read(loggerProvider);
+    expect(entries.any((e) => e.message == 'log dari build'), isTrue);
   });
 }

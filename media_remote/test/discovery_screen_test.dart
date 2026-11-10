@@ -31,6 +31,11 @@ class _FakeScanner extends MdnsScanner {
 
 /// ConnectionManager palsu: tidak melakukan koneksi sungguhan.
 class _FakeConnectionManager extends ConnectionManager {
+  _FakeConnectionManager({this.awaitPhase = ConnectionPhase.failed});
+
+  /// Hasil yang dikembalikan `connectAndAwait`.
+  final ConnectionPhase awaitPhase;
+
   @override
   ConnectionManagerState build() {
     ref.keepAlive();
@@ -45,6 +50,15 @@ class _FakeConnectionManager extends ConnectionManager {
     String? savedToken,
   }) async =>
       false;
+
+  @override
+  Future<ConnectionPhase> connectAndAwait({
+    required String host,
+    required int port,
+    required String pin,
+    Duration timeout = const Duration(seconds: 10),
+  }) async =>
+      awaitPhase;
 }
 
 Future<_FakeScanner> _pump(
@@ -120,5 +134,33 @@ void main() {
     await tester.pump();
 
     expect(find.textContaining('Alamat tidak valid'), findsOneWidget);
+  });
+
+  testWidgets('server menolak tanpa PIN → dialog PIN muncul sebagai fallback',
+      (tester) async {
+    final now = DateTime.now();
+    await _pump(tester, const [], savedServers: [
+      SavedServer(
+        host: '192.168.1.10',
+        port: 45678,
+        name: 'Studio PC',
+        sessionToken: 'token-abcdefgh',
+        lastConnectedAt: now,
+        createdAt: now,
+      ),
+    ]);
+
+    await tester.tap(find.text('Studio PC'));
+    await tester.pumpAndSettle();
+
+    // Dialog pairing PIN terbuka sebagai fallback.
+    expect(find.text('Pairing dengan Server'), findsOneWidget);
+    expect(find.textContaining('Masukkan PIN 4 digit'), findsOneWidget);
+
+    // Tutup dialog + snackbar agar tidak ada timer tertinggal.
+    await tester.tap(find.text('Batal'));
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
   });
 }

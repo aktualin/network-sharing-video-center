@@ -6,6 +6,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import '../../core/protocol/protocol.dart';
 import '../../features/signaling/connection_manager.dart';
 import '../../features/signaling/signaling_client.dart';
+import '../../features/webrtc/capture_sizing.dart';
 import '../../features/webrtc/peer_session_manager.dart';
 import '../../features/webrtc/rtc_sender.dart';
 import '../../features/webrtc/talkback_receiver.dart';
@@ -202,6 +203,13 @@ class _IdleView extends ConsumerWidget {
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
           child: _ResolutionSelector(),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+
+        // Pilihan skala (zoom) output
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+          child: _ScaleSelector(),
         ),
         const SizedBox(height: AppSpacing.lg),
 
@@ -480,6 +488,40 @@ class _ResolutionSelector extends ConsumerWidget {
                 ref
                     .read(peerSessionManagerProvider.notifier)
                     .setResolution(entry.key);
+              },
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+// ── Selector skala output ───────────────────────────────────────────────────
+
+class _ScaleSelector extends ConsumerWidget {
+  const _ScaleSelector();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final scale =
+        ref.watch(peerSessionManagerProvider.select((s) => s.captureScale));
+
+    return Row(
+      children: [
+        const Text('Skala:', style: TextStyle(color: AppColors.textSecondary, fontSize: 12)),
+        const SizedBox(width: AppSpacing.sm),
+        for (final s in CaptureScale.values)
+          Padding(
+            padding: const EdgeInsets.only(right: AppSpacing.xs),
+            child: ChoiceChip(
+              label: Text(s.label, style: const TextStyle(fontSize: 12)),
+              selected: scale == s,
+              onSelected: (v) {
+                if (!v) return;
+                // setCaptureScale: turunkan ukuran di encoder semua PC tujuan.
+                ref
+                    .read(peerSessionManagerProvider.notifier)
+                    .setCaptureScale(s);
               },
             ),
           ),

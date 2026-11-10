@@ -332,7 +332,10 @@ class SignalMessage {
   void validatePayload() {
     switch (type) {
       case MessageType.hello:
-        _requireString('pin', pattern: RegExp(r'^\d{4}$'));
+        // `pin` boleh kosong: artinya perangkat tidak mengirim PIN dan hanya
+        // mengandalkan pairing memory server (rememberPairing). Selain 4 digit
+        // angka, PIN kosong adalah satu-satunya bentuk yang valid.
+        _requireString('pin', min: 0, max: 4, pattern: RegExp(r'^(\d{4})?$'));
         _requireString('deviceId', min: 8, max: 64);
         _requireString('name', min: 1, max: 40);
       case MessageType.helloAck:

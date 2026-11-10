@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import '../audio/audio_mixer.dart';
+import 'media_source.dart';
 import 'renderer_pool.dart';
 
 /// Menampilkan satu `MediaStream` remote di UI server.
@@ -83,36 +84,35 @@ class PooledLiveView extends ConsumerStatefulWidget {
 class _PooledLiveViewState extends ConsumerState<PooledLiveView> {
   RTCVideoRenderer? _renderer;
 
+  /// Disimpan di field: `ref` tidak boleh dipakai di `dispose()`.
+  late final RendererPool _pool;
+
   @override
   void initState() {
     super.initState();
-    _acquire();
-  }
-
-  Future<void> _acquire() async {
-    final renderer = await ref.read(rendererPoolProvider.notifier).acquire(
-          sourceId: widget.sourceId,
-          viewKey: widget.viewKey,
-        );
-    if (!mounted) {
-      if (renderer != null) {
-        ref.read(rendererPoolProvider.notifier).release(widget.viewKey);
-      }
-      return;
-    }
-    setState(() => _renderer = renderer);
-    // Terapkan volume mixer ke renderer yang baru dibuat.
-    ref.read(audioMixerProvider.notifier).apply(widget.sourceId);
+    _pool = ref.read(rendererPoolProvider.notifier);
+    // Jangan ambil renderer saat build: `acquire()` bisa menulis log (provider)
+    // dan Riverpod menolak perubahan state saat widget tree dibangun.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _acquire());
   }
 
   @override
   void dispose() {
-    ref.read(rendererPoolProvider.notifier).release(widget.viewKey);
+    _pool.release(widget.viewKey);
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    // Sumber bisa muncul belakangan (stream masuk setelah kartu dirender).
+    //onton subscribe supaya preview langsung terisi begitu sumber ada.
+    final ready = ref.watch(
+      liveSourcesProvider.select((s) => s.containsKey(widget.sourceId)),
+    );
+    if (ready && _renderer == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _acquire());
+    }
+
     final renderer = _renderer;
     if (renderer == null) {
       return const ColoredBox(
@@ -128,5 +128,23 @@ class _PooledLiveViewState extends ConsumerState<PooledLiveView> {
       mirror: widget.mirror,
       objectFit: widget.objectFit,
     );
+  }
+
+  Future<void> _acquire() async {
+    if (!mounted || _renderer != null) return;
+    final renderer = await ref.read(rendererPoolProvider.notifier).acquire(
+          sourceId: widget.sourceId,
+          viewKey: widget.viewKey,
+        );
+    if (!mounted) {
+      if (renderer != null) {
+        ref.read(rendererPoolProvider.notifier).release(widget.viewKey);
+      }
+      return;
+    }
+    if (renderer == null) return;
+    setState(() => _renderer = renderer);
+    // Terapkan volume mixer ke renderer yang baru dibuat.
+    ref.read(audioMixerProvider.notifier).apply(widget.sourceId);
   }
 }

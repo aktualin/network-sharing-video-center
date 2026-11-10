@@ -5,6 +5,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart' hide MessageType;
 import '../../core/logger/app_logger.dart';
 import '../../core/protocol/protocol.dart';
 import '../signaling/server_connection.dart';
+import 'capture_sizing.dart';
 import 'ice_filter.dart';
 import 'quality_applier.dart';
 import 'reconnect_policy.dart';
@@ -42,6 +43,16 @@ class PeerSession {
   RtcSample? _lastSample;
   bool _statsBusy = false;
   bool _disposed = false;
+
+  /// Faktor downscale yang diminta server lewat `quality_request`.
+  double _serverScaleDown = 1.0;
+
+  /// Faktor downscale yang diminta user di HP (lewat setParameters).
+  double _userScaleDown = 1.0;
+
+  /// Tinggi capture lokal yang dikontrol HP (kamera). Null untuk layar —
+  /// ukuran MediaProjection tidak diketahui remote dan tidak di-resize.
+  int? _captureHeight;
 
   RTCPeerConnection? get pc => _pc;
   String? get streamId => _streamId;
@@ -102,6 +113,8 @@ class PeerSession {
       kind: kind,
       hasAudio: stream.getAudioTracks().isNotEmpty,
     ));
+    // Skala pilihan user harus langsung berlaku di PC yang baru dibuat.
+    if (_userScaleDown != 1.0) await applyUserScale(_userScaleDown);
     return _sendOffer(pc, streamId, kind);
   }
 
@@ -160,14 +173,16 @@ class PeerSession {
     if (target == null || target.streamId != _streamId) return;
     final sender = _senders['video'];
     if (sender == null) return;
+    _serverScaleDown = target.scaleResolutionDownBy;
     try {
       final params = sender.parameters;
       final encodings = params.encodings;
       if (encodings == null || encodings.isEmpty) return;
+      final effective = _effectiveScaleDown();
       for (final e in encodings) {
         e.maxBitrate = target.maxBitrateBps;
         e.maxFramerate = target.maxFramerate;
-        e.scaleResolutionDownBy = target.scaleResolutionDownBy;
+        e.scaleResolutionDownBy = effective;
       }
       params.degradationPreference = _kind == StreamKind.screen
           ? RTCDegradationPreference.MAINTAIN_RESOLUTION
@@ -175,6 +190,47 @@ class PeerSession {
       sender.setParameters(params);
     } catch (e) {
       _log.warn(LogSource.webrtc, '[$serverId] gagal menerapkan quality_request: $e');
+    }
+  }
+
+  /// Faktor downscale akhir: server dan user digabung, relatif terhadap
+  /// capture lokal.
+  double _effectiveScaleDown() {
+    final server = serverScaleToCapture(
+      serverScaleDown: _serverScaleDown,
+      captureHeight: _captureHeight,
+    );
+    return effectiveScaleDown(
+      serverScaleDown: server,
+      userScaleDown: _userScaleDown,
+    );
+  }
+
+  /// Catat tinggi capture lokal supaya `scaleDown` dari server bisa
+  /// diterjemahkan relatif terhadap capture ini (bukan 1080p).
+  void setCaptureHeight(int? height) {
+    _captureHeight = height;
+  }
+
+  /// Terapkan faktor downscale pilihan user (skala/zoom) pada encoder.
+  ///
+  /// Diterapkan per PeerSession — satu PC satu encoder — sehingga pilihan user
+  /// berlaku untuk **semua** PC tujuan, bukan cuma PC pertama.
+  Future<void> applyUserScale(double scaleDown) async {
+    _userScaleDown = scaleDown;
+    final sender = _senders['video'];
+    if (sender == null) return;
+    try {
+      final params = sender.parameters;
+      final encodings = params.encodings;
+      if (encodings == null || encodings.isEmpty) return;
+      final effective = _effectiveScaleDown();
+      for (final e in encodings) {
+        e.scaleResolutionDownBy = effective;
+      }
+      await sender.setParameters(params);
+    } catch (e) {
+      _log.warn(LogSource.webrtc, '[$serverId] gagal menerapkan skala user: $e');
     }
   }
 

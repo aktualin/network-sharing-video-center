@@ -16,3 +16,19 @@ Future<(ProviderContainer, Directory)> testContainer({List<dynamic> overrides = 
   await container.read(configProvider.future);
   return (container, dir);
 }
+
+/// Container uji sinkron untuk widget test.
+///
+/// [testContainer] tidak bisa dipakai di dalam `testWidgets`: `await` pada
+/// widget test berjalan di zona fake-async sehingga operasi I/O asli
+/// (menulis `config.json`) tidak pernah selesai dan test menggantung.
+/// Container di sini dibuat tanpa menunggu config; provider config pun
+/// di-override terpisah bila memang dibutuhkan.
+ProviderContainer widgetTestContainer({List<dynamic> overrides = const []}) {
+  final dir = Directory.systemTemp.createTempSync('nsvc_widget_');
+  return ProviderContainer(overrides: [
+    appDirProvider.overrideWith((ref) async => dir),
+    ...overrides,
+  ]);
+}
+

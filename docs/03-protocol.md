@@ -88,8 +88,13 @@ Arah: `R→S` remote ke server, `S→R` server ke remote, `↔` dua arah.
   "osVersion": "Android 14", "appVersion": "1.0.0",
   "capabilities": { "screen": true, "camera": true, "mic": true, "h264": true } }
 ```
-Validasi: `pin` 4 digit; `deviceId` 8–64 char; `name` 1–40 char; `capabilities` boolean map.
+Validasi: `pin` kosong atau 4 digit; `deviceId` 8–64 char; `name` 1–40 char; `capabilities` boolean map.
 `deviceId` dibangkitkan sekali di remote (UUID) dan disimpan di `shared_preferences`; stabil antar sesi.
+
+`pin` kosong berarti remote **tidak** mengirim PIN: server hanya menerima lewat
+pairing memory (`rememberPairing`, 24 jam, lihat bagian "Pairing PIN" di bawah).
+Percobaan seperti ini **tidak dihitung** sebagai kegagalan PIN (tidak bisa
+mengunci IP), karena PIN kosong bukan tebakan PIN — PIN server selalu 4 digit.
 
 ### `hello_ack` (S→R)
 ```json
@@ -269,8 +274,19 @@ label PC di daftar.
 `preset` ∈ `auto`, `p480`, `p720`, `p1080`. HP memberitahu server resolusi
 capture yang sedang dipakai. Server memakai ini sebagai **batas atas profil
 kualitas**: p480 → `low`, p720 → `medium`, p1080/`auto` → tanpa batas.
-HP juga menerapkan constraint-nya sendiri lewat `applyConstraints` — tanpa
-negosiasi ulang.
+
+HP juga menerapkan presetnya sendiri di sisi lokal:
+- **kamera** — capture dibuka ulang pada ukuran preset (720p = 1280×720,
+  480p = 640×480, 1080p = 1920×1080). `MediaStreamTrack.applyConstraints`
+  tidak mengubah ukuran frame di `flutter_webrtc`, jadi kamera harus
+  dibuka ulang; `replaceTrack` dipakai, tanpa negosiasi ulang.
+- **layar** — `MediaProjection` terkunci ke ukuran layar dan tidak bisa
+  di-resize, jadi preset diterapkan lewat encoder
+  (`scaleResolutionDownBy`), juga tanpa negosiasi ulang.
+- **mikrofon** — tidak ada video, jadi preset tidak berpengaruh.
+
+Skala/zoom output (100% / 75% / 50%) dipilih user di HP dan diterapkan lewat
+encoder (`scaleResolutionDownBy`) untuk **semua** PC tujuan.
 
 ### `talkback_offer` / `talkback_answer` / `talkback_ice`
 ```json
@@ -313,6 +329,8 @@ Role ditetapkan per `deviceId` oleh operator PC (persisten di config). Default `
 - 4 digit, dibangkitkan acak saat server start; dapat digenerate ulang (semua koneksi lama tetap valid).
 - Salah 5× dari IP yang sama dalam 1 menit → IP ditolak 5 menit (`error AUTH_FAILED`, `retryAfterSec`).
 - Remote menyimpan `deviceId` + `serverId` yang pernah berhasil; saat reconnect tetap kirim PIN yang terakhir berhasil (server dapat menerima PIN lama untuk `deviceId` yang pernah berhasil selama ≤ 24 jam, konfigurasi `rememberPairing`).
+- **Pairing tanpa PIN:** untuk server yang pernah dipakai, remote boleh mengirim `hello` dengan `pin` kosong; server menerimanya hanya lewat pairing memory (≤ 24 jam). Percobaan `pin` kosong **tidak menambah** hitungan kegagalan PIN, jadi tidak bisa mengunci IP (lihat juga: PIN kosong tidak pernah cocok dengan PIN 4 digit, jadi tidak ada informasi yang bocor).
+- Setelah server menolak autentikasi, remote **tidak** mencoba ulang otomatis dengan PIN yang sama — user diminta memasukkan PIN lewat dialog.
 
 ## Versi
 

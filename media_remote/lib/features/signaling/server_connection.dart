@@ -53,6 +53,18 @@ class ServerConnection {
   int _attempt = 0;
   bool _disposed = false;
 
+  /// Server menolak autentikasi (PIN salah / perangkat diblokir).
+  ///
+  /// Setelah itu koneksi tidak boleh dicoba ulang otomatis — retry dengan
+  /// PIN yang sama hanya menambah Percobaan gagal di server.
+  bool _authRejected = false;
+
+  /// `hello` sudah dikirim pada percobaan terakhir.
+  bool _handshakeStarted = false;
+
+  /// Pernah menerima `hello_ack` pada koneksi ini.
+  bool _sessionEstablished = false;
+
   /// Handler per tipe pesan, dipakai fitur lain (WebRTC, studio).
   final Map<MessageType, void Function(SignalMessage msg)> _handlers = {};
 
@@ -71,6 +83,9 @@ class ServerConnection {
   String? get serverName => _serverName;
   bool get isConnected => _state.phase == ConnectionPhase.connected;
 
+  /// True bila server menolak autentikasi pada percobaan terakhir.
+  bool get authRejected => _authRejected;
+
   void _setState(SignalingStatus s) {
     _state = s;
     onStateChanged(this);
@@ -86,6 +101,9 @@ class ServerConnection {
   }) async {
     _pin = pin;
     _attempt = 0;
+    _authRejected = false;
+    _handshakeStarted = false;
+    _sessionEstablished = false;
     _deviceIdFn = deviceIdFn;
     _displayNameFn = displayNameFn;
     _setState(SignalingStatus(
@@ -145,6 +163,7 @@ class ServerConnection {
     if (name.length > 40) name = name.substring(0, 40);
     if (name.isEmpty) name = 'Perangkat';
 
+    _handshakeStarted = true;
     send(SignalMessage.hello(
       pin: _pin ?? '',
       deviceId: deviceId,
@@ -229,6 +248,7 @@ class ServerConnection {
   void _onHelloAck(SignalMessage msg) {
     _token = msg.str('sessionToken');
     _sessionReady = _token != null && _token!.isNotEmpty;
+    _sessionEstablished = true;
     _role = Role.fromWire(msg.str('role'));
     _serverName = msg.str('serverName');
     final config = msg.payload['config'];
@@ -286,11 +306,18 @@ class ServerConnection {
     _log.warn(LogSource.signaling, '[$serverId] error server [$code]: $text');
 
     if (code == ErrorCode.authFailed.wire) {
+      // Server menolak PIN — jangan coba ulang otomatis dengan PIN yang
+      // sama, cukupkan untuk membuat IP terkunci di server.
+      _authRejected = true;
       _teardown();
-      _setState(_state.copyWith(phase: ConnectionPhase.failed, lastError: text));
+      _setState(_state.copyWith(
+        phase: ConnectionPhase.failed,
+        lastError: _authMessage(msg, text),
+      ));
       return;
     }
     if (code == ErrorCode.blocked.wire) {
+      _authRejected = true;
       _teardown();
       _setState(_state.copyWith(phase: ConnectionPhase.failed, lastError: 'perangkat diblokir'));
       return;
@@ -298,9 +325,32 @@ class ServerConnection {
     _setState(_state.copyWith(lastError: text));
   }
 
+  /// Pesan error auth + info kunci IP (kalau server mengirimnya).
+  static String _authMessage(SignalMessage msg, String text) {
+    final retry = msg.integer('retryAfterSec');
+    if (retry == null || retry <= 0) return text;
+    return '$text (terlalu banyak percobaan — coba lagi dalam ${retry}d)';
+  }
+
   void _onDisconnected(String reason) {
     if (_state.phase == ConnectionPhase.kicked) return;
+    if (_authRejected) return;
     if (_disposed) return;
+
+    // Handshake gagal: `hello` sudah dikirim tapi server tidak memberi
+    // `hello_ack` (ditolak lalu menutup, atau menutup tanpa menjawab).
+    // Jangan ulangi otomatis — retry mengirim PIN (atau PIN kosong) yang
+    // sama dan bisa membuat IP terkunci di server.
+    if (_handshakeStarted && !_sessionEstablished) {
+      _log.warn(LogSource.signaling,
+          '[$serverId] handshake gagal, tidak mencoba ulang otomatis: $reason');
+      _teardown();
+      _setState(_state.copyWith(
+        phase: ConnectionPhase.failed,
+        lastError: reason,
+      ));
+      return;
+    }
 
     _log.warn(LogSource.signaling, '[$serverId] koneksi terputus: $reason');
     _teardown(keepTimer: true);

@@ -138,8 +138,16 @@ lib/
   terhubung langsung menerima stream yang sedang aktif.
 - `peer_session_manager.dart` punya `adaptiveWidth`/`adaptiveHeight` (fungsi murni,
   bisa diuji tanpa WebRTC native) yang menurunkan resolusi saat jumlah PC tujuan bertambah.
-- `setResolution()` di `PeerSessionManager` menerapkan constraint lokal **dan**
-  mengirim `resolution_request` ke semua server (arah R→S).
+- `setResolution()` di `PeerSessionManager` menerapkan preset secara nyata:
+  kamera dibuka ulang pada ukuran baru (via `replaceTrack`, tanpa negosiasi
+  ulang), dan preset/skala dipasang di encoder (`scaleResolutionDownBy`).
+- `capture_sizing.dart` (remote) berisi seluruh perhitungan ukuran yang bisa
+  diuji tanpa native: `adaptiveWidth`/`adaptiveHeight`, `CaptureScale`
+  (100%/75%/50%), `planCapture()` (rencana per mode share),
+  `serverScaleToCapture()` (terjemahan `scaleDown` server terhadap capture
+  lokal), dan `videoConstraints()` (constraint yang dikirim ke capture).
+- `setCaptureScale()` di `PeerSessionManager` mengatur skala output untuk
+  **semua** PC tujuan (satu encoder per PeerSession).
 
 ## Provider Utama (server)
 

@@ -55,21 +55,22 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
 
   /// Hubungkan ke PC tersimpan.
   ///
-  /// [silent] = true → coba dengan PIN kosong dulu (server mungkin accept via
-  /// rememberPairing). Kalau gagal, tampilkan dialog PIN.
+  /// Kalau server ini pernah pairing sebelumnya, coba dulu tanpa PIN — server
+  /// menerima perangkat yang pernah tersambung (rememberPairing, 24 jam).
+  /// Hanya kalau ditolak, baru dialog PIN dibuka.
   Future<void> _connectSaved(SavedServer server, {bool silent = false}) async {
     final mgr = ref.read(connectionManagerProvider.notifier);
 
-    if (silent) {
-      final ok = await mgr.connect(
+    if (silent || _wasPaired(server)) {
+      final phase = await mgr.connectAndAwait(
         host: server.host,
         port: server.port,
         pin: '',
       );
-      if (!ok && mounted) {
-        await _connectSaved(server, silent: false);
-      }
-      return;
+      if (phase == ConnectionPhase.connected) return;
+      // Ditolak (PIN salah / diblokir) → lanjut ke dialog PIN.
+      if (!mounted) return;
+      _showSnack(_rejectMessage(mgr, server));
     }
 
     final session = ref.read(sessionStoreProvider);
@@ -88,11 +89,38 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
     await mgr.connect(host: server.host, port: server.port, pin: result.pin);
   }
 
+  /// True bila server ini pernah berhasil pairing (punya token tersimpan).
+  bool _wasPaired(SavedServer server) =>
+      (server.sessionToken ?? '').isNotEmpty ||
+      server.lastConnectedAt != null;
+
+  /// Pesan yang tepat setelah percobaan tanpa PIN ditolak.
+  ///
+  /// Kalau server menolak autentikasi → masukkan PIN. Kalau tidak ada
+  /// jawaban sama sekali → masalah jaringan, bukan PIN.
+  String _rejectMessage(ConnectionManager mgr, SavedServer server) {
+    final conn = mgr.connection('${server.host}:${server.port}');
+    if (conn?.authRejected == true) {
+      return 'Server menolak koneksi tanpa PIN — masukkan PIN 4 digit.';
+    }
+    return 'Tidak bisa menghubungi server. Periksa IP/port dan Wi-Fi.';
+  }
+
   /// Hubungkan ke server yang ditemukan mDNS (server baru).
   Future<void> _connect(DiscoveredServer server, {String? pin, String? name}) async {
     final client = ref.read(signalingClientProvider.notifier);
 
     if (pin == null) {
+      // Sudah pernah pairing dengan PC ini? coba tanpa PIN dulu.
+      final mgr = ref.read(connectionManagerProvider.notifier);
+      final phase = await _tryWithoutPin(server);
+      if (phase == ConnectionPhase.connected) return;
+      if (!mounted) return;
+      if (phase == ConnectionPhase.failed &&
+          mgr.connection('${server.host}:${server.port}')?.authRejected == true) {
+        _showSnack('Server menolak koneksi tanpa PIN — masukkan PIN 4 digit.');
+      }
+
       final session = ref.read(sessionStoreProvider);
       final initialName = name ?? await session.displayName();
       if (!mounted) return;
@@ -113,6 +141,26 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
       }
       await client.connect(host: server.host, port: server.port, pin: pin);
     }
+  }
+
+  /// Coba hubungkan tanpa PIN untuk server yang pernah pairing.
+  ///
+  /// Server menerima perangkat yang pernah tersambung (rememberPairing 24 jam),
+  /// jadi tidak perlu minta PIN lagi. Mengembalikan fase hasil percobaan:
+  /// `connected` berarti berhasil, `failed` berarti ditolak / tidak terjangkau.
+  Future<ConnectionPhase> _tryWithoutPin(DiscoveredServer server) async {
+    final saved = await ref.read(savedServersProvider.future);
+    final match = saved
+        .where((s) => s.host == server.host && s.port == server.port)
+        .firstOrNull;
+    if (match == null || !_wasPaired(match)) return ConnectionPhase.idle;
+
+    final mgr = ref.read(connectionManagerProvider.notifier);
+    return mgr.connectAndAwait(
+      host: server.host,
+      port: server.port,
+      pin: '',
+    );
   }
 
   /// QR berisi host, port, PIN → langsung terhubung tanpa dialog PIN.

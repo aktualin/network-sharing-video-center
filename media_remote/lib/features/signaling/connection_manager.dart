@@ -76,6 +76,9 @@ class ConnectionManager extends Notifier<ConnectionManagerState> {
   /// Koneksi berdasarkan serverId.
   ServerConnection? connection(String serverId) => _connections[serverId];
 
+  /// Status koneksi terakhir ke serverId (null bila belum pernah dibuat).
+  SignalingStatus? statusOf(String serverId) => state.connections[serverId];
+
   /// Hubungkan ke server baru.
   Future<bool> connect({
     required String host,
@@ -119,6 +122,33 @@ class ConnectionManager extends Notifier<ConnectionManagerState> {
     }
 
     return ok;
+  }
+
+  /// Hubungkan lalu tunggu hasil pairing (connected / gagal / kicked).
+  ///
+  /// [connect] hanya mengembalikan "socket kebuka" — hasil PIN baru diketahui
+  /// setelah `hello_ack` atau `error` dari server. Ini menunggu salah satu
+  /// itu supaya UI bisa memutuskan: lanjut tanpa PIN, atau minta PIN.
+  Future<ConnectionPhase> connectAndAwait({
+    required String host,
+    required int port,
+    required String pin,
+    Duration timeout = const Duration(seconds: 10),
+  }) async {
+    final serverId = '$host:$port';
+    final opened = await connect(host: host, port: port, pin: pin);
+    if (!opened) return ConnectionPhase.failed;
+
+    final deadline = DateTime.now().add(timeout);
+    while (DateTime.now().isBefore(deadline)) {
+      final phase = state.connections[serverId]?.phase;
+      if (phase == ConnectionPhase.connected) return ConnectionPhase.connected;
+      if (phase == ConnectionPhase.failed || phase == ConnectionPhase.kicked) {
+        return phase ?? ConnectionPhase.failed;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+    }
+    return ConnectionPhase.failed;
   }
 
   /// Putuskan satu server.

@@ -239,15 +239,31 @@ class SignalingHub {
       }
     }
     if (!ok) {
-      final a = _attempts.putIfAbsent(ip, _PinAttempts.new);
-      a.record();
-      if (a.count >= maxPinFailures) {
-        a.lockedUntil = DateTime.now().add(lockoutDuration);
-        a.count = 0;
-        _log.warn(LogSource.signaling, 'IP $ip dikunci 5 menit (PIN salah berulang)');
+      // Percobaan dengan PIN kosong BUKAN tebakan PIN: PIN server selalu 4
+      // digit, jadi PIN kosong tidak akan pernah cocok dan tidak memberi
+      // informasi apa pun tentang PIN yang benar. Karena itu percobaan
+      // "tanpa PIN" (dipakai remote untuk mencoba pairing ulang ke server
+      // yang pernah melakukan pairing dengan perangkat ini) TIDAK dihitung
+      // sebagai kegagalan PIN. Kalau dihitung, satu perangkat sah yang
+      // pairing-nya sudah kedaluwarsa bisa mengunci IP seluruh jaringan
+      // selama 5 menit hanya karena mencoba tanpa PIN beberapa kali.
+      if (pin.isNotEmpty) {
+        final a = _attempts.putIfAbsent(ip, _PinAttempts.new);
+        a.record();
+        if (a.count >= maxPinFailures) {
+          a.lockedUntil = DateTime.now().add(lockoutDuration);
+          a.count = 0;
+          _log.warn(LogSource.signaling, 'IP $ip dikunci 5 menit (PIN salah berulang)');
+        }
+      } else {
+        _log.debug(LogSource.signaling,
+            'percobaan tanpa PIN dari $ip (tidak dihitung sbg kegagalan)',
+            deviceId: deviceId);
       }
       conn.send(SignalMessage.error(
-          code: ErrorCode.authFailed, message: 'PIN salah', replyTo: msg.id));
+          code: ErrorCode.authFailed,
+          message: pin.isEmpty ? 'PIN diperlukan' : 'PIN salah',
+          replyTo: msg.id));
       _log.info(LogSource.signaling, 'PIN salah dari $ip', deviceId: deviceId);
       await conn.close(4006, 'auth failed');
       return;

@@ -127,6 +127,12 @@ void main() {
       expect(() => SignalMessage.fromJson(json), throwsA(isA<ProtocolException>()));
     });
 
+    test('hello tanpa PIN (pin kosong) valid - hanya pairing memory', () {
+      final json = SignalMessage.hello(pin: '', deviceId: 'abcdefgh', name: 'A').toJson();
+      expect(() => SignalMessage.fromJson(json), returnsNormally);
+      expect(SignalMessage.fromJson(json).str('pin'), '');
+    });
+
     test('hello deviceId terlalu pendek ditolak', () {
       final json = SignalMessage.hello(pin: '1234', deviceId: 'abc', name: 'A').toJson();
       expect(() => SignalMessage.fromJson(json), throwsA(isA<ProtocolException>()));

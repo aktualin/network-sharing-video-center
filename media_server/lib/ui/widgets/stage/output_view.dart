@@ -32,11 +32,22 @@ class OutputView extends ConsumerWidget {
               ),
             ),
           ),
-          // Kontrol keluar disembunyikan sampai kursor bergerak.
+          // Kontrol keluar + petunjuk kembali ke dashboard.
           Positioned(
             right: AppSpacing.l,
             bottom: AppSpacing.l,
-            child: _ExitOutputButton(),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'Esc untuk kembali ke dashboard',
+                  style: TextStyle(color: Color(0xFFA0A0A0), fontSize: 11),
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                const _ExitOutputButton(),
+              ],
+            ),
           ),
         ],
       ),
@@ -45,29 +56,23 @@ class OutputView extends ConsumerWidget {
 }
 
 class _ExitOutputButton extends ConsumerStatefulWidget {
+  const _ExitOutputButton();
+
   @override
   ConsumerState<_ExitOutputButton> createState() => _ExitOutputButtonState();
 }
 
 class _ExitOutputButtonState extends ConsumerState<_ExitOutputButton> {
-  bool _visible = false;
-
   @override
   Widget build(BuildContext context) {
     final output = ref.watch(outputManagerProvider);
-    return MouseRegion(
-      onEnter: (_) => setState(() => _visible = true),
-      onExit: (_) => setState(() => _visible = false),
-      child: AnimatedOpacity(
-        opacity: _visible ? 1 : 0,
-        duration: const Duration(milliseconds: 200),
-        child: Button(
-          onPressed: () => ref.read(outputManagerProvider.notifier).disable(),
-          child: Text(
-            'Keluar output${output.displayName != null ? ' (${output.displayName})' : ''}',
-            style: const TextStyle(fontSize: 11),
-          ),
-        ),
+    // Selalu terlihat: operator harus bisa kembali ke dashboard tanpa
+    // mencari tombol yang muncul hanya saat kursor lewat.
+    return Button(
+      onPressed: () => ref.read(outputManagerProvider.notifier).disable(),
+      child: Text(
+        'Keluar output${output.displayName != null ? ' (${output.displayName})' : ''}',
+        style: const TextStyle(fontSize: 11),
       ),
     );
   }

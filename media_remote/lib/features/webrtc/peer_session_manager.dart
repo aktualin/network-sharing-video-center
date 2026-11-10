@@ -12,25 +12,10 @@ import '../signaling/connection_manager.dart';
 import '../signaling/connection_state.dart';
 import '../signaling/server_connection.dart';
 import '../signaling/signaling_client.dart';
+import 'capture_sizing.dart';
 import 'peer_session.dart';
 
-/// Resolusi adaptif berdasarkan jumlah koneksi aktif.
-///
-/// `auto` turun resolusi seiring bertambahnya jumlah PC yang menerima stream
-/// supaya total bitrate tetap wajar di jaringan lokal.
-int adaptiveWidth(int pcCount, ResolutionPreset preset) {
-  if (preset != ResolutionPreset.auto) return preset.width;
-  if (pcCount <= 2) return 1280; // 720p
-  if (pcCount <= 4) return 960; // ~540p
-  return 640; // 480p (5+ PC)
-}
-
-int adaptiveHeight(int pcCount, ResolutionPreset preset) {
-  if (preset != ResolutionPreset.auto) return preset.height;
-  if (pcCount <= 2) return 720;
-  if (pcCount <= 4) return 540;
-  return 480;
-}
+export 'capture_sizing.dart' show adaptiveHeight, adaptiveWidth;
 
 /// State gabungan semua PeerSession.
 class PeerSessionManagerState {
@@ -43,6 +28,7 @@ class PeerSessionManagerState {
     this.error,
     this.transportLabels = const {},
     this.resolutionPreset = ResolutionPreset.auto,
+    this.captureScale = CaptureScale.full,
   });
 
   final bool active;
@@ -56,6 +42,9 @@ class PeerSessionManagerState {
   final Map<String, String?> transportLabels;
 
   final ResolutionPreset resolutionPreset;
+
+  /// Skala/zoom output yang diminta user (100% / 75% / 50%).
+  final CaptureScale captureScale;
 
   bool get isCamera => kind == StreamKind.camera;
   bool get isMic => kind == StreamKind.mic;
@@ -74,6 +63,7 @@ class PeerSessionManagerState {
     bool clearError = false,
     Map<String, String?>? transportLabels,
     ResolutionPreset? resolutionPreset,
+    CaptureScale? captureScale,
   }) =>
       PeerSessionManagerState(
         active: active ?? this.active,
@@ -84,6 +74,7 @@ class PeerSessionManagerState {
         error: clearError ? null : (error ?? this.error),
         transportLabels: transportLabels ?? this.transportLabels,
         resolutionPreset: resolutionPreset ?? this.resolutionPreset,
+        captureScale: captureScale ?? this.captureScale,
       );
 }
 
@@ -139,12 +130,11 @@ class PeerSessionManager extends Notifier<PeerSessionManagerState> {
 
     final constraints = <String, dynamic>{
       'audio': withMic,
-      'video': {
-        'facingMode': front ? 'user' : 'environment',
-        'width': {'ideal': w},
-        'height': {'ideal': h},
-        'frameRate': {'ideal': 30},
-      },
+      'video': videoConstraints(
+        width: w,
+        height: h,
+        facingMode: front ? 'user' : 'environment',
+      ),
     };
 
     try {
@@ -222,11 +212,7 @@ class PeerSessionManager extends Notifier<PeerSessionManagerState> {
 
       final stream = await navigator.mediaDevices.getDisplayMedia({
         'audio': useMic,
-        'video': {
-          'width': {'ideal': w},
-          'height': {'ideal': h},
-          'frameRate': {'ideal': 30},
-        },
+        'video': videoConstraints(width: w, height: h),
       });
       final ok = await _startStream(stream, kind: StreamKind.screen, micEnabled: useMic);
       if (!ok) await const MediaForegroundService().stop();
@@ -301,7 +287,45 @@ class PeerSessionManager extends Notifier<PeerSessionManagerState> {
     conn.on(MessageType.ice, session.onIce);
     conn.on(MessageType.qualityRequest, session.onQualityRequest);
 
-    return session.startStream(stream, streamId: streamId, kind: kind);
+    // Tinggi capture harus diketahui sebelum PC dibuat, supaya skala yang
+    // langsung dipasang di encoder sudah benar.
+    session.setCaptureHeight(_captureHeight);
+
+    final ok = await session.startStream(stream, streamId: streamId, kind: kind);
+    // PC baru harus langsung memakai skala yang sama dengan PC lain.
+    if (ok) await _applyEncoderScale(_currentEncoderScale());
+    return ok;
+  }
+
+  /// Faktor downscale encoder yang berlaku untuk mode share sekarang.
+  double _currentEncoderScale() {
+    final kind = _kind;
+    if (kind == null) return 1.0;
+    return planCapture(
+      kind: kind,
+      preset: state.resolutionPreset,
+      scale: state.captureScale,
+      pcCount: ref.read(connectionManagerProvider).connectedCount,
+    ).encoderScaleDown;
+  }
+
+  /// Tinggi capture yang dikontrol HP (kamera saja).
+  ///
+  /// Dipakai untuk menerjemahkan `scaleDown` dari server — server menghitung
+  /// relatif terhadap 1080p, sementara capture HP bisa sudah 480p.
+  int? get _captureHeight {
+    final kind = _kind;
+    if (kind != StreamKind.camera) return null;
+    final count = ref.read(connectionManagerProvider).connectedCount;
+    return adaptiveHeight(count, state.resolutionPreset);
+  }
+
+  /// Beri tahu semua sesi tentang tinggi capture saat ini.
+  void _syncCaptureHeight() {
+    final h = _captureHeight;
+    for (final session in _sessions.values) {
+      session.setCaptureHeight(h);
+    }
   }
 
   Future<void> stop() async {
@@ -309,7 +333,10 @@ class PeerSessionManager extends Notifier<PeerSessionManagerState> {
     // Selalu matikan foreground service, apa pun modenya (no-op bila tak aktif).
     await const MediaForegroundService().stop();
     // Pilihan resolusi adalah preferensi user — bertahan setelah stop.
-    state = PeerSessionManagerState(resolutionPreset: state.resolutionPreset);
+    state = PeerSessionManagerState(
+      resolutionPreset: state.resolutionPreset,
+      captureScale: state.captureScale,
+    );
   }
 
   Future<bool> switchCamera() async {
@@ -376,39 +403,121 @@ class PeerSessionManager extends Notifier<PeerSessionManagerState> {
   ///
   /// Preset selalu disimpan di state, walau belum ada stream aktif — supaya
   /// capture berikutnya langsung memakai resolusi yang dipilih.
+  ///
+  /// Catatan: `MediaStreamTrack.applyConstraints` di flutter_webrtc **tidak**
+  /// mengubah ukuran frame (hanya `volume` yang diproses), jadi untuk
+  /// kamera capture dibuka ulang pada ukuran baru, dan untuk layar
+  /// perubahan diterapkan lewat encoder (`scaleResolutionDownBy`).
   Future<void> applyResolutionConstraints(ResolutionPreset preset) async {
     state = state.copyWith(resolutionPreset: preset);
-    final stream = _localStream;
-    if (stream == null) return;
-    final count = ref.read(connectionManagerProvider).connectedCount;
-    final w = adaptiveWidth(count, preset);
-    final h = adaptiveHeight(count, preset);
-    final tracks = stream.getVideoTracks();
-    for (final t in tracks) {
-      try {
-        await t.applyConstraints({
-          'width': {'ideal': w},
-          'height': {'ideal': h},
-        });
-      } catch (e) {
-        _log.warn(LogSource.webrtc, 'applyConstraints gagal: $e');
-      }
+    final kind = _kind;
+    if (kind == null) return;
+    final plan = planCapture(
+      kind: kind,
+      preset: preset,
+      scale: state.captureScale,
+      pcCount: ref.read(connectionManagerProvider).connectedCount,
+    );
+    if (plan.reopenCapture) {
+      await _reopenCamera(
+        width: plan.captureWidth!,
+        height: plan.captureHeight!,
+      );
     }
-    _log.info(LogSource.webrtc, 'resolusi diubah → ${preset.name} (${w}x$h)');
+    _syncCaptureHeight();
+    await _applyEncoderScale(plan.encoderScaleDown);
+    _log.info(LogSource.webrtc,
+        'resolusi diubah → ${preset.name} (${plan.captureWidth ?? '-'}x${plan.captureHeight ?? '-'}), '
+        'skala encoder ${plan.encoderScaleDown.toStringAsFixed(2)}');
   }
 
   /// Ubah preset resolusi dari sisi user.
   ///
-  /// Dua efek: (1) constraint lokal berubah supaya HP benar-benar menangkap
-  /// pada resolusi itu, (2) `resolution_request` dikirim ke semua server
-  /// (R→S) supaya server tidak mengalokasikan bitrate untuk resolusi yang
-  /// tidak dikirim — misalnya HP 480p tidak perlu profil `high` 3.5 Mbps.
+  /// Dua efek: (1) ukuran capture lokal benar-benar berubah — kamera dibuka
+  /// ulang pada ukuran baru, layar diturunkan lewat encoder — supaya HP
+  /// benar-benar mengirim pada resolusi itu, (2) `resolution_request`
+  /// dikirim ke semua server (R→S) supaya server tidak mengalokasikan
+  /// bitrate untuk resolusi yang tidak dikirim — misalnya HP 480p tidak
+  /// perlu profil `high` 3.5 Mbps.
   Future<void> setResolution(ResolutionPreset preset) async {
     await applyResolutionConstraints(preset);
     ref.read(connectionManagerProvider.notifier).broadcast(
           SignalMessage.resolutionRequest(preset: preset),
         );
     _log.info(LogSource.webrtc, 'resolusi diminta ke server: ${preset.name}');
+  }
+
+  /// Ubah skala/zoom output dari sisi user (100% / 75% / 50%).
+  ///
+  /// Berlaku untuk semua mode share dan untuk **semua** PC tujuan: faktor
+  /// `scaleResolutionDownBy` dipasang di encoder tiap PeerSession.
+  Future<void> setCaptureScale(CaptureScale scale) async {
+    state = state.copyWith(captureScale: scale);
+    final kind = _kind;
+    if (kind == null) return;
+    final plan = planCapture(
+      kind: kind,
+      preset: state.resolutionPreset,
+      scale: scale,
+      pcCount: ref.read(connectionManagerProvider).connectedCount,
+    );
+    await _applyEncoderScale(plan.encoderScaleDown);
+    _log.info(LogSource.webrtc,
+        'skala output diubah → ${scale.label} (encoder ${plan.encoderScaleDown.toStringAsFixed(2)})');
+  }
+
+  /// Pasang faktor downscale di encoder semua PeerSession (semua PC tujuan).
+  Future<void> _applyEncoderScale(double scaleDown) async {
+    for (final session in _sessions.values) {
+      await session.applyUserScale(scaleDown);
+    }
+  }
+
+  /// Buka ulang kamera pada ukuran baru dan ganti track di semua PC.
+  ///
+  /// Tidak ada renegosiasi: `replaceTrack` cukup, karena SDP tidak berubah
+  /// (video track tetap satu, resolusinya hanya ikut capture).
+  Future<void> _reopenCamera({
+    required int width,
+    required int height,
+  }) async {
+    final stream = _localStream;
+    if (stream == null) return;
+    final front = state.cameraFront;
+    try {
+      final newStream = await Helper.openCamera({
+        'audio': false,
+        'video': videoConstraints(
+          width: width,
+          height: height,
+          facingMode: front ? 'user' : 'environment',
+        ),
+      });
+      final newTrack = newStream.getVideoTracks().first;
+
+      // Ganti track di semua PeerSession tanpa renegosiasi.
+      for (final session in _sessions.values) {
+        final pc = session.pc;
+        if (pc == null) continue;
+        final senders = await pc.getSenders();
+        for (final s in senders) {
+          if (s.track?.kind == 'video') {
+            await s.replaceTrack(newTrack);
+          }
+        }
+      }
+
+      final old = stream.getVideoTracks().firstOrNull;
+      if (old != null) {
+        stream.removeTrack(old);
+        await old.stop();
+      }
+      stream.addTrack(newTrack);
+      _log.info(LogSource.webrtc, 'kamera dibuka ulang pada ${width}x$height');
+    } catch (e) {
+      _log.error(LogSource.webrtc, 'gagal membuka ulang kamera: $e');
+      state = state.copyWith(error: 'Gagal mengubah ukuran: $e');
+    }
   }
 
   // -------------------------------------------------------------------------

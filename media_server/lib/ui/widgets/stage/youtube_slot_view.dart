@@ -26,11 +26,15 @@ class _YoutubeSlotViewState extends ConsumerState<YoutubeSlotView> {
   WebviewController? _controller;
   bool _loading = true;
 
+  /// Disimpan di field: `ref` tidak boleh dipakai di `dispose()`.
+  late final YoutubePlayerPool _pool;
+
   String get _videoId => widget.sourceId.substring(3);
 
   @override
   void initState() {
     super.initState();
+    _pool = ref.read(youtubePlayerPoolProvider.notifier);
     WidgetsBinding.instance.addPostFrameCallback((_) => _acquire());
   }
 
@@ -38,7 +42,11 @@ class _YoutubeSlotViewState extends ConsumerState<YoutubeSlotView> {
   void didUpdateWidget(covariant YoutubeSlotView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.sourceId != widget.sourceId || oldWidget.viewKey != widget.viewKey) {
-      ref.read(youtubePlayerPoolProvider.notifier).release(oldWidget.sourceId, oldWidget.viewKey);
+      // Jangan lepas player saat widget tree dibangun: `release()` mengubah
+      // state provider dan Riverpod menolak perubahan itu selama build.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _pool.release(oldWidget.sourceId, oldWidget.viewKey);
+      });
       _controller = null;
       _loading = true;
       WidgetsBinding.instance.addPostFrameCallback((_) => _acquire());
@@ -47,7 +55,7 @@ class _YoutubeSlotViewState extends ConsumerState<YoutubeSlotView> {
 
   @override
   void dispose() {
-    ref.read(youtubePlayerPoolProvider.notifier).release(widget.sourceId, widget.viewKey);
+    _pool.release(widget.sourceId, widget.viewKey);
     super.dispose();
   }
 

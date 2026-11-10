@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -69,8 +70,30 @@ class AppLogger extends Notifier<List<LogEntry>> {
     );
     final next = [...state, e];
     if (next.length > maxEntries) next.removeRange(0, next.length - maxEntries);
-    state = next;
+    _setStateSafe(next);
     _writeFile(e);
+  }
+
+  /// Ubah state logger.
+  ///
+  /// Riverpod menolak mengubah state provider saat widget tree sedang
+  /// dibangun (build/layout/paint). Logger sering dipanggil dari dalam
+  /// lifecycle widget — misalnya `RendererPool.acquire()` di `initState` —
+  /// sehingga di sini perubahan ditunda satu tick kalau sedang di fase build.
+  void _setStateSafe(List<LogEntry> next) {
+    try {
+      state = next;
+    } catch (_) {
+      // Assertion Riverpod: "Tried to modify a provider while the widget tree
+      // was building". Tunda perubahannya sampai frame selesai.
+      scheduleMicrotask(() {
+        try {
+          state = next;
+        } catch (_) {
+          // Provider sudah dibuang — abaikan.
+        }
+      });
+    }
   }
 
   void debug(String source, String message, {String? deviceId}) =>

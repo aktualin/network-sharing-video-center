@@ -33,9 +33,13 @@ class _FileSlotViewState extends ConsumerState<FileSlotView> {
   /// Berkas audio (mp3): Video() hanya hitam, jadi tampilkan penanda audio.
   String? _audioName;
 
+  /// Disimpan di field: `ref` tidak boleh dipakai di `dispose()`.
+  late final SlotPlayerPool _pool;
+
   @override
   void initState() {
     super.initState();
+    _pool = ref.read(slotPlayerPoolProvider.notifier);
     WidgetsBinding.instance.addPostFrameCallback((_) => _open());
   }
 
@@ -59,7 +63,7 @@ class _FileSlotViewState extends ConsumerState<FileSlotView> {
     final controller = _controller;
     _controller = null;
     if (controller != null) {
-      ref.read(slotPlayerPoolProvider.notifier).release(widget.viewKey);
+      _pool.release(widget.viewKey);
     }
   }
 
@@ -73,13 +77,15 @@ class _FileSlotViewState extends ConsumerState<FileSlotView> {
       return;
     }
     final dir = await ref.read(uploadDirProvider.future);
+    // Widget bisa sudah dibuang saat menunggu direktori upload.
+    if (!mounted) return;
     final path = FileStore(dir).fileFor(stored).path;
     if (stored.type == ContentType.image) {
       setState(() => _resolvedPath = path);
       return;
     }
     if (FileStore.extensionOf(stored.name) == 'mp3') _audioName = stored.name;
-    final controller = await ref.read(slotPlayerPoolProvider.notifier).acquire(
+    final controller = await _pool.acquire(
           viewKey: widget.viewKey,
           sourceId: widget.sourceId,
           path: path,
