@@ -13,11 +13,13 @@ class ScreenCaptureService {
   Future<bool> start({
     String title = 'Berbagi layar',
     String text = 'Layar sedang dikirim ke NSVC Server',
+    bool withMic = false,
   }) async {
     try {
       final ok = await _channel.invokeMethod<bool>('startService', {
         'title': title,
         'text': text,
+        'withMic': withMic,
       });
       return ok ?? false;
     } on PlatformException catch (e) {

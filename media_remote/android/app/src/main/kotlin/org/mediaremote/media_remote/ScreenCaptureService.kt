@@ -22,6 +22,7 @@ class ScreenCaptureService : Service() {
         const val NOTIFICATION_ID = 4211
         const val EXTRA_TITLE = "title"
         const val EXTRA_TEXT = "text"
+        const val EXTRA_WITH_MIC = "withMic"
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -29,18 +30,26 @@ class ScreenCaptureService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val title = intent?.getStringExtra(EXTRA_TITLE) ?: "Berbagi layar"
         val text = intent?.getStringExtra(EXTRA_TEXT) ?: "Layar sedang dikirim ke server"
+        // Tipe `microphone` hanya ditambahkan bila audio mic ikut dibagikan; kalau tidak,
+        // Android 14+ akan menolak (butuh RECORD_AUDIO) dan meng-crash aplikasi.
+        val withMic = intent?.getBooleanExtra(EXTRA_WITH_MIC, false) ?: false
         createChannel()
         val notification = buildNotification(title, text)
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                if (withMic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                }
+                startForeground(NOTIFICATION_ID, notification, type)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
             }
-            startForeground(NOTIFICATION_ID, notification, type)
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        } catch (e: Exception) {
+            // Jangan meng-crash seluruh aplikasi bila OS menolak foreground service
+            // (mis. izin belum lengkap). Biarkan sisi Dart menangani kegagalan capture.
+            stopSelf()
         }
         return START_NOT_STICKY
     }

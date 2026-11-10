@@ -173,9 +173,21 @@ class RtcSender extends Notifier<RtcSenderState> {
 
   /// Mulai berbagi layar (Android: foreground service dulu, lalu capture).
   Future<bool> startScreen({bool withMic = false}) async {
+    // Bila mic ikut dibagikan, RECORD_AUDIO harus di-grant SEBELUM foreground
+    // service bertipe microphone dimulai (Android 14+). Kalau izin ditolak,
+    // lanjut berbagi layar tanpa mic daripada gagal/crash total.
+    var useMic = withMic;
+    if (useMic) {
+      final granted = await _requestPermissions(camera: false, mic: true);
+      if (!granted) {
+        _log.warn(LogSource.screen, 'izin mic ditolak, berbagi layar tanpa audio');
+        useMic = false;
+      }
+    }
+
     // Android 14+: foreground service mediaProjection wajib aktif lebih dulu.
     try {
-      await const ScreenCaptureService().start();
+      await const ScreenCaptureService().start(withMic: useMic);
     } on ScreenCaptureException catch (e) {
       _log.error(LogSource.screen, e.message);
       state = state.copyWith(error: e.message);
@@ -184,7 +196,7 @@ class RtcSender extends Notifier<RtcSenderState> {
 
     try {
       final stream = await navigator.mediaDevices.getDisplayMedia({
-        'audio': withMic,
+        'audio': useMic,
         'video': {
           'width': {'ideal': 1280},
           'height': {'ideal': 720},
@@ -194,7 +206,7 @@ class RtcSender extends Notifier<RtcSenderState> {
       final ok = await _startStream(
         stream,
         kind: StreamKind.screen,
-        micEnabled: withMic,
+        micEnabled: useMic,
       );
       if (!ok) await const ScreenCaptureService().stop();
       return ok;

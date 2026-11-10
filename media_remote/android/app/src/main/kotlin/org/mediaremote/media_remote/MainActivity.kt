@@ -17,6 +17,7 @@ class MainActivity : FlutterActivity() {
                     val intent = Intent(this, ScreenCaptureService::class.java)
                     intent.putExtra(ScreenCaptureService.EXTRA_TITLE, call.argument<String>("title") ?: "Berbagi layar")
                     intent.putExtra(ScreenCaptureService.EXTRA_TEXT, call.argument<String>("text") ?: "Layar sedang dikirim ke server")
+                    intent.putExtra(ScreenCaptureService.EXTRA_WITH_MIC, call.argument<Boolean>("withMic") ?: false)
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                         startForegroundService(intent)
                     } else {

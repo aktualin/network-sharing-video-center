@@ -37,19 +37,44 @@ class _PreviewSurface extends StatefulWidget {
 }
 
 class _PreviewSurfaceState extends State<_PreviewSurface> {
-  late final RTCVideoRenderer _renderer = RTCVideoRenderer();
+  final RTCVideoRenderer _renderer = RTCVideoRenderer();
+  bool _ready = false;
+  bool _disposed = false;
 
   @override
   void initState() {
     super.initState();
-    _renderer.initialize();
+    _init();
+  }
+
+  /// `initialize()` bersifat async: `srcObject` baru boleh diisi setelah
+  /// texture renderer siap, kalau tidak flutter_webrtc melempar
+  /// "Call initialize before setting the stream".
+  Future<void> _init() async {
+    await _renderer.initialize();
+    if (_disposed) {
+      await _renderer.dispose();
+      return;
+    }
     _renderer.srcObject = widget.stream;
+    if (mounted) setState(() => _ready = true);
+  }
+
+  @override
+  void didUpdateWidget(covariant _PreviewSurface oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_ready && widget.stream != oldWidget.stream) {
+      _renderer.srcObject = widget.stream;
+    }
   }
 
   @override
   void dispose() {
-    _renderer.srcObject = null;
-    _renderer.dispose();
+    _disposed = true;
+    if (_ready) {
+      _renderer.srcObject = null;
+      _renderer.dispose();
+    }
     super.dispose();
   }
 
@@ -57,11 +82,19 @@ class _PreviewSurfaceState extends State<_PreviewSurface> {
   Widget build(BuildContext context) {
     return ColoredBox(
       color: AppColors.surfaceAlt,
-      child: RTCVideoView(
-        _renderer,
-        mirror: true,
-        objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitContain,
-      ),
+      child: _ready
+          ? RTCVideoView(
+              _renderer,
+              mirror: true,
+              objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitContain,
+            )
+          : const Center(
+              child: SizedBox(
+                width: 24,
+                height: 24,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            ),
     );
   }
 }
