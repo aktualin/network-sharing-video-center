@@ -40,6 +40,26 @@ class LiveSourceRegistry extends Notifier<Map<String, MediaSource>> {
 
   void add(MediaSource source) => state = {...state, source.sourceId: source};
 
+  /// Perbarui jenis sumber yang sudah ada (mis. `stream_started` telat
+  /// sampai setelah `onTrack` membuat sumber dengan tebakan default).
+  void updateKind(String sourceId, StreamKind kind) {
+    final s = state[sourceId];
+    if (s == null || s.kind == kind) return;
+    state = {
+      ...state,
+      sourceId: MediaSource(
+        sourceId: s.sourceId,
+        deviceId: s.deviceId,
+        streamId: s.streamId,
+        kind: kind,
+        stream: s.stream,
+        width: s.width,
+        height: s.height,
+        fps: s.fps,
+      ),
+    };
+  }
+
   MediaSource? of(String sourceId) => state[sourceId];
 
   /// Tandai sumber hilang (perangkat putus) tanpa menghapus stream-nya.

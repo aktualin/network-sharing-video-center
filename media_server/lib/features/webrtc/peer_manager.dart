@@ -16,6 +16,7 @@ import 'media_source.dart';
 import 'renderer_pool.dart';
 import 'rtc_stats.dart';
 import 'sdp_utils.dart';
+import 'stream_kind_registry.dart';
 
 /// Satu PeerConnection per perangkat.
 class _PeerSession {
@@ -29,9 +30,6 @@ class _PeerSession {
 
   /// streamId yang sedang dinegosiasikan (dipakai saat onTrack).
   String? pendingStreamId;
-
-  /// streamId → jenis stream (dari `stream_started`).
-  final Map<String, StreamKind> kinds = {};
 
   /// Serialisasi negosiasi: satu offer pada satu waktu per perangkat.
   Future<void> chain = Future<void>.value();
@@ -61,12 +59,10 @@ class PeerManager {
   final Ref ref;
   final Map<String, _PeerSession> _sessions = {};
 
-  /// `$deviceId:$streamId` → jenis stream dari `stream_started`.
-  ///
-  /// Disimpan di level manager (bukan session) karena `stream_started` tiba
-  /// SEBELUM offer membuat session; tanpa ini kind hilang dan onTrack keliru
-  /// menebak `camera` untuk share layar.
-  final Map<String, StreamKind> _kindBySource = {};
+  /// Jenis stream per sumber, disimpan di level manager (bukan di dalam sesi)
+  /// karena `stream_started` tiba SEBELUM offer membuat sesi. Tanpa ini jenis
+  /// share layar hilang dan `onTrack` keliru menebak `camera`.
+  final StreamKindRegistry _kinds = StreamKindRegistry();
 
   bool _attached = false;
   Timer? _statsTimer;
@@ -158,9 +154,7 @@ class PeerManager {
       final stream = event.streams.first;
       final streamId = session.pendingStreamId ??
           (session.sources.keys.isEmpty ? 'default' : session.sources.keys.first);
-      final kind = _kindBySource['$deviceId:$streamId'] ??
-          session.kinds[streamId] ??
-          StreamKind.camera;
+      final kind = _kinds.kindOf(deviceId, streamId);
       final source = MediaSource(
         sourceId: '$deviceId:$streamId',
         deviceId: deviceId,
@@ -172,11 +166,7 @@ class PeerManager {
       ref.read(liveSourcesProvider.notifier).add(source);
       ref.read(contentRegistryProvider.notifier).addLive(
             sourceId: source.sourceId,
-            type: kind == StreamKind.screen
-                ? ContentType.screen
-                : kind == StreamKind.mic
-                    ? ContentType.mic
-                    : ContentType.camera,
+            type: contentTypeOf(kind),
             title: deviceId,
             deviceId: deviceId,
             streamId: streamId,
@@ -349,10 +339,29 @@ class PeerManager {
     final streamId = msg.str('streamId');
     if (streamId == null) return;
     final kind = StreamKind.fromWire(msg.str('kind')) ?? StreamKind.camera;
-    // Simpan di level manager agar tidak hilang bila session belum dibuat
-    // (stream_started biasanya tiba sebelum offer).
-    _kindBySource['$deviceId:$streamId'] = kind;
-    _sessions[deviceId]?.kinds[streamId] = kind;
+    // Disimpan di level manager: `stream_started` biasanya tiba sebelum offer
+    // yang membuat sesi, jadi jenis tidak boleh ikut hilang bersama sesi.
+    _kinds.record(deviceId, streamId, kind);
+    _reconcileKind(deviceId, streamId, kind);
+  }
+
+  /// Susun ulang jenis sumber yang sudah terlanjur dibuat dengan tebakan
+  /// default (terjadi bila `onTrack` mendahului `stream_started`).
+  void _reconcileKind(String deviceId, String streamId, StreamKind kind) {
+    final sourceId = '$deviceId:$streamId';
+    final existing = ref.read(liveSourcesProvider)[sourceId];
+    if (existing == null || existing.kind == kind) return;
+    ref.read(liveSourcesProvider.notifier).updateKind(sourceId, kind);
+    ref.read(contentRegistryProvider.notifier).addLive(
+          sourceId: sourceId,
+          type: contentTypeOf(kind),
+          title: existing.deviceId,
+          deviceId: existing.deviceId,
+          streamId: streamId,
+        );
+    _log.info(LogSource.webrtc,
+        'jenis sumber diperbarui: $sourceId -> ${kind.name}',
+        deviceId: deviceId);
   }
 
   Future<void> _onStreamStop(WsConnection conn, SignalMessage msg) async {
@@ -361,8 +370,7 @@ class PeerManager {
     if (streamId == null) return;
     final session = _sessions[deviceId];
     session?.sources.remove(streamId);
-    session?.kinds.remove(streamId);
-    _kindBySource.remove('$deviceId:$streamId');
+    _kinds.remove(deviceId, streamId);
     final sourceId = '$deviceId:$streamId';
     ref.read(liveSourcesProvider.notifier).remove(sourceId);
     ref.read(contentRegistryProvider.notifier).remove(sourceId);
@@ -375,7 +383,7 @@ class PeerManager {
   }
 
   void _cleanupDevice(String deviceId) {
-    _kindBySource.removeWhere((key, _) => key.startsWith('$deviceId:'));
+    _kinds.removeDevice(deviceId);
     final session = _sessions.remove(deviceId);
     if (session == null) return;
     try {

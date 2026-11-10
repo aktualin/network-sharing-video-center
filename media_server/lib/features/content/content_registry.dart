@@ -49,6 +49,18 @@ class SharedContent {
       );
 }
 
+/// Petakan jenis stream ke tipe konten yang ditampilkan di stage.
+ContentType contentTypeOf(StreamKind kind) {
+  switch (kind) {
+    case StreamKind.screen:
+      return ContentType.screen;
+    case StreamKind.mic:
+      return ContentType.mic;
+    case StreamKind.camera:
+      return ContentType.camera;
+  }
+}
+
 /// Daftar semua konten yang dikenal server.
 class ContentRegistry extends Notifier<Map<String, SharedContent>> {
   @override
