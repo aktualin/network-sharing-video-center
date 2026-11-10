@@ -74,18 +74,17 @@ class _AppShellState extends ConsumerState<AppShell> {
     }
 
     return NavigationView(
-      titleBar: AppTitleBar(title: name),
+      titleBar: AppTitleBar(
+        title: name,
+        onMenu: () => setState(() => _paneOpen = !_paneOpen),
+        menuOpen: _paneOpen,
+      ),
       pane: NavigationPane(
         selected: _pages.indexOf(page),
         onChanged: (i) => ref.read(selectedPageProvider.notifier).select(_pages[i]),
         displayMode: _paneOpen ? PaneDisplayMode.expanded : PaneDisplayMode.compact,
         size: const NavigationPaneSize(openWidth: 240, compactWidth: 48),
-        header: _PaneHeader(
-          name: name,
-          online: online,
-          expanded: _paneOpen,
-          onToggle: () => setState(() => _paneOpen = !_paneOpen),
-        ),
+        header: _PaneHeader(name: name, online: online),
         items: [
           _item(AppPage.home, FluentIcons.home, 'Beranda'),
           _item(AppPage.devices, FluentIcons.cell_phone, 'Perangkat'),
@@ -124,54 +123,34 @@ class _AppShellState extends ConsumerState<AppShell> {
       );
 }
 
+/// Header sidebar: hanya tampil saat sidebar melebar (mode expanded).
+/// Tombol buka/tutup sidebar ada di title bar (☰) supaya selalu terlihat.
 class _PaneHeader extends StatelessWidget {
-  const _PaneHeader({
-    required this.name,
-    required this.online,
-    required this.expanded,
-    required this.onToggle,
-  });
+  const _PaneHeader({required this.name, required this.online});
+
   final String name;
   final bool online;
-  final bool expanded;
-  final VoidCallback onToggle;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-      child: Row(
-        children: [
-          Tooltip(
-            message: expanded ? 'Kecilkan sidebar' : 'Perluas sidebar',
-            child: IconButton(
-              icon: Icon(
-                expanded ? FluentIcons.collapse_menu : FluentIcons.expand_menu,
-                size: 14,
-              ),
-              onPressed: onToggle,
+    return Row(
+      children: [
+        Expanded(
+          child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.w600)),
+        ),
+        Tooltip(
+          message: online ? 'Server aktif' : 'Server berhenti',
+          child: Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: online ? AppColors.ok : AppColors.standby,
             ),
           ),
-          if (expanded) ...[
-            const SizedBox(width: AppSpacing.s),
-            Expanded(
-              child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontWeight: FontWeight.w600)),
-            ),
-            Tooltip(
-              message: online ? 'Server aktif' : 'Server berhenti',
-              child: Container(
-                width: 8,
-                height: 8,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: online ? AppColors.ok : AppColors.standby,
-                ),
-              ),
-            ),
-          ],
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

@@ -43,3 +43,4 @@ installer/Output/
 installer/redist/
 graphify-out
 docs
+node_modules
