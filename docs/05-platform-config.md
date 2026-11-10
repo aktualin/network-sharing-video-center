@@ -15,7 +15,7 @@
 - [ ] `MainActivity` `android:launchMode="singleTop"`, `android:screenOrientation="unspecified"`
 
 ### `android/app/build.gradle.kts`
-- [x] `minSdk`/`targetSdk`/`compileSdk` mengikuti `flutter.minSdkVersion` (24) dst. — dipertahankan, tidak dipaksa 23 (10 Nov 2026)
+- [x] `minSdk`/`targetSdk` mengikuti default Flutter (minSdk 24, tidak dipaksa 23); `compileSdk = maxOf(flutter.compileSdkVersion, 37)` karena `permission_handler_android` 14.x mewajibkan SDK 37 (10 Nov 2026)
 - [ ] `isCoreLibraryDesugaringEnabled` tidak diperlukan; Java 17 (`JavaVersion.VERSION_17`)
 - [ ] `ndk.abiFilters` biarkan default (flutter_webrtc membawa arm64-v8a, armeabi-v7a, x86_64)
 

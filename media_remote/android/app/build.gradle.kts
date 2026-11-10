@@ -26,7 +26,9 @@ if (hasReleaseKeystore) {
 
 android {
     namespace = "org.mediaremote.media_remote"
-    compileSdk = flutter.compileSdkVersion
+    // permission_handler_android 14.x mewajibkan compile SDK 37 (default Flutter
+    // 3.47 masih 36). Hanya API compile; targetSdk/minSdk tetap default Flutter.
+    compileSdk = maxOf(flutter.compileSdkVersion, 37)
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
