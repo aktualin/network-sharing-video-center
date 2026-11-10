@@ -18,8 +18,9 @@ abstract final class LogSource {
   static const upload = 'upload';
   static const device = 'device';
   static const youtube = 'youtube';
+  static const web = 'web';
   static const player = 'player';
-  static const all = [server, mdns, signaling, webrtc, stage, upload, device, youtube, player];
+  static const all = [server, mdns, signaling, webrtc, stage, upload, device, youtube, web, player];
 }
 
 class LogEntry {

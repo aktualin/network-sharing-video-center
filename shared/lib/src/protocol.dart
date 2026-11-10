@@ -34,6 +34,8 @@ enum MessageType {
   wallpaperSet('wallpaper_set'),
   youtubeOpen('youtube_open'),
   youtubeClose('youtube_close'),
+  webOpen('web_open'),
+  webClose('web_close'),
   fileUploaded('file_uploaded'),
   kick,
   // v2 — multi-PC, kontrol jendela, resolusi, talkback (audio 2 arah).
@@ -99,7 +101,8 @@ enum ContentType {
   mic,
   file,
   image,
-  youtube;
+  youtube,
+  web;
 
   static ContentType? fromWire(String? s) {
     for (final k in values) {
@@ -381,6 +384,16 @@ class SignalMessage {
       case MessageType.youtubeOpen:
       case MessageType.youtubeClose:
         _requireString('videoId', pattern: youtubeIdPattern);
+      case MessageType.webOpen:
+      case MessageType.webClose:
+        _requireString('url', min: 8, max: 2048);
+        final uri = Uri.tryParse(payload['url'] as String);
+        if (uri == null ||
+            !(uri.scheme == 'http' || uri.scheme == 'https') ||
+            uri.host.isEmpty) {
+          throw ProtocolException(
+              ErrorCode.badMessage, '"url" harus http(s) yang valid');
+        }
       case MessageType.fileUploaded:
         _requireString('fileId');
         _requireString('name');
@@ -389,15 +402,17 @@ class SignalMessage {
       case MessageType.stats:
       case MessageType.configUpdate:
       case MessageType.showRequest:
-        // sourceId opsional: hanya berkas (`file:<id>`) atau YouTube (`yt:<id>`).
-        // Stream live tetap memakai streamId milik perangkat pengirim.
+        // sourceId opsional: berkas (`file:<id>`), YouTube (`yt:<id>`), atau
+        // web (`web:<id>`). Stream live tetap memakai streamId perangkat.
         final sourceId = payload['sourceId'];
         if (sourceId != null) {
           if (sourceId is! String ||
-              !(SourceId.isFile(sourceId) || SourceId.isYoutube(sourceId)) ||
+              !(SourceId.isFile(sourceId) ||
+                  SourceId.isYoutube(sourceId) ||
+                  SourceId.isWeb(sourceId)) ||
               sourceId.length > 80) {
-            throw ProtocolException(
-                ErrorCode.badMessage, '"sourceId" harus file:<id> atau yt:<videoId>');
+            throw ProtocolException(ErrorCode.badMessage,
+                '"sourceId" harus file:<id>, yt:<videoId>, atau web:<id>');
           }
         }
       case MessageType.serverInfo:
@@ -640,6 +655,15 @@ class SignalMessage {
   factory SignalMessage.youtubeClose({required String videoId}) =>
       SignalMessage(type: MessageType.youtubeClose, payload: {'videoId': videoId});
 
+  factory SignalMessage.webOpen({required String url, String? title}) =>
+      SignalMessage(type: MessageType.webOpen, payload: {
+        'url': url,
+        'title': ?title,
+      });
+
+  factory SignalMessage.webClose({required String url}) =>
+      SignalMessage(type: MessageType.webClose, payload: {'url': url});
+
   factory SignalMessage.fileUploaded({
     required String fileId,
     required String name,
@@ -757,16 +781,21 @@ class SignalMessage {
   String toString() => 'SignalMessage(${type.wire}, id=$id)';
 }
 
-/// Sumber konten: `"<deviceId>:<streamId>"` untuk live, `"file:<id>"`, `"yt:<videoId>"`.
+/// Sumber konten: `"<deviceId>:<streamId>"` untuk live, `"file:<id>"`,
+/// `"yt:<videoId>"`, `"web:<id>"`.
 class SourceId {
   static String live(String deviceId, String streamId) => '$deviceId:$streamId';
   static String file(String fileId) => 'file:$fileId';
   static String youtube(String videoId) => 'yt:$videoId';
+  static String web(String id) => 'web:$id';
 
   static bool isLive(String sourceId) =>
-      !sourceId.startsWith('file:') && !sourceId.startsWith('yt:');
+      !sourceId.startsWith('file:') &&
+      !sourceId.startsWith('yt:') &&
+      !sourceId.startsWith('web:');
   static bool isFile(String sourceId) => sourceId.startsWith('file:');
   static bool isYoutube(String sourceId) => sourceId.startsWith('yt:');
+  static bool isWeb(String sourceId) => sourceId.startsWith('web:');
 
   /// deviceId dari sourceId live; null untuk file/yt.
   static String? deviceOf(String sourceId) {

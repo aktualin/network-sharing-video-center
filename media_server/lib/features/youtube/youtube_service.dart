@@ -5,6 +5,7 @@ import '../../core/network/signaling_hub.dart';
 import '../../core/network/ws_connection.dart';
 import '../../core/protocol/protocol.dart';
 import '../content/content_registry.dart';
+import '../output/output_manager.dart';
 import '../stage/stage_actions.dart';
 
 /// Menangani `youtube_open` / `youtube_close` dari HP (B9.4).
@@ -49,12 +50,16 @@ class YoutubeService {
     close(msg.str('videoId')!, deviceId: conn.deviceId);
   }
 
-  /// Daftarkan video. Null kalau berhasil, atau kode error.
+  /// Daftarkan video lalu langsung tampilkan di Program (auto-show, tanpa
+  /// approval operator). Null kalau berhasil, atau kode error.
   ErrorCode? open(String videoId, {String? title, String? deviceId}) {
     if (!SignalMessage.youtubeIdPattern.hasMatch(videoId)) return ErrorCode.badMessage;
     final id = SourceId.youtube(videoId);
     final registry = ref.read(contentRegistryProvider.notifier);
-    if (ref.read(contentRegistryProvider).containsKey(id)) return null;
+    if (ref.read(contentRegistryProvider).containsKey(id)) {
+      _autoShow(id);
+      return null;
+    }
     if (activeCount >= maxActive) {
       _log.warn(LogSource.youtube, 'youtube_open ditolak: sudah $maxActive aktif',
           deviceId: deviceId);
@@ -62,7 +67,16 @@ class YoutubeService {
     }
     registry.addYoutube(videoId: videoId, title: title ?? 'YouTube $videoId');
     _log.info(LogSource.youtube, 'YouTube dibuka: $videoId', deviceId: deviceId);
+    _autoShow(id);
     return null;
+  }
+
+  /// Auto-show: langsung di Program + output fullscreen (pola StageSync).
+  void _autoShow(String sourceId) {
+    ref.read(contentStageActionsProvider).showInProgram(sourceId);
+    if (!ref.read(outputManagerProvider).active) {
+      ref.read(outputManagerProvider.notifier).enable();
+    }
   }
 
   /// Tutup video: kosongkan slot yang memakainya lalu hapus dari registry.

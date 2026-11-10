@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/logger/app_logger.dart';
 import '../../core/protocol/protocol.dart';
-import '../signaling/signaling_client.dart';
+import '../signaling/connection_manager.dart';
 
 /// Status satu proses upload.
 class UploadTask {
@@ -120,18 +120,9 @@ class UploadService {
 
   AppLogger get _log => ref.read(appLoggerProvider);
 
-  /// Base URL HTTP server dari koneksi WebSocket yang sedang aktif.
-  Uri? _baseUrl() {
-    final status = ref.read(signalingClientProvider);
-    final host = status.host;
-    final port = status.port;
-    if (host == null || port == null) return null;
-    return Uri.parse('http://$host:$port');
-  }
-
-  String? _token() => ref.read(signalingClientProvider.notifier).sessionToken;
-
-  /// Upload satu file. [onProgress] memberi byte terkirim & total.
+  /// Upload satu file ke **semua** PC terhubung. [onProgress] memberi byte
+  /// terkirim & total (dari upload pertama — progress agregat tidak praktis
+  /// karena tiap PC bisa beda kecepatan).
   Future<UploadTask> upload(
     String path, {
     String? name,
@@ -140,14 +131,17 @@ class UploadService {
     final file = File(path);
     final fileName = name ?? file.uri.pathSegments.last;
     final size = await file.length();
-    final base = _baseUrl();
-    final token = _token();
     final id = 'u${DateTime.now().microsecondsSinceEpoch}';
 
     final task = UploadTask(id: id, name: fileName, size: size);
     ref.read(uploadQueueProvider.notifier).add(task);
 
-    if (base == null || token == null) {
+    final mgr = ref.read(connectionManagerProvider.notifier);
+    final connections = mgr.activeConnections
+        .where((c) => c.sessionToken != null)
+        .toList();
+
+    if (connections.isEmpty) {
       final failed = task.copyWith(
         status: UploadStatus.failed,
         error: 'Belum terhubung ke server',
@@ -163,51 +157,74 @@ class UploadService {
       sendTimeout: const Duration(minutes: 30),
     ));
 
-    try {
-      final form = FormData.fromMap({
-        'file': await MultipartFile.fromFile(path, filename: fileName),
-      });
+    String? firstFileId;
+    final errors = <String>[];
 
-      final res = await dio.post<Map<String, dynamic>>(
-        '${base.toString()}/api/upload',
-        data: form,
-        options: Options(
-          headers: {'authorization': 'Bearer $token'},
-          contentType: 'multipart/form-data',
-        ),
-        onSendProgress: (sent, total) {
-          ref.read(uploadQueueProvider.notifier).update(id, (t) => t.copyWith(sent: sent));
-          onProgress?.call(sent, total);
-        },
-      );
+    for (final conn in connections) {
+      try {
+        final base = Uri.parse('http://${conn.host}:${conn.port}');
+        final form = FormData.fromMap({
+          'file': await MultipartFile.fromFile(path, filename: fileName),
+        });
 
-      final data = res.data ?? const <String, dynamic>{};
+        final res = await dio.post<Map<String, dynamic>>(
+          '${base.toString()}/api/upload',
+          data: form,
+          options: Options(
+            headers: {'authorization': 'Bearer ${conn.sessionToken}'},
+            contentType: 'multipart/form-data',
+          ),
+          onSendProgress: firstFileId == null
+              ? (sent, total) {
+                  ref.read(uploadQueueProvider.notifier).update(
+                      id, (t) => t.copyWith(sent: sent));
+                  onProgress?.call(sent, total);
+                }
+              : null,
+        );
+
+        final data = res.data ?? const <String, dynamic>{};
+        firstFileId ??= data['fileId'] as String?;
+        _log.info(LogSource.upload,
+            'upload ke ${conn.host}:${conn.port} selesai: $fileName');
+      } on DioException catch (e) {
+        final message = switch (e.response?.statusCode) {
+          401 => 'Token tidak valid',
+          403 => 'Tidak diizinkan',
+          413 => 'File terlalu besar (maks 2 GB)',
+          415 => 'Tipe file tidak didukung',
+          _ => 'Gagal upload: ${e.message ?? e.type.name}',
+        };
+        errors.add('${conn.host}:${conn.port}: $message');
+        _log.error(LogSource.upload,
+            'upload ke ${conn.host}:${conn.port} gagal: $message');
+      } catch (e) {
+        errors.add('${conn.host}:${conn.port}: $e');
+        _log.error(LogSource.upload,
+            'upload ke ${conn.host}:${conn.port} gagal: $e');
+      }
+    }
+
+    if (firstFileId != null) {
       final done = task.copyWith(
         status: UploadStatus.done,
         sent: size,
-        fileId: data['fileId'] as String?,
+        fileId: firstFileId,
       );
       ref.read(uploadQueueProvider.notifier).update(id, (_) => done);
-      _log.info(LogSource.upload, 'upload selesai: $fileName');
+      if (errors.isNotEmpty) {
+        _log.warn(LogSource.upload,
+            'upload sebagian gagal: ${errors.join('; ')}');
+      }
       return done;
-    } on DioException catch (e) {
-      final message = switch (e.response?.statusCode) {
-        401 => 'Token tidak valid',
-        403 => 'Tidak diizinkan',
-        413 => 'File terlalu besar (maks 2 GB)',
-        415 => 'Tipe file tidak didukung',
-        _ => 'Gagal upload: ${e.message ?? e.type.name}',
-      };
-      final failed = task.copyWith(status: UploadStatus.failed, error: message);
-      ref.read(uploadQueueProvider.notifier).update(id, (_) => failed);
-      _log.error(LogSource.upload, 'upload gagal: $message');
-      return failed;
-    } catch (e) {
-      final failed = task.copyWith(status: UploadStatus.failed, error: e.toString());
-      ref.read(uploadQueueProvider.notifier).update(id, (_) => failed);
-      _log.error(LogSource.upload, 'upload gagal: $e');
-      return failed;
     }
+
+    final failed = task.copyWith(
+      status: UploadStatus.failed,
+      error: errors.join('; '),
+    );
+    ref.read(uploadQueueProvider.notifier).update(id, (_) => failed);
+    return failed;
   }
 }
 

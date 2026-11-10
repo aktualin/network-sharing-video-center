@@ -158,6 +158,33 @@ void main() {
       );
     });
 
+    test('web url format', () {
+      expect(
+        () => SignalMessage.decode(
+            SignalMessage.webOpen(url: 'https://example.com/a').encode()),
+        returnsNormally,
+      );
+      // Skema selain http(s) ditolak.
+      final bad = {
+        'v': 1, 'type': 'web_open', 'id': 'x',
+        'payload': {'url': 'ftp://example.com/a'},
+      };
+      expect(() => SignalMessage.fromJson(bad), throwsA(isA<ProtocolException>()));
+      // Bukan URL sama sekali ditolak.
+      final junk = {
+        'v': 1, 'type': 'web_open', 'id': 'x',
+        'payload': {'url': 'bukan url'},
+      };
+      expect(() => SignalMessage.fromJson(junk), throwsA(isA<ProtocolException>()));
+    });
+
+    test('show_request sourceId web valid', () {
+      final json = SignalMessage.showRequest(sourceId: 'web:abc123').toJson();
+      expect(() => SignalMessage.fromJson(json), returnsNormally);
+      expect(SourceId.isWeb('web:abc123'), isTrue);
+      expect(SourceId.isLive('web:abc123'), isFalse);
+    });
+
     test('pong wajib t int', () {
       final json = {'v': 1, 'type': 'pong', 'id': 'x', 'payload': {'t': 'abc'}};
       expect(() => SignalMessage.fromJson(json), throwsA(isA<ProtocolException>()));
@@ -199,6 +226,8 @@ void main() {
         SignalMessage.wallpaperResult(ok: true),
         SignalMessage.youtubeOpen(videoId: 'dQw4w9WgXcQ'),
         SignalMessage.youtubeClose(videoId: 'dQw4w9WgXcQ'),
+        SignalMessage.webOpen(url: 'https://example.com/page'),
+        SignalMessage.webClose(url: 'https://example.com/page'),
         SignalMessage.fileUploaded(fileId: 'f', name: 'a.mp4', size: 1, type: ContentType.file),
         SignalMessage.kick(),
         SignalMessage.serverInfo(os: 'windows', name: 'Studio', macAddress: 'aa:bb:cc', version: '1.0'),
@@ -252,7 +281,7 @@ void main() {
       expect(SourceId.deviceOf('file:abc'), isNull);
     });
   });
-  test('show_request sourceId hanya file:/yt:', () {
+  test('show_request sourceId hanya file:/yt:/web:', () {
     final ok = SignalMessage.showRequest(sourceId: 'file:abc').encode();
     expect(SignalMessage.decode(ok).str('sourceId'), 'file:abc');
     final live = SignalMessage.showRequest(sourceId: 'hp-lain:s1').encode();

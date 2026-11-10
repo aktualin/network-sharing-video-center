@@ -9,6 +9,7 @@ import '../../../features/stage/stage_state.dart';
 import '../../../features/webrtc/live_view.dart';
 import '../../theme/app_theme.dart';
 import 'file_slot_view.dart';
+import 'web_slot_view.dart';
 import 'youtube_slot_view.dart';
 
 /// Kanvas stage: menggambar slot-slot sebuah [StageBus] memakai rect relatif
@@ -137,7 +138,8 @@ class SlotView extends ConsumerWidget {
     return DragTarget<String>(
       onWillAcceptWithDetails: (details) => SourceId.isLive(details.data) ||
           SourceId.isFile(details.data) ||
-          SourceId.isYoutube(details.data),
+          SourceId.isYoutube(details.data) ||
+          SourceId.isWeb(details.data),
       onAcceptWithDetails: (details) => onDrop!(details.data),
       builder: (context, candidate, rejected) {
         return AnimatedContainer(
@@ -173,6 +175,10 @@ class SlotView extends ConsumerWidget {
     if (SourceId.isYoutube(sourceId)) {
       // B9.4: pemutar YouTube resmi (IFrame API) di webview.
       return YoutubeSlotView(sourceId: sourceId, viewKey: viewKey, title: title);
+    }
+    if (SourceId.isWeb(sourceId)) {
+      // Halaman web sembarang: webview loadUrl.
+      return WebSlotView(sourceId: sourceId, viewKey: viewKey, title: title);
     }
     // B9.3: berkas diputar dengan media_kit (gambar ditampilkan langsung).
     return FileSlotView(sourceId: sourceId, viewKey: viewKey);

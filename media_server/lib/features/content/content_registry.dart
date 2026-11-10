@@ -15,9 +15,11 @@ class SharedContent {
     this.signalLost = false,
     this.size,
     this.thumbnailUrl,
+    this.url,
   });
 
-  /// sourceId untuk live, fileId untuk file, `yt:<id>` untuk YouTube.
+  /// sourceId untuk live, fileId untuk file, `yt:<id>` untuk YouTube,
+  /// `web:<id>` untuk halaman web.
   final String id;
   final ContentType type;
   final String title;
@@ -28,6 +30,9 @@ class SharedContent {
   final bool signalLost;
   final int? size;
   final String? thumbnailUrl;
+
+  /// URL halaman untuk konten `web`.
+  final String? url;
 
   SharedContent copyWith({
     String? title,
@@ -46,6 +51,7 @@ class SharedContent {
         signalLost: signalLost ?? this.signalLost,
         size: size,
         thumbnailUrl: thumbnailUrl ?? this.thumbnailUrl,
+        url: url,
       );
 }
 
@@ -125,6 +131,28 @@ class ContentRegistry extends Notifier<Map<String, SharedContent>> {
         thumbnailUrl: 'https://img.youtube.com/vi/$videoId/hqdefault.jpg',
       ),
     };
+  }
+
+  /// Daftarkan halaman web. Id pendek (`web:<id>`) supaya muat di sourceId;
+  /// URL asli disimpan di [SharedContent.url]. Mengembalikan sourceId.
+  String addWeb({required String url, required String title}) {
+    // Id deterministik dari URL supaya buka ulang URL sama tidak dobel.
+    final existing = state.values
+        .where((c) => c.type == ContentType.web && c.url == url)
+        .firstOrNull;
+    if (existing != null) return existing.id;
+    final id = SourceId.web(url.hashCode.toUnsigned(32).toRadixString(36));
+    state = {
+      ...state,
+      id: SharedContent(
+        id: id,
+        type: ContentType.web,
+        title: title,
+        startedAt: DateTime.now(),
+        url: url,
+      ),
+    };
+    return id;
   }
 
   void markLost(String id) {

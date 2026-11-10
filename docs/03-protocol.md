@@ -33,7 +33,7 @@ Pesan tanpa salah satu field wajib (`v`, `type`, `id`, `payload`) → `error {co
 | `Role` | `source`, `operator` |
 | `StageStatus` | `on_air`, `preview`, `standby` |
 | `StreamKind` | `screen`, `camera`, `mic` |
-| `ContentType` | `screen`, `camera`, `mic`, `file`, `image`, `youtube` |
+| `ContentType` | `screen`, `camera`, `mic`, `file`, `image`, `youtube`, `web` |
 | `QualityProfile` | `low`, `medium`, `high` |
 | `TransportMode` | `auto`, `udp_only`, `tcp_only`, `relay_only` |
 | `Transition` | `cut`, `fade` |
@@ -69,6 +69,8 @@ Arah: `R→S` remote ke server, `S→R` server ke remote, `↔` dua arah.
 | `wallpaper_set` | R→S | **operator** | ganti wallpaper |
 | `youtube_open` | R→S | source/operator | buka YouTube |
 | `youtube_close` | R→S | source/operator | tutup YouTube |
+| `web_open` | R→S | source/operator | buka halaman web |
+| `web_close` | R→S | source/operator | tutup halaman web |
 | `file_uploaded` | S→R | — | broadcast file baru |
 | `kick` | S→R | — | putus paksa |
 | `server_info` | S→R | — | OS, nama, MAC server (v2) |
@@ -165,7 +167,7 @@ Dikirim hanya saat status device berubah. `status` = agregat: `on_air` jika ≥1
 
 `slots`/`previewSlots` berisi **hanya slot milik perangkat penerima** (per-device), agar
 remote bisa decides "ON AIR" tanpa perlu tahu semua slot server. `sourceId` =
-`"<deviceId>:<streamId>"` untuk live, `"file:<id>"`, `"yt:<videoId>"`.
+`"<deviceId>:<streamId>"` untuk live, `"file:<id>"`, `"yt:<videoId>"`, `"web:<id>"`.
 
 ### `show_request` / `show_response`
 ```json
@@ -179,7 +181,7 @@ Untuk berkas upload atau YouTube (B9.6), kirim `sourceId` alih-alih `streamId`:
 { "sourceId": "file:3f2a…", "message": "Video kelompok 2" }
 { "sourceId": "yt:dQw4w9WgXcQ" }
 ```
-`sourceId` hanya boleh `file:<id>` atau `yt:<videoId>` (maks 80 karakter) dan harus sudah terdaftar di server; bila tidak → `show_response {approved: false, reason: "not_found"}`. Sumber live selalu lewat `streamId` (server menyusun `<deviceId>:<streamId>` dari koneksi pengirim, jadi HP tidak bisa meminta stream milik HP lain).
+`sourceId` hanya boleh `file:<id>`, `yt:<videoId>`, atau `web:<id>` (maks 80 karakter) dan harus sudah terdaftar di server; bila tidak → `show_response {approved: false, reason: "not_found"}`. Sumber live selalu lewat `streamId` (server menyusun `<deviceId>:<streamId>` dari koneksi pengirim, jadi HP tidak bisa meminta stream milik HP lain).
 
 ### `control` (R→S, operator)
 ```json
@@ -226,6 +228,16 @@ Balasan: `wallpaper_set` S→R `{ "ok": true }` atau `error`.
 { "videoId": "dQw4w9WgXcQ" }
 ```
 `videoId` wajib cocok `^[A-Za-z0-9_-]{11}$`. `sourceId = "yt:<videoId>"`. Melebihi 2 aktif → `error LIMIT_REACHED`.
+
+### `web_open` / `web_close`
+```json
+{ "url": "https://example.com/halaman", "title": "Opsional" }
+{ "url": "https://example.com/halaman" }
+```
+`url` wajib http/https valid (8–2048 karakter). Server membuat id pendek dan mendaftarkan
+konten `sourceId = "web:<id>"` (URL disimpan di registry server, bukan di sourceId).
+Melebihi 2 aktif → `error LIMIT_REACHED`. Dirender server lewat webview (`loadUrl`),
+bukan embed IFrame YouTube.
 
 ### `file_uploaded` (S→R broadcast)
 ```json
@@ -316,7 +328,7 @@ dengan `streamId` video.
 
 | Aksi | source | operator |
 |---|---|---|
-| Kirim stream, stats, show_request, youtube_open/close | ✓ | ✓ |
+| Kirim stream, stats, show_request, youtube_open/close, web_open/close | ✓ | ✓ |
 | Upload file | ✓ | ✓ |
 | `window_command`, `resolution_request` | ✓ | ✓ |
 | `control`, `stage_command`, `wallpaper_set`, DELETE file | ✗ | ✓ |

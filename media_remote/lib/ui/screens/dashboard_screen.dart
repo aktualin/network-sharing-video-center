@@ -18,7 +18,7 @@ import '../widgets/server_list_sheet.dart';
 import '../widgets/stage_banner.dart';
 import 'studio_screen.dart';
 import 'upload_screen.dart';
-import 'youtube_screen.dart';
+import 'link_screen.dart';
 
 /// Layar utama setelah terhubung ke satu atau lebih PC.
 ///
@@ -33,6 +33,8 @@ class DashboardScreen extends ConsumerStatefulWidget {
 
 class _DashboardScreenState extends ConsumerState<DashboardScreen>
     with WidgetsBindingObserver {
+  int _tabIndex = 0;
+
   @override
   void initState() {
     super.initState();
@@ -46,11 +48,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
     super.dispose();
   }
 
-  /// `paused` = layar mati / app ke background → tetap jalan (stream lanjut,
-  /// dijaga foreground service).
-  /// `detached` = app benar-benar dilepas. Hanya putus koneksi bila TIDAK
-  /// sedang share — saat share, foreground service menjaga proses tetap hidup
-  /// sehingga share tidak boleh diputus oleh event lifecycle.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.detached) {
@@ -66,12 +63,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
     final sender = ref.watch(rtcSenderProvider);
     final mgr = ref.watch(connectionManagerProvider);
 
-    // Aktifkan / nonaktifkan wakelock saat share.
-    // Saat share video/kamera: mute speaker lokal HP supaya tidak ada gema.
     ref.listen<RtcSenderState>(rtcSenderProvider, (prev, next) {
       if (next.active) {
         WakelockPlus.enable();
-        // Mute speaker jika share video (bukan mic-only).
         if (next.kind == StreamKind.camera || next.kind == StreamKind.screen) {
           Helper.setSpeakerphoneOn(false);
         }
@@ -81,7 +75,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
       }
     });
 
-    // 2B — blokir back saat sedang sharing.
     return PopScope(
       canPop: !sender.active,
       onPopInvokedWithResult: (didPop, _) {
@@ -101,12 +94,40 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
             Expanded(
               child: sender.active
                   ? _SharingView(sender: sender, pcCount: mgr.connectedCount)
-                  : _IdleView(pcCount: mgr.connectedCount),
+                  : _idleBody(mgr.connectedCount),
             ),
           ],
         ),
+        bottomNavigationBar: sender.active
+            ? null
+            : NavigationBar(
+                selectedIndex: _tabIndex,
+                onDestinationSelected: (i) => setState(() => _tabIndex = i),
+                destinations: const [
+                  NavigationDestination(
+                    icon: Icon(Icons.cast_connected),
+                    label: 'Bagikan',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.ondemand_video),
+                    label: 'YouTube & Web',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.file_upload_outlined),
+                    label: 'Kirim File',
+                  ),
+                ],
+              ),
       ),
     );
+  }
+
+  Widget _idleBody(int pcCount) {
+    return switch (_tabIndex) {
+      1 => const LinkScreen(),
+      2 => const UploadScreen(),
+      _ => _IdleView(pcCount: pcCount),
+    };
   }
 }
 
@@ -179,20 +200,6 @@ class _IdleView extends ConsumerWidget {
                 icon: Icons.mic_outlined,
                 label: 'Mikrofon',
                 onTap: () => _toggleMic(ref, sender),
-              ),
-              _ActionButton(
-                icon: Icons.file_upload_outlined,
-                label: 'Kirim File',
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(builder: (_) => const UploadScreen()),
-                ),
-              ),
-              _ActionButton(
-                icon: Icons.youtube_searched_for,
-                label: 'YouTube',
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(builder: (_) => const YoutubeScreen()),
-                ),
               ),
             ],
           ),

@@ -15,6 +15,7 @@ import 'webrtc/quality_manager.dart';
 import 'webrtc/resolution_requests.dart';
 import 'wallpaper/wallpaper_service.dart';
 import 'window/window_command_handler.dart';
+import 'web/web_service.dart';
 import 'youtube/youtube_service.dart';
 
 /// Menyalakan semua layanan server saat aplikasi mulai, dan restart saat
@@ -45,6 +46,7 @@ class ServerRuntime {
     ref.read(stageCommandServiceProvider).attach();
     // Handler youtube_open/close dan wallpaper_set.
     ref.read(youtubeServiceProvider).attach();
+    ref.read(webServiceProvider).attach();
     ref.read(wallpaperServiceProvider).attach();
     // Handler window_command dari HP operator (minimize/restore/query).
     ref.read(windowCommandHandlerProvider);

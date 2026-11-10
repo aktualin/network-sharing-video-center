@@ -50,6 +50,7 @@ class _StagePageState extends ConsumerState<StagePage> {
         // Shortcut halaman Stage (docs/09, FR-82).
         if (key == LogicalKeyboardKey.space) {
           ref.read(stageControllerProvider.notifier).take();
+          _ensureOutput();
           return KeyEventResult.handled;
         }
         if (key == LogicalKeyboardKey.f11) {
@@ -121,7 +122,7 @@ class _StagePageState extends ConsumerState<StagePage> {
                       _TakeColumn(
                         canTake: canTake,
                         transition: state.transition,
-                        onTake: controller.take,
+                        onTake: () { controller.take(); _ensureOutput(); },
                         onTransition: controller.setTransition,
                       ),
                       const SizedBox(width: AppSpacing.m),
@@ -163,6 +164,14 @@ class _StagePageState extends ConsumerState<StagePage> {
       ),
       ),
     );
+  }
+
+  void _ensureOutput() {
+    final output = ref.read(outputManagerProvider);
+    final program = ref.read(stageControllerProvider).program;
+    if (!output.active && program.slots.any((s) => s.sourceId != null)) {
+      ref.read(outputManagerProvider.notifier).enable();
+    }
   }
 
   void _recallScene(Scene scene, {StageBusId target = StageBusId.program}) {
@@ -742,7 +751,13 @@ class _SourceTile extends ConsumerWidget {
             message: 'Tampilkan langsung di Program',
             child: IconButton(
               icon: const Icon(FluentIcons.play, size: 14),
-              onPressed: () => controller.showSingleNow(item.sourceId),
+              onPressed: () {
+                controller.showSingleNow(item.sourceId);
+                final output = ref.read(outputManagerProvider);
+                if (!output.active) {
+                  ref.read(outputManagerProvider.notifier).enable();
+                }
+              },
             ),
           ),
         ],

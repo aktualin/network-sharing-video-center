@@ -63,11 +63,15 @@ class YoutubePlayerPool extends Notifier<int> {
   /// Pemilik tampilan untuk [sourceId], null kalau belum ada.
   String? ownerOf(String sourceId) => _entries[sourceId]?.ownerViewKey;
 
+  /// Ambil webview untuk [sourceId]. Isi [videoId] untuk embed YouTube,
+  /// atau [url] untuk memuat halaman web biasa (tepat satu yang diisi).
   Future<WebviewController?> acquire({
     required String sourceId,
-    required String videoId,
     required String viewKey,
+    String? videoId,
+    String? url,
   }) async {
+    assert((videoId == null) != (url == null), 'isi videoId ATAU url');
     if (!supported) return null;
     final existing = _entries[sourceId];
     if (existing != null) {
@@ -78,10 +82,14 @@ class YoutubePlayerPool extends Notifier<int> {
     state = _entries.length;
     try {
       await controller.initialize();
-      await controller.loadStringContent(youtubeEmbedHtml(videoId));
+      if (url != null) {
+        await controller.loadUrl(url);
+      } else {
+        await controller.loadStringContent(youtubeEmbedHtml(videoId!));
+      }
       return controller;
     } catch (e) {
-      _log.error(LogSource.youtube, 'webview YouTube gagal ($videoId): $e');
+      _log.error(LogSource.youtube, 'webview gagal (${videoId ?? url}): $e');
       release(sourceId, viewKey);
       return null;
     }

@@ -10,8 +10,6 @@ import '../../features/pairing/pin_controller.dart';
 import '../../features/output/output_manager.dart';
 import '../../features/server_runtime.dart';
 import '../../features/webrtc/talkback_sender.dart';
-import '../pages/content_page.dart';
-import '../pages/demo_page.dart';
 import '../pages/devices_page.dart';
 import '../pages/home_page.dart';
 import '../pages/log_page.dart';
@@ -22,7 +20,7 @@ import '../theme/app_theme.dart';
 import '../widgets/stage/output_view.dart';
 import 'title_bar.dart';
 
-enum AppPage { home, devices, content, stage, network, log, demo, settings }
+enum AppPage { home, devices, stage, network, log, settings }
 
 final selectedPageProvider = NotifierProvider<SelectedPage, AppPage>(SelectedPage.new);
 
@@ -41,9 +39,11 @@ class AppShell extends ConsumerStatefulWidget {
 
 class _AppShellState extends ConsumerState<AppShell> {
   static const _pages = [
-    AppPage.home, AppPage.devices, AppPage.content, AppPage.stage,
-    AppPage.network, AppPage.log, AppPage.demo, AppPage.settings,
+    AppPage.home, AppPage.devices, AppPage.stage,
+    AppPage.network, AppPage.log, AppPage.settings,
   ];
+
+  bool _paneOpen = false;
 
   @override
   void initState() {
@@ -78,20 +78,23 @@ class _AppShellState extends ConsumerState<AppShell> {
       pane: NavigationPane(
         selected: _pages.indexOf(page),
         onChanged: (i) => ref.read(selectedPageProvider.notifier).select(_pages[i]),
-        displayMode: PaneDisplayMode.auto,
+        displayMode: _paneOpen ? PaneDisplayMode.expanded : PaneDisplayMode.compact,
         size: const NavigationPaneSize(openWidth: 240, compactWidth: 48),
-        header: _PaneHeader(name: name, online: online),
+        header: _PaneHeader(
+          name: name,
+          online: online,
+          expanded: _paneOpen,
+          onToggle: () => setState(() => _paneOpen = !_paneOpen),
+        ),
         items: [
           _item(AppPage.home, FluentIcons.home, 'Beranda'),
           _item(AppPage.devices, FluentIcons.cell_phone, 'Perangkat'),
-          _item(AppPage.content, FluentIcons.photo_video_media, 'Konten'),
           _item(AppPage.stage, FluentIcons.t_v_monitor, 'Stage'),
           _item(AppPage.network, FluentIcons.network_tower, 'Jaringan'),
           _item(AppPage.log, FluentIcons.text_document, 'Log'),
         ],
         footerItems: [
           PaneItemSeparator(),
-          _item(AppPage.demo, FluentIcons.color, 'Demo widget'),
           PaneItemHeader(header: const _PinCard()),
           PaneItemHeader(header: const _TalkbackButton()),
           _item(AppPage.settings, FluentIcons.settings, 'Pengaturan'),
@@ -103,11 +106,9 @@ class _AppShellState extends ConsumerState<AppShell> {
         final body = switch (page) {
           AppPage.home => const HomePage(),
           AppPage.devices => const DevicesPage(),
-          AppPage.content => const ContentPage(),
           AppPage.stage => const StagePage(),
           AppPage.network => const NetworkPage(),
           AppPage.log => const LogPage(),
-          AppPage.demo => const DemoPage(),
           AppPage.settings => const SettingsPage(),
         };
         return KeyedSubtree(key: ValueKey(page), child: body);
@@ -124,40 +125,51 @@ class _AppShellState extends ConsumerState<AppShell> {
 }
 
 class _PaneHeader extends StatelessWidget {
-  const _PaneHeader({required this.name, required this.online});
+  const _PaneHeader({
+    required this.name,
+    required this.online,
+    required this.expanded,
+    required this.onToggle,
+  });
   final String name;
   final bool online;
+  final bool expanded;
+  final VoidCallback onToggle;
 
   @override
   Widget build(BuildContext context) {
-    final accent = FluentTheme.of(context).accentColor;
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
       child: Row(
         children: [
-          Container(
-            width: 28,
-            height: 28,
-            decoration: BoxDecoration(color: accent, borderRadius: BorderRadius.circular(6)),
-            alignment: Alignment.center,
-            child: const Icon(FluentIcons.streaming, size: 14, color: Colors.white),
-          ),
-          const SizedBox(width: AppSpacing.s),
-          Expanded(
-            child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontWeight: FontWeight.w600)),
-          ),
           Tooltip(
-            message: online ? 'Server aktif' : 'Server berhenti',
-            child: Container(
-              width: 8,
-              height: 8,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: online ? AppColors.ok : AppColors.standby,
+            message: expanded ? 'Kecilkan sidebar' : 'Perluas sidebar',
+            child: IconButton(
+              icon: Icon(
+                expanded ? FluentIcons.collapse_menu : FluentIcons.expand_menu,
+                size: 14,
               ),
+              onPressed: onToggle,
             ),
           ),
+          if (expanded) ...[
+            const SizedBox(width: AppSpacing.s),
+            Expanded(
+              child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w600)),
+            ),
+            Tooltip(
+              message: online ? 'Server aktif' : 'Server berhenti',
+              child: Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: online ? AppColors.ok : AppColors.standby,
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );

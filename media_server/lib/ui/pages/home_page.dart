@@ -7,6 +7,7 @@ import '../../core/config/config_store.dart';
 import '../../core/network/server_service.dart';
 import '../../core/protocol/protocol.dart';
 import '../../features/activity/activity_feed.dart';
+import '../../features/stats/bandwidth_history.dart';
 import '../../features/devices/connected_device.dart';
 import '../../features/devices/device_registry.dart';
 import '../../features/discovery/mdns_broadcaster.dart';
@@ -83,6 +84,8 @@ class HomePage extends ConsumerWidget {
             ),
           ],
         ),
+        const SizedBox(height: AppSpacing.l),
+        _BandwidthChart(),
         const SizedBox(height: AppSpacing.xl),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -309,6 +312,42 @@ class HomePage extends ConsumerWidget {
         ActivityKind.youtube => FluentIcons.video,
         ActivityKind.system => FluentIcons.server,
       };
+}
+
+// ── Chart bandwidth ─────────────────────────────────────────────────────────
+
+class _BandwidthChart extends ConsumerWidget {
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final samples = ref.watch(bandwidthHistoryProvider);
+    final values = samples.map((s) => s.inKbps.toDouble()).toList();
+    final last = samples.isEmpty ? 0 : samples.last.inKbps;
+    final label = last >= 1000
+        ? '${(last / 1000).toStringAsFixed(1)} Mbps'
+        : '$last kbps';
+
+    return HoverCard(
+      padding: const EdgeInsets.all(AppSpacing.l),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const SectionHeader('Bandwidth masuk'),
+              const Spacer(),
+              Text(label,
+                  style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textSecondary)),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.s),
+          Sparkline(values: values, height: 60, color: AppColors.ok),
+        ],
+      ),
+    );
+  }
 }
 
 // ── Widget baris HP ─────────────────────────────────────────────────────────
