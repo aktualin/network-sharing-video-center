@@ -37,6 +37,9 @@ Pesan tanpa salah satu field wajib (`v`, `type`, `id`, `payload`) → `error {co
 | `QualityProfile` | `low`, `medium`, `high` |
 | `TransportMode` | `auto`, `udp_only`, `tcp_only`, `relay_only` |
 | `Transition` | `cut`, `fade` |
+| `WindowCommand` (v2) | `minimize`, `restore`, `query` |
+| `WindowState` (v2) | `normal`, `minimized`, `maximized` |
+| `ResolutionPreset` (v2) | `auto`, `p480`, `p720`, `p1080` |
 | `ErrorCode` | `BAD_MESSAGE`, `UNSUPPORTED_VERSION`, `NOT_AUTHENTICATED`, `AUTH_FAILED`, `BLOCKED`, `FORBIDDEN`, `LIMIT_REACHED`, `NOT_FOUND`, `INTERNAL` |
 
 ## Daftar Pesan
@@ -68,6 +71,13 @@ Arah: `R→S` remote ke server, `S→R` server ke remote, `↔` dua arah.
 | `youtube_close` | R→S | source/operator | tutup YouTube |
 | `file_uploaded` | S→R | — | broadcast file baru |
 | `kick` | S→R | — | putus paksa |
+| `server_info` | S→R | — | OS, nama, MAC server (v2) |
+| `window_command` | R→S | source | minimize/restore jendela server (v2) |
+| `window_state` | S→R | — | state jendela server saat ini (v2) |
+| `resolution_request` | R→S | source | ganti resolusi capture di HP (v2) |
+| `talkback_offer` | S→R | — | SDP offer audio balik server→HP (v2) |
+| `talkback_answer` | R→S | — | SDP answer talkback (v2) |
+| `talkback_ice` | ↔ | — | ICE candidate untuk talkback (v2) |
 | `error` | S→R | — | kesalahan |
 
 ## Detail & Contoh

@@ -1,0 +1,780 @@
+/// Protokol pesan NSVC v1 — lihat docs/03-protocol.md.
+///
+/// Satu sumber kebenaran: paket `nsvc_shared`. Kedua app (`media_server` dan
+/// `media_remote`) mengimpor dari sini.
+library;
+
+import 'dart:convert';
+
+const int protocolVersion = 1;
+
+// ---------------------------------------------------------------------------
+// Enum
+// ---------------------------------------------------------------------------
+
+enum MessageType {
+  hello,
+  helloAck('hello_ack'),
+  offer,
+  answer,
+  ice,
+  streamStarted('stream_started'),
+  streamStop('stream_stop'),
+  ping,
+  pong,
+  stats,
+  configUpdate('config_update'),
+  qualityRequest('quality_request'),
+  stageState('stage_state'),
+  showRequest('show_request'),
+  showResponse('show_response'),
+  control,
+  stageCommand('stage_command'),
+  stageSnapshot('stage_snapshot'),
+  wallpaperSet('wallpaper_set'),
+  youtubeOpen('youtube_open'),
+  youtubeClose('youtube_close'),
+  fileUploaded('file_uploaded'),
+  kick,
+  // v2 — multi-PC, kontrol jendela, resolusi, talkback (audio 2 arah).
+  serverInfo('server_info'),
+  windowCommand('window_command'),
+  windowState('window_state'),
+  resolutionRequest('resolution_request'),
+  talkbackOffer('talkback_offer'),
+  talkbackAnswer('talkback_answer'),
+  talkbackIce('talkback_ice'),
+  error;
+
+  const MessageType([String? wire]) : _wire = wire;
+  final String? _wire;
+  String get wire => _wire ?? name;
+
+  static MessageType? fromWire(String? s) {
+    if (s == null) return null;
+    for (final t in values) {
+      if (t.wire == s) return t;
+    }
+    return null;
+  }
+}
+
+enum Role {
+  source,
+  operator;
+
+  static Role fromWire(String? s) =>
+      values.firstWhere((e) => e.name == s, orElse: () => Role.source);
+}
+
+enum StageStatus {
+  onAir('on_air'),
+  preview,
+  standby;
+
+  const StageStatus([String? wire]) : _wire = wire;
+  final String? _wire;
+  String get wire => _wire ?? name;
+
+  static StageStatus fromWire(String? s) =>
+      values.firstWhere((e) => e.wire == s, orElse: () => StageStatus.standby);
+}
+
+enum StreamKind {
+  screen,
+  camera,
+  mic;
+
+  static StreamKind? fromWire(String? s) {
+    for (final k in values) {
+      if (k.name == s) return k;
+    }
+    return null;
+  }
+}
+
+enum ContentType {
+  screen,
+  camera,
+  mic,
+  file,
+  image,
+  youtube;
+
+  static ContentType? fromWire(String? s) {
+    for (final k in values) {
+      if (k.name == s) return k;
+    }
+    return null;
+  }
+}
+
+enum QualityProfile {
+  low,
+  medium,
+  high;
+
+  static QualityProfile fromWire(String? s) =>
+      values.firstWhere((e) => e.name == s, orElse: () => QualityProfile.medium);
+}
+
+enum TransportMode {
+  auto,
+  udpOnly('udp_only'),
+  tcpOnly('tcp_only'),
+  relayOnly('relay_only');
+
+  const TransportMode([String? wire]) : _wire = wire;
+  final String? _wire;
+  String get wire => _wire ?? name;
+
+  static TransportMode fromWire(String? s) =>
+      values.firstWhere((e) => e.wire == s, orElse: () => TransportMode.auto);
+}
+
+enum Transition {
+  cut,
+  fade;
+
+  static Transition fromWire(String? s) =>
+      values.firstWhere((e) => e.name == s, orElse: () => Transition.cut);
+}
+
+/// Perintah jendela yang dikirim HP ke server (poin 2).
+enum WindowCommand {
+  minimize,
+  restore,
+  query;
+
+  static WindowCommand? fromWire(String? s) {
+    if (s == null) return null;
+    for (final v in values) {
+      if (v.name == s) return v;
+    }
+    return null;
+  }
+}
+
+/// State jendela server (dikirim balik ke HP).
+enum WindowState {
+  normal,
+  minimized,
+  maximized;
+
+  static WindowState fromWire(String? s) =>
+      values.firstWhere((e) => e.name == s, orElse: () => WindowState.normal);
+}
+
+/// Preset resolusi capture di sisi HP (poin 11). `auto` = adaptif berdasarkan
+/// jumlah PC terhubung (lihat docs/06-stage-layouts.md untuk aturannya).
+enum ResolutionPreset {
+  auto,
+  p480,
+  p720,
+  p1080;
+
+  /// Lebar video standar untuk preset (atau 0 untuk auto — diisi di runtime).
+  int get width {
+    switch (this) {
+      case ResolutionPreset.auto: return 0;
+      case ResolutionPreset.p480: return 640;
+      case ResolutionPreset.p720: return 1280;
+      case ResolutionPreset.p1080: return 1920;
+    }
+  }
+
+  int get height {
+    switch (this) {
+      case ResolutionPreset.auto: return 0;
+      case ResolutionPreset.p480: return 480;
+      case ResolutionPreset.p720: return 720;
+      case ResolutionPreset.p1080: return 1080;
+    }
+  }
+
+  static ResolutionPreset fromWire(String? s) =>
+      values.firstWhere((e) => e.name == s, orElse: () => ResolutionPreset.auto);
+}
+
+enum ErrorCode {
+  badMessage('BAD_MESSAGE'),
+  unsupportedVersion('UNSUPPORTED_VERSION'),
+  notAuthenticated('NOT_AUTHENTICATED'),
+  authFailed('AUTH_FAILED'),
+  blocked('BLOCKED'),
+  forbidden('FORBIDDEN'),
+  limitReached('LIMIT_REACHED'),
+  notFound('NOT_FOUND'),
+  internal('INTERNAL');
+
+  const ErrorCode(this.wire);
+  final String wire;
+
+  static ErrorCode fromWire(String? s) =>
+      values.firstWhere((e) => e.wire == s, orElse: () => ErrorCode.internal);
+}
+
+// ---------------------------------------------------------------------------
+// Exception
+// ---------------------------------------------------------------------------
+
+class ProtocolException implements Exception {
+  ProtocolException(this.code, this.message);
+  final ErrorCode code;
+  final String message;
+
+  @override
+  String toString() => 'ProtocolException(${code.wire}): $message';
+}
+
+// ---------------------------------------------------------------------------
+// Amplop
+// ---------------------------------------------------------------------------
+
+typedef Json = Map<String, dynamic>;
+
+class SignalMessage {
+  SignalMessage({
+    required this.type,
+    required this.payload,
+    String? id,
+    this.v = protocolVersion,
+    this.token,
+  }) : id = id ?? _newId();
+
+  final int v;
+  final MessageType type;
+  final String id;
+  final Json payload;
+
+  /// `sessionToken` dari `hello_ack`. Wajib pada setiap pesan remote → server
+  /// setelah `hello_ack` (kecuali `hello`). Pesan server → remote tidak
+  /// membawanya. Jangan pernah ditulis ke log.
+  final String? token;
+
+  /// Salinan pesan ini (id sama) dengan [token] terpasang.
+  SignalMessage withToken(String token) =>
+      SignalMessage(type: type, payload: payload, id: id, v: v, token: token);
+
+  static int _counter = 0;
+  static String _newId() {
+    // Cukup unik per proses; UUID dipakai di layer atas bila dibutuhkan.
+    _counter = (_counter + 1) & 0xFFFFFF;
+    final t = DateTime.now().microsecondsSinceEpoch.toRadixString(36);
+    return '$t-${_counter.toRadixString(36)}';
+  }
+
+  Json toJson() => {
+        'v': v,
+        'type': type.wire,
+        'id': id,
+        'token': ?token,
+        'payload': payload,
+      };
+
+  String encode() => jsonEncode(toJson());
+
+  /// Parse dan validasi amplop. Melempar [ProtocolException] bila tidak valid.
+  static SignalMessage fromJson(Json json) {
+    final v = json['v'];
+    if (v is! int) {
+      throw ProtocolException(ErrorCode.badMessage, 'field "v" wajib int');
+    }
+    if (v != protocolVersion) {
+      throw ProtocolException(
+          ErrorCode.unsupportedVersion, 'versi $v tidak didukung');
+    }
+    final typeStr = json['type'];
+    if (typeStr is! String) {
+      throw ProtocolException(ErrorCode.badMessage, 'field "type" wajib string');
+    }
+    final type = MessageType.fromWire(typeStr);
+    if (type == null) {
+      throw ProtocolException(ErrorCode.badMessage, 'type "$typeStr" tidak dikenal');
+    }
+    final id = json['id'];
+    if (id is! String || id.isEmpty) {
+      throw ProtocolException(ErrorCode.badMessage, 'field "id" wajib string');
+    }
+    final payload = json['payload'];
+    if (payload is! Map) {
+      throw ProtocolException(ErrorCode.badMessage, 'field "payload" wajib objek');
+    }
+    final token = json['token'];
+    if (token != null && token is! String) {
+      throw ProtocolException(ErrorCode.badMessage, 'field "token" wajib string');
+    }
+    final msg = SignalMessage(
+      v: v,
+      type: type,
+      id: id,
+      payload: Map<String, dynamic>.from(payload),
+      token: token as String?,
+    );
+    msg.validatePayload();
+    return msg;
+  }
+
+  static SignalMessage decode(String text) {
+    final dynamic raw;
+    try {
+      raw = jsonDecode(text);
+    } on FormatException catch (e) {
+      throw ProtocolException(ErrorCode.badMessage, 'JSON tidak valid: ${e.message}');
+    }
+    if (raw is! Map) {
+      throw ProtocolException(ErrorCode.badMessage, 'pesan harus objek JSON');
+    }
+    return fromJson(Map<String, dynamic>.from(raw));
+  }
+
+  /// Validasi field wajib per type (ringan; hanya yang kritis).
+  void validatePayload() {
+    switch (type) {
+      case MessageType.hello:
+        _requireString('pin', pattern: RegExp(r'^\d{4}$'));
+        _requireString('deviceId', min: 8, max: 64);
+        _requireString('name', min: 1, max: 40);
+      case MessageType.helloAck:
+        _requireString('sessionToken', min: 8);
+        _requireString('role');
+      case MessageType.offer:
+      case MessageType.answer:
+        _requireString('streamId');
+        _requireString('sdp');
+      case MessageType.ice:
+        _requireString('streamId');
+        _requireString('candidate');
+      case MessageType.streamStarted:
+        _requireString('streamId');
+        if (StreamKind.fromWire(payload['kind'] as String?) == null) {
+          throw ProtocolException(ErrorCode.badMessage, 'kind tidak valid');
+        }
+      case MessageType.streamStop:
+        _requireString('streamId');
+      case MessageType.ping:
+      case MessageType.pong:
+        if (payload['t'] is! int) {
+          throw ProtocolException(ErrorCode.badMessage, 'field "t" wajib int');
+        }
+      case MessageType.qualityRequest:
+        _requireString('streamId');
+        _requireString('profile');
+      case MessageType.stageState:
+        _requireString('status');
+      case MessageType.showResponse:
+        if (payload['approved'] is! bool) {
+          throw ProtocolException(ErrorCode.badMessage, '"approved" wajib bool');
+        }
+      case MessageType.control:
+        _requireString('sourceId');
+        _requireString('action');
+      case MessageType.stageCommand:
+        _requireString('command');
+      case MessageType.wallpaperSet:
+        if (payload['fileId'] == null && payload['ok'] == null) {
+          throw ProtocolException(ErrorCode.badMessage, 'fileId atau ok wajib');
+        }
+      case MessageType.youtubeOpen:
+      case MessageType.youtubeClose:
+        _requireString('videoId', pattern: youtubeIdPattern);
+      case MessageType.fileUploaded:
+        _requireString('fileId');
+        _requireString('name');
+      case MessageType.error:
+        _requireString('code');
+      case MessageType.stats:
+      case MessageType.configUpdate:
+      case MessageType.showRequest:
+        // sourceId opsional: hanya berkas (`file:<id>`) atau YouTube (`yt:<id>`).
+        // Stream live tetap memakai streamId milik perangkat pengirim.
+        final sourceId = payload['sourceId'];
+        if (sourceId != null) {
+          if (sourceId is! String ||
+              !(SourceId.isFile(sourceId) || SourceId.isYoutube(sourceId)) ||
+              sourceId.length > 80) {
+            throw ProtocolException(
+                ErrorCode.badMessage, '"sourceId" harus file:<id> atau yt:<videoId>');
+          }
+        }
+      case MessageType.serverInfo:
+        _requireString('os');
+        _requireString('name', min: 1, max: 40);
+      case MessageType.windowCommand:
+        _requireString('command');
+      case MessageType.windowState:
+        _requireString('state'); // normal | minimized | maximized
+      case MessageType.resolutionRequest:
+        _requireString('preset'); // auto | p480 | p720 | p1080
+      case MessageType.talkbackOffer:
+      case MessageType.talkbackAnswer:
+        _requireString('streamId');
+        _requireString('sdp');
+      case MessageType.talkbackIce:
+        _requireString('streamId');
+        _requireString('candidate');
+      case MessageType.stageSnapshot:
+      case MessageType.kick:
+        break;
+    }
+  }
+
+  void _requireString(String key, {int min = 1, int? max, RegExp? pattern}) {
+    final v = payload[key];
+    if (v is! String) {
+      throw ProtocolException(ErrorCode.badMessage, 'field "$key" wajib string');
+    }
+    if (v.length < min) {
+      throw ProtocolException(ErrorCode.badMessage, 'field "$key" terlalu pendek');
+    }
+    if (max != null && v.length > max) {
+      throw ProtocolException(ErrorCode.badMessage, 'field "$key" terlalu panjang');
+    }
+    if (pattern != null && !pattern.hasMatch(v)) {
+      throw ProtocolException(ErrorCode.badMessage, 'field "$key" format salah');
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Factory per type
+  // -------------------------------------------------------------------------
+
+  static final RegExp youtubeIdPattern = RegExp(r'^[A-Za-z0-9_-]{11}$');
+
+  factory SignalMessage.hello({
+    required String pin,
+    required String deviceId,
+    required String name,
+    String? model,
+    String? osVersion,
+    String? appVersion,
+    Map<String, bool> capabilities = const {},
+  }) =>
+      SignalMessage(type: MessageType.hello, payload: {
+        'pin': pin,
+        'deviceId': deviceId,
+        'name': name,
+        'model': ?model,
+        'osVersion': ?osVersion,
+        'appVersion': ?appVersion,
+        'capabilities': capabilities,
+      });
+
+  factory SignalMessage.helloAck({
+    required String sessionToken,
+    required Role role,
+    required String serverName,
+    required Json config,
+  }) =>
+      SignalMessage(type: MessageType.helloAck, payload: {
+        'sessionToken': sessionToken,
+        'role': role.name,
+        'serverName': serverName,
+        'config': config,
+      });
+
+  factory SignalMessage.offer({required String streamId, required String sdp}) =>
+      SignalMessage(type: MessageType.offer, payload: {
+        'streamId': streamId,
+        'sdp': sdp,
+        'sdpType': 'offer',
+      });
+
+  factory SignalMessage.answer({required String streamId, required String sdp}) =>
+      SignalMessage(type: MessageType.answer, payload: {
+        'streamId': streamId,
+        'sdp': sdp,
+        'sdpType': 'answer',
+      });
+
+  factory SignalMessage.ice({
+    required String streamId,
+    required String candidate,
+    String? sdpMid,
+    int? sdpMLineIndex,
+  }) =>
+      SignalMessage(type: MessageType.ice, payload: {
+        'streamId': streamId,
+        'candidate': candidate,
+        'sdpMid': ?sdpMid,
+        'sdpMLineIndex': ?sdpMLineIndex,
+      });
+
+  factory SignalMessage.streamStarted({
+    required String streamId,
+    required StreamKind kind,
+    int? width,
+    int? height,
+    int? fps,
+    bool hasAudio = false,
+  }) =>
+      SignalMessage(type: MessageType.streamStarted, payload: {
+        'streamId': streamId,
+        'kind': kind.name,
+        'width': ?width,
+        'height': ?height,
+        'fps': ?fps,
+        'hasAudio': hasAudio,
+      });
+
+  factory SignalMessage.streamStop({required String streamId, String reason = 'user'}) =>
+      SignalMessage(type: MessageType.streamStop, payload: {
+        'streamId': streamId,
+        'reason': reason,
+      });
+
+  factory SignalMessage.ping({int? t}) => SignalMessage(
+        type: MessageType.ping,
+        payload: {'t': t ?? DateTime.now().millisecondsSinceEpoch},
+      );
+
+  factory SignalMessage.pong({required int t, required String replyTo}) =>
+      SignalMessage(type: MessageType.pong, payload: {'t': t, 'replyTo': replyTo});
+
+  factory SignalMessage.stats(Json stats) =>
+      SignalMessage(type: MessageType.stats, payload: stats);
+
+  factory SignalMessage.configUpdate({
+    required TransportMode transportMode,
+    required List<Json> iceServers,
+    QualityProfile defaultProfile = QualityProfile.medium,
+    bool iceRestart = false,
+  }) =>
+      SignalMessage(type: MessageType.configUpdate, payload: {
+        'transportMode': transportMode.wire,
+        'iceServers': iceServers,
+        'defaultProfile': defaultProfile.name,
+        'iceRestart': iceRestart,
+      });
+
+  factory SignalMessage.qualityRequest({
+    required String streamId,
+    required QualityProfile profile,
+    required int maxBitrateKbps,
+    required int maxFps,
+    double scaleDown = 1.0,
+  }) =>
+      SignalMessage(type: MessageType.qualityRequest, payload: {
+        'streamId': streamId,
+        'profile': profile.name,
+        'maxBitrateKbps': maxBitrateKbps,
+        'maxFps': maxFps,
+        'scaleDown': scaleDown,
+      });
+
+  factory SignalMessage.stageState({
+    required StageStatus status,
+    required List<Json> slots,
+    String? layoutId,
+    List<Json> previewSlots = const [],
+  }) =>
+      SignalMessage(type: MessageType.stageState, payload: {
+        'status': status.wire,
+        'slots': slots,
+        'layoutId': ?layoutId,
+        'previewSlots': previewSlots,
+      });
+
+  /// [streamId] untuk stream live perangkat ini; [sourceId] untuk berkas
+  /// (`file:<id>`) atau YouTube (`yt:<videoId>`) yang sudah ada di server.
+  factory SignalMessage.showRequest({String? streamId, String? sourceId, String? message}) =>
+      SignalMessage(type: MessageType.showRequest, payload: {
+        'streamId': ?streamId,
+        'sourceId': ?sourceId,
+        'message': ?message,
+      });
+
+  factory SignalMessage.showResponse({
+    required String replyTo,
+    required bool approved,
+    String? target,
+    int? slotIndex,
+    String? reason,
+  }) =>
+      SignalMessage(type: MessageType.showResponse, payload: {
+        'replyTo': replyTo,
+        'approved': approved,
+        'target': target,
+        'slotIndex': ?slotIndex,
+        'reason': ?reason,
+      });
+
+  factory SignalMessage.control({
+    required String sourceId,
+    required String action,
+    Object? value,
+  }) =>
+      SignalMessage(type: MessageType.control, payload: {
+        'sourceId': sourceId,
+        'action': action,
+        'value': ?value,
+      });
+
+  factory SignalMessage.stageCommand({required String command, Json args = const {}}) =>
+      SignalMessage(type: MessageType.stageCommand, payload: {
+        'command': command,
+        'args': args,
+      });
+
+  factory SignalMessage.stageSnapshot(Json snapshot) =>
+      SignalMessage(type: MessageType.stageSnapshot, payload: snapshot);
+
+  factory SignalMessage.wallpaperSet({required String fileId}) =>
+      SignalMessage(type: MessageType.wallpaperSet, payload: {'fileId': fileId});
+
+  factory SignalMessage.wallpaperResult({required bool ok, String? message}) =>
+      SignalMessage(type: MessageType.wallpaperSet, payload: {
+        'ok': ok,
+        'message': ?message,
+      });
+
+  factory SignalMessage.youtubeOpen({required String videoId, String? title}) =>
+      SignalMessage(type: MessageType.youtubeOpen, payload: {
+        'videoId': videoId,
+        'title': ?title,
+      });
+
+  factory SignalMessage.youtubeClose({required String videoId}) =>
+      SignalMessage(type: MessageType.youtubeClose, payload: {'videoId': videoId});
+
+  factory SignalMessage.fileUploaded({
+    required String fileId,
+    required String name,
+    required int size,
+    required ContentType type,
+    String? uploaderDeviceId,
+  }) =>
+      SignalMessage(type: MessageType.fileUploaded, payload: {
+        'fileId': fileId,
+        'name': name,
+        'size': size,
+        'type': type.name,
+        'uploaderDeviceId': ?uploaderDeviceId,
+      });
+
+  factory SignalMessage.kick({String reason = 'operator'}) =>
+      SignalMessage(type: MessageType.kick, payload: {'reason': reason});
+
+  // -- v2 --------------------------------------------------------------------
+
+  factory SignalMessage.serverInfo({
+    required String os,
+    required String name,
+    String? macAddress,
+    String? version,
+  }) =>
+      SignalMessage(type: MessageType.serverInfo, payload: {
+        'os': os,
+        'name': name,
+        'macAddress': ?macAddress,
+        'version': ?version,
+      });
+
+  factory SignalMessage.windowCommand({required WindowCommand command}) =>
+      SignalMessage(type: MessageType.windowCommand, payload: {
+        'command': command.name,
+      });
+
+  factory SignalMessage.windowState({required WindowState state}) =>
+      SignalMessage(type: MessageType.windowState, payload: {
+        'state': state.name,
+      });
+
+  factory SignalMessage.resolutionRequest({required ResolutionPreset preset}) =>
+      SignalMessage(type: MessageType.resolutionRequest, payload: {
+        'preset': preset.name,
+      });
+
+  factory SignalMessage.talkbackOffer({required String streamId, required String sdp}) =>
+      SignalMessage(type: MessageType.talkbackOffer, payload: {
+        'streamId': streamId,
+        'sdp': sdp,
+      });
+
+  factory SignalMessage.talkbackAnswer({required String streamId, required String sdp}) =>
+      SignalMessage(type: MessageType.talkbackAnswer, payload: {
+        'streamId': streamId,
+        'sdp': sdp,
+      });
+
+  factory SignalMessage.talkbackIce({
+    required String streamId,
+    required String candidate,
+    String? sdpMid,
+    int? sdpMLineIndex,
+  }) =>
+      SignalMessage(type: MessageType.talkbackIce, payload: {
+        'streamId': streamId,
+        'candidate': candidate,
+        'sdpMid': ?sdpMid,
+        'sdpMLineIndex': ?sdpMLineIndex,
+      });
+
+  factory SignalMessage.error({
+    required ErrorCode code,
+    required String message,
+    String? replyTo,
+    Json extra = const {},
+  }) =>
+      SignalMessage(type: MessageType.error, payload: {
+        'code': code.wire,
+        'message': message,
+        'replyTo': ?replyTo,
+        ...extra,
+      });
+
+  // -------------------------------------------------------------------------
+  // Helper akses payload
+  // -------------------------------------------------------------------------
+
+  String? str(String key) => payload[key] is String ? payload[key] as String : null;
+  int? integer(String key) {
+    final v = payload[key];
+    if (v is int) return v;
+    if (v is double) return v.round();
+    return null;
+  }
+  double? dbl(String key) {
+    final v = payload[key];
+    if (v is num) return v.toDouble();
+    return null;
+  }
+  bool? boolean(String key) => payload[key] is bool ? payload[key] as bool : null;
+  Json? obj(String key) {
+    final v = payload[key];
+    return v is Map ? Map<String, dynamic>.from(v) : null;
+  }
+  List<Json> objList(String key) {
+    final v = payload[key];
+    if (v is! List) return const [];
+    return v.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+  }
+
+  @override
+  String toString() => 'SignalMessage(${type.wire}, id=$id)';
+}
+
+/// Sumber konten: `"<deviceId>:<streamId>"` untuk live, `"file:<id>"`, `"yt:<videoId>"`.
+class SourceId {
+  static String live(String deviceId, String streamId) => '$deviceId:$streamId';
+  static String file(String fileId) => 'file:$fileId';
+  static String youtube(String videoId) => 'yt:$videoId';
+
+  static bool isLive(String sourceId) =>
+      !sourceId.startsWith('file:') && !sourceId.startsWith('yt:');
+  static bool isFile(String sourceId) => sourceId.startsWith('file:');
+  static bool isYoutube(String sourceId) => sourceId.startsWith('yt:');
+
+  /// deviceId dari sourceId live; null untuk file/yt.
+  static String? deviceOf(String sourceId) {
+    if (!isLive(sourceId)) return null;
+    final i = sourceId.indexOf(':');
+    return i < 0 ? null : sourceId.substring(0, i);
+  }
+
+  static String? streamOf(String sourceId) {
+    if (!isLive(sourceId)) return null;
+    final i = sourceId.indexOf(':');
+    return i < 0 ? null : sourceId.substring(i + 1);
+  }
+}

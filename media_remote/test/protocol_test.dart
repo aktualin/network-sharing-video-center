@@ -195,6 +195,13 @@ void main() {
         SignalMessage.youtubeClose(videoId: 'dQw4w9WgXcQ'),
         SignalMessage.fileUploaded(fileId: 'f', name: 'a.mp4', size: 1, type: ContentType.file),
         SignalMessage.kick(),
+        SignalMessage.serverInfo(os: 'windows', name: 'Studio', macAddress: 'aa:bb:cc', version: '1.0'),
+        SignalMessage.windowCommand(command: WindowCommand.minimize),
+        SignalMessage.windowState(state: WindowState.minimized),
+        SignalMessage.resolutionRequest(preset: ResolutionPreset.p720),
+        SignalMessage.talkbackOffer(streamId: 'tb', sdp: 'v=0'),
+        SignalMessage.talkbackAnswer(streamId: 'tb', sdp: 'v=0'),
+        SignalMessage.talkbackIce(streamId: 'tb', candidate: 'candidate:1'),
         SignalMessage.error(code: ErrorCode.forbidden, message: 'no'),
       ];
       for (final m in all) {

@@ -5,6 +5,7 @@ Aplikasi Flutter dua bagian untuk berbagi layar, video, audio, kamera, dan YouTu
 
 - `media_server`: Windows (dikembangkan dan diuji di macOS). Menjalankan signaling, dashboard, dan stage.
 - `media_remote`: Android. Banyak HP terhubung ke satu server.
+- `shared` (paket `nsvc_shared`): kode bersama (protokol, ice_filter, rtc_stats, sdp_utils, log_redactor, pairing_qr). **Protokol ada satu tempat saja**; kedua app mengimpor dari sini.
 - Lokasi proyek: `/Users/dandiramdani/Projects/network-sharing-video-center`
 
 ## Cara kerja di proyek ini
@@ -26,7 +27,7 @@ Aturan kerja:
 
 - **Umum:** Flutter/Dart, Riverpod, `flutter_webrtc` (satu PeerConnection per perangkat).
 - **Server:** `shelf`, `shelf_router`, `shelf_web_socket`, `shelf_multipart`, `nsd`, `media_kit`, `window_manager`, `screen_retriever`, `fluent_ui`, `flutter_acrylic`, `webview_windows`, `ffi` (wallpaper Windows), `qr_flutter` (QR pairing cadangan mDNS).
-- **Remote:** `web_socket_channel`, `dio`, `file_picker`, `permission_handler`, `device_info_plus`, `shared_preferences`, `nsd`, `mobile_scanner` (pindai QR pairing saat mDNS gagal).
+- **Remote:** `web_socket_channel`, `dio`, `file_picker`, `permission_handler`, `device_info_plus`, `shared_preferences`, `sqflite` + `path` (daftar PC tersimpan, v2), `nsd`, `mobile_scanner` (pindai QR pairing saat mDNS gagal).
 - **Jaringan:** HTTP dan WebSocket `/ws` di port **45678** (`kDefaultPort`). mDNS `_mediaserver._tcp`. TURN (coturn) port 3478 dengan relay 49160 sampai 49200, opsional.
 
 **Port:** jangan memakai port umum (8080, 8000, 3000, 5000) karena rawan bentrok dengan aplikasi lain di PC yang sama. Default `45678` dipilih di rentang 32768–49151: di bawah rentang ephemeral Windows/macOS (49152–65535) sehingga tidak direbut OS, dan di luar rentang relay TURN. Port bisa diubah user di Pengaturan. Bila port terpakai, `ServerService` otomatis memakai port bebas berikutnya (sampai 20 port) dan **port yang benar-benar dipakai** itulah yang diumumkan lewat mDNS, QR, dan sidebar — jangan pernah memakai `cfg.port` untuk menampilkan atau mengumumkan alamat.
@@ -49,8 +50,9 @@ Emulator Android tidak bisa melihat mDNS di LAN. Pakai input alamat manual `10.0
 
 **Protokol**
 
-- Semua pesan WebSocket didefinisikan **sekali** di `protocol.dart` bersama. Server dan remote mengimpor file yang sama. Jangan menulis ulang tipe pesan di salah satu sisi.
-- Menambah atau mengubah tipe pesan berarti memperbarui `protocol.dart`, `docs/03-protocol.md`, dan kedua sisi pada perubahan yang sama.
+- Semua pesan WebSocket didefinisikan **sekali** di paket `shared/` (`nsvc_shared`). Kedua app mengimpor file yang sama. Jangan menulis ulang tipe pesan di salah satu sisi.
+- File di `media_server/.../protocol.dart` dan `media_remote/.../protocol.dart` sekarang hanya berisi `export 'package:nsvc_shared/...'` sebagai shim kompatibilitas; kode baru harus langsung mengimpor `package:nsvc_shared/nsvc_shared.dart`.
+- Menambah atau mengubah tipe pesan berarti memperbarui `shared/lib/src/protocol.dart`, `docs/03-protocol.md`, dan test di kedua sisi pada perubahan yang sama.
 - Pesan `offer`, `answer`, `ice` selalu membawa `streamId`, karena satu perangkat bisa mengirim lebih dari satu stream.
 
 **WebRTC**
