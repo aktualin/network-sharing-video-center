@@ -25,6 +25,51 @@ void main() {
     expect(builtInLayouts['spotlight_filmstrip']!.slotCount, 5);
   });
 
+  group('autoShowSources (auto-show saat HP share)', () {
+    test('autoLayoutFor memilih layout sesuai jumlah sumber', () {
+      expect(StageController.autoLayoutFor(0), 'single');
+      expect(StageController.autoLayoutFor(1), 'single');
+      expect(StageController.autoLayoutFor(2), 'side_by_side');
+      expect(StageController.autoLayoutFor(3), 'grid2x2');
+      expect(StageController.autoLayoutFor(4), 'grid2x2');
+      expect(StageController.autoLayoutFor(5), 'grid3x3');
+      expect(StageController.autoLayoutFor(9), 'grid3x3');
+    });
+
+    test('1 sumber → single, langsung di Program slot 0', () {
+      stage.autoShowSources(['devA:s1']);
+      final program = container.read(stageControllerProvider).program;
+      expect(program.layoutId, 'single');
+      expect(program.slots.first.sourceId, 'devA:s1');
+    });
+
+    test('2 sumber → side_by_side, keduanya di Program', () {
+      stage.autoShowSources(['devA:s1', 'devB:s1']);
+      final program = container.read(stageControllerProvider).program;
+      expect(program.layoutId, 'side_by_side');
+      expect(program.slots[0].sourceId, 'devA:s1');
+      expect(program.slots[1].sourceId, 'devB:s1');
+    });
+
+    test('3 sumber → grid2x2 dengan slot ke-4 kosong', () {
+      stage.autoShowSources(['devA:s1', 'devB:s1', 'devC:s1']);
+      final program = container.read(stageControllerProvider).program;
+      expect(program.layoutId, 'grid2x2');
+      expect(program.slots[0].sourceId, 'devA:s1');
+      expect(program.slots[2].sourceId, 'devC:s1');
+      expect(program.slots[3].sourceId, isNull);
+    });
+
+    test('sumber berkurang → layout menyusut (grid2x2 → single)', () {
+      stage.autoShowSources(['devA:s1', 'devB:s1', 'devC:s1']);
+      expect(container.read(stageControllerProvider).program.layoutId, 'grid2x2');
+      stage.autoShowSources(['devA:s1']);
+      final program = container.read(stageControllerProvider).program;
+      expect(program.layoutId, 'single');
+      expect(program.slots.first.sourceId, 'devA:s1');
+    });
+  });
+
   test('setLayout mempertahankan slot yang indeksnya sama', () {
     stage.setLayout(StageBusId.preview, 'side_by_side');
     stage.assignSlot(StageBusId.preview, 0, 'dev1:s1');

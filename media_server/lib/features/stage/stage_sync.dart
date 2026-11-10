@@ -6,6 +6,7 @@ import '../../core/logger/app_logger.dart';
 import '../../core/network/signaling_hub.dart';
 import '../../core/protocol/protocol.dart';
 import '../devices/device_registry.dart';
+import '../output/output_manager.dart';
 import '../webrtc/media_source.dart';
 import 'stage_commands.dart';
 import 'stage_controller.dart';
@@ -101,10 +102,32 @@ class StageSync {
       slots.map((s) => '${s['index']}:${s['sourceId']}').join(',');
 
   /// Dipanggil saat sumber baru masuk (dari PeerManager).
+  ///
+  /// Auto-show: HP yang mulai share LANGSUNG tampil di Program + output PC
+  /// otomatis fullscreen, tanpa operator menekan apa pun.
   void onSourceAdded(String sourceId) {
     _remapReconnectedDevice(sourceId);
-    ref.read(stageControllerProvider.notifier).onSourceAdded(sourceId);
+    final videoIds = _liveVideoSourceIds();
+    final controller = ref.read(stageControllerProvider.notifier);
+    controller.autoShowSources(videoIds);
+    // Fallback autoFill lama tetap jalan bila tidak ada sumber video (mis. mic).
+    if (videoIds.isEmpty) controller.onSourceAdded(sourceId);
     broadcast(ref.read(stageControllerProvider));
+    // Otomatis fullscreen saat ada sumber video (bisa di-Esc / diperkecil).
+    if (videoIds.isNotEmpty) {
+      final output = ref.read(outputManagerProvider);
+      if (!output.active) {
+        unawaited(ref.read(outputManagerProvider.notifier).enable());
+      }
+    }
+  }
+
+  /// ID semua sumber live yang punya video (layar/kamera), terurut stabil.
+  List<String> _liveVideoSourceIds() {
+    final live = ref.read(liveSourcesProvider);
+    final ids = live.values.where((s) => s.hasVideo).map((s) => s.sourceId).toList()
+      ..sort();
+    return ids;
   }
 
   /// Kalau HP reconnect dengan streamId baru, slot yang menunjuk stream lama
@@ -132,8 +155,17 @@ class StageSync {
   }
 
   /// Dipanggil saat perangkat/sumber hilang.
+  ///
+  /// Auto-show: susun ulang Program dari sumber video yang tersisa. Bila sudah
+  /// tidak ada sumber video sama sekali, keluar dari output fullscreen.
   void onSourceLost(String sourceId) {
     ref.read(stageControllerProvider.notifier).onSourceLost(sourceId);
+    final videoIds = _liveVideoSourceIds();
+    if (videoIds.isNotEmpty) {
+      ref.read(stageControllerProvider.notifier).autoShowSources(videoIds);
+    } else if (ref.read(outputManagerProvider).active) {
+      unawaited(ref.read(outputManagerProvider.notifier).disable());
+    }
     broadcast(ref.read(stageControllerProvider));
   }
 }

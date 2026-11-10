@@ -75,6 +75,8 @@ Network Sharing Video Center (NSVC): `media_server` (Flutter desktop, Windows ta
 - **FR-129** Saat remote berbagi video (kamera/layar), speaker HP dimute agar tidak terjadi gema; mikrofon tetap aktif.
 - **FR-130** Layar HP mati (`paused`) tidak menghentikan share; aplikasi yang ditutup (`detached`) memutus semua koneksi.
 - **FR-131** Wakelock aktif selama share supaya layar HP tidak tidur sendiri.
+- **FR-132** Auto-show: saat HP mulai share (layar/kamera), sumber **langsung** tampil di Program setiap PC yang terhubung dan output **otomatis fullscreen** — tanpa operator menekan tombol/tab apa pun. Layout dipilih otomatis sesuai jumlah sumber (1→single, 2→side_by_side, 3–4→grid2x2, 5+→grid3x3).
+- **FR-133** Output fullscreen otomatis bisa diperkecil (Esc / tombol), dan keluar fullscreen otomatis saat sumber video terakhir berhenti.
 
 ### Jaringan
 - **FR-70** Mode transport: Auto (UDP→TCP), UDP saja, TCP saja, Relay saja.

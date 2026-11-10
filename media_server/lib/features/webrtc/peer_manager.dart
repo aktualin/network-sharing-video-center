@@ -60,6 +60,14 @@ class PeerManager {
 
   final Ref ref;
   final Map<String, _PeerSession> _sessions = {};
+
+  /// `$deviceId:$streamId` → jenis stream dari `stream_started`.
+  ///
+  /// Disimpan di level manager (bukan session) karena `stream_started` tiba
+  /// SEBELUM offer membuat session; tanpa ini kind hilang dan onTrack keliru
+  /// menebak `camera` untuk share layar.
+  final Map<String, StreamKind> _kindBySource = {};
+
   bool _attached = false;
   Timer? _statsTimer;
 
@@ -150,7 +158,9 @@ class PeerManager {
       final stream = event.streams.first;
       final streamId = session.pendingStreamId ??
           (session.sources.keys.isEmpty ? 'default' : session.sources.keys.first);
-      final kind = session.kinds[streamId] ?? StreamKind.camera;
+      final kind = _kindBySource['$deviceId:$streamId'] ??
+          session.kinds[streamId] ??
+          StreamKind.camera;
       final source = MediaSource(
         sourceId: '$deviceId:$streamId',
         deviceId: deviceId,
@@ -339,9 +349,10 @@ class PeerManager {
     final streamId = msg.str('streamId');
     if (streamId == null) return;
     final kind = StreamKind.fromWire(msg.str('kind')) ?? StreamKind.camera;
-    final session = _sessions[deviceId];
-    if (session == null) return;
-    session.kinds[streamId] = kind;
+    // Simpan di level manager agar tidak hilang bila session belum dibuat
+    // (stream_started biasanya tiba sebelum offer).
+    _kindBySource['$deviceId:$streamId'] = kind;
+    _sessions[deviceId]?.kinds[streamId] = kind;
   }
 
   Future<void> _onStreamStop(WsConnection conn, SignalMessage msg) async {
@@ -351,6 +362,7 @@ class PeerManager {
     final session = _sessions[deviceId];
     session?.sources.remove(streamId);
     session?.kinds.remove(streamId);
+    _kindBySource.remove('$deviceId:$streamId');
     final sourceId = '$deviceId:$streamId';
     ref.read(liveSourcesProvider.notifier).remove(sourceId);
     ref.read(contentRegistryProvider.notifier).remove(sourceId);
@@ -363,6 +375,7 @@ class PeerManager {
   }
 
   void _cleanupDevice(String deviceId) {
+    _kindBySource.removeWhere((key, _) => key.startsWith('$deviceId:'));
     final session = _sessions.remove(deviceId);
     if (session == null) return;
     try {

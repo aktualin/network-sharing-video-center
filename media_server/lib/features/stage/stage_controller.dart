@@ -203,6 +203,34 @@ class StageController extends Notifier<StageState> {
     assignSlot(StageBusId.program, empty, sourceId);
   }
 
+  /// Auto-show: tampilkan SEMUA sumber live langsung di Program dengan layout
+  /// otomatis sesuai jumlah (tanpa operator menekan apa pun). Dipakai agar HP
+  /// yang mulai share langsung muncul di layar PC.
+  ///
+  /// 1 sumber → single, 2 → side_by_side, 3–4 → grid2x2, 5+ → grid3x3.
+  void autoShowSources(List<String> sourceIds) {
+    final ids = sourceIds.toList();
+    final layoutId = autoLayoutFor(ids.length);
+    final layout = layoutById(layoutId) ?? builtInLayouts[defaultLayoutId]!;
+    final slots = <Slot>[
+      for (var i = 0; i < layout.slotCount; i++)
+        Slot(index: i, sourceId: i < ids.length ? ids[i] : null),
+    ];
+    state = _withBus(
+      state,
+      StageBusId.program,
+      state.program.copyWith(layoutId: layoutId, slots: slots),
+    );
+  }
+
+  /// Layout otomatis berdasarkan jumlah sumber.
+  static String autoLayoutFor(int count) {
+    if (count <= 1) return 'single';
+    if (count == 2) return 'side_by_side';
+    if (count <= 4) return 'grid2x2';
+    return 'grid3x3';
+  }
+
   /// Pulihkan seluruh state (dari file atau snapshot).
   void replace(StageState next) => state = next;
 

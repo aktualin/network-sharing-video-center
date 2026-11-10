@@ -246,7 +246,7 @@ Permintaan user 10 Nov 2026 (12 poin). Rencana lengkap: `/Users/dandiramdani/.cl
 
 - [x] **2A** Layout baru 3 layar: `DiscoveryScreen` (full-screen, saved + mDNS), `DashboardScreen` (menggantikan `HomeScreen` — idle besar/sharing preview), `ServerListSheet` (bottom sheet daftar PC).
 - [x] **2B** `PopScope` + lifecycle — back diblokir saat share dengan snackbar "Tekan Stop dulu".
-- [x] **2C** `wakelock_plus` — layar tetap nyala saat share. (`MediaForegroundService` untuk camera/mic belum dikerjakan; share layar sudah punya service sendiri dari v1.)
+- [x] **2C** `wakelock_plus` — layar tetap nyala saat share. **`MediaForegroundService` untuk SEMUA mode (layar/kamera/mic)**: `ScreenCaptureService.kt` digeneralisasi dengan `foregroundServiceType` per mode; dinyalakan di `startCamera`/`startMic`/`startScreen`, dimatikan di `stop()`. App tetap hidup di background untuk semua mode share; lifecycle `detached` tidak memutus saat sedang share.
 - [x] **2D** `AppConfig.autoApproveShowRequest` dipaksa `true`, UI toggle dihapus (poin 9).
 
 - Verifikasi: unit test 121 lulus. Uji emulator dilakukan di akhir (Tahap 5A).

@@ -76,6 +76,7 @@ Emulator Android tidak bisa melihat mDNS di LAN. Pakai input alamat manual `10.0
 
 - Layout: single, side-by-side, grid2x2, grid3x3, pip-1, pip-3, spotlight-filmstrip. Slot memakai rect relatif (0..1), bukan piksel.
 - Ada dua layar logis, **Preview** dan **Program**. Tombol TAKE memindahkan Preview ke Program (cut atau fade).
+- **Auto-show (v2):** saat HP mulai share, sumber **langsung** ditaruh di Program dan output PC **otomatis fullscreen** — tanpa operator menekan apa pun. Layout dipilih otomatis sesuai jumlah sumber video (`StageController.autoShowSources` / `autoLayoutFor`: 1→single, 2→side_by_side, 3–4→grid2x2, 5+→grid3x3). Dipicu di `StageSync.onSourceAdded`/`onSourceLost`. Output fullscreen bisa di-Esc / diperkecil (`OutputManager.disable`). Saat sumber video terakhir hilang, output keluar fullscreen otomatis.
 - `StageController` adalah satu-satunya pemilik state stage. UI hanya membaca dan mengirim perintah.
 - Renderer dipakai bersama lewat pool: satu stream yang tampil di dua tempat tidak boleh dirender dua kali.
 - Batas keras jumlah stream yang didekode sekaligus ditentukan oleh uji performa di B11.3. Jangan menjanjikan angka tanpa uji itu.
@@ -101,6 +102,7 @@ Emulator Android tidak bisa melihat mDNS di LAN. Pakai input alamat manual `10.0
 ## Catatan platform
 
 - **Android 14+:** screen capture butuh foreground service bertipe `mediaProjection`. Deklarasikan di manifest, dan mulai service sebelum memanggil capture.
+- **Foreground service untuk SEMUA mode share (v2):** `ScreenCaptureService.kt` (dipakai lewat `MediaForegroundService` Dart) dinyalakan untuk **layar, kamera, dan mic** dengan `foregroundServiceType` sesuai mode (`mediaProjection`/`camera`/`microphone`). Tanpa ini, Android men-suspend proses saat app masuk background → WebSocket + WebRTC putus. Jadi share **tetap jalan saat layar mati / app di background** untuk semua mode. Saat `detached`, koneksi **tidak** diputus bila sedang share (dibiarkan hidup oleh foreground service).
 - **Audio sistem di Android terbatas.** Jangan berasumsi bisa menangkap audio dari semua aplikasi. Tampilkan keterbatasan itu di UI.
 - **mDNS:** server mengumumkan layanan, HP mencarinya. Siapkan cadangan kalau mDNS gagal: input IP manual dan scan QR (berisi IP, port, PIN). Router dengan AP/Client Isolation, atau firewall yang memblokir UDP 5353, membuat discovery gagal.
 - **Android dan Wi-Fi tanpa internet:** Android bisa mengalihkan lalu lintas ke data seluler. Dokumentasikan agar pengguna mematikan data seluler atau memilih "Tetap terhubung".
