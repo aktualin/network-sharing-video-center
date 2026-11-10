@@ -238,6 +238,51 @@ Server menutup koneksi setelah mengirim. `reason` ∈ `operator`, `blocked`, `se
 { "code": "FORBIDDEN", "message": "stage_command requires operator role", "replyTo": "<id>" }
 ```
 
+## Pesan v2 — Multi-PC
+
+### `server_info` (S→R)
+```json
+{ "os": "Windows 10.0.19045", "name": "STUDIO-PC", "macAddress": "A4:83:E7:11:22:33", "version": "1.0.0" }
+```
+Dikirim server tepat setelah `hello_ack`. Semua field bersifat best-effort —
+`macAddress` boleh tidak ada bila OS tidak menyediakannya (dibaca sekali saat
+server start via `getmac`/`ifconfig`/sysfs). Remote memakai `name` sebagai
+label PC di daftar.
+
+### `window_command` (R→S)
+```json
+{ "command": "minimize" }
+```
+`command` ∈ `minimize`, `restore`, `query`. Mengatur jendela server.
+`query` dibalas `window_state`:
+
+### `window_state` (S→R)
+```json
+{ "state": "normal" }
+```
+`state` ∈ `normal`, `minimized`, `maximized`.
+
+### `resolution_request` (R→S)
+```json
+{ "preset": "p720" }
+```
+`preset` ∈ `auto`, `p480`, `p720`, `p1080`. HP memberitahu server resolusi
+capture yang sedang dipakai. Server memakai ini sebagai **batas atas profil
+kualitas**: p480 → `low`, p720 → `medium`, p1080/`auto` → tanpa batas.
+HP juga menerapkan constraint-nya sendiri lewat `applyConstraints` — tanpa
+negosiasi ulang.
+
+### `talkback_offer` / `talkback_answer` / `talkback_ice`
+```json
+{ "streamId": "…", "sdp": "v=0…" }
+{ "streamId": "…", "candidate": "candidate:…", "sdpMid": "0", "sdpMLineIndex": 0 }
+```
+Alur audio dua arah: server menangkap mikrofonnya, mengirim `talkback_offer`
+ke HP; HP membalas `talkback_answer`, lalu pertukaran `talkback_ice`. Audio
+dari server diputar lewat loudspeaker HP (`Helper.setSpeakerphoneOn`).
+Sesi talkback terpisah dari sesi stream — `streamId` talkback tidak sama
+dengan `streamId` video.
+
 ## HTTP
 
 | Method | Path | Auth | Keterangan |
@@ -257,6 +302,7 @@ Server menutup koneksi setelah mengirim. `reason` ∈ `operator`, `blocked`, `se
 |---|---|---|
 | Kirim stream, stats, show_request, youtube_open/close | ✓ | ✓ |
 | Upload file | ✓ | ✓ |
+| `window_command`, `resolution_request` | ✓ | ✓ |
 | `control`, `stage_command`, `wallpaper_set`, DELETE file | ✗ | ✓ |
 | Menerima `stage_snapshot` | ✗ | ✓ |
 

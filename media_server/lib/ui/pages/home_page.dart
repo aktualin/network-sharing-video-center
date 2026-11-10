@@ -1,13 +1,16 @@
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../core/config/config_store.dart';
 import '../../core/network/server_service.dart';
 import '../../core/protocol/protocol.dart';
 import '../../features/activity/activity_feed.dart';
+import '../../features/devices/connected_device.dart';
 import '../../features/devices/device_registry.dart';
 import '../../features/discovery/mdns_broadcaster.dart';
+import '../../features/pairing/pairing_qr.dart';
 import '../../features/pairing/pin_controller.dart';
 import '../shell/app_shell.dart';
 import '../theme/app_theme.dart';
@@ -84,20 +87,89 @@ class HomePage extends ConsumerWidget {
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(
+            // ── Kolom kiri: QR + alamat + PIN ──────────────────────────────
+            SizedBox(
+              width: 360,
               child: HoverCard(
                 padding: const EdgeInsets.all(AppSpacing.l),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const SectionHeader('Server'),
+                    const SectionHeader('Sambungkan HP'),
+                    const SizedBox(height: AppSpacing.m),
+
+                    // QR besar ≥300px
+                    Center(
+                      child: ip == '…'
+                          ? const SizedBox(
+                              width: 300,
+                              height: 300,
+                              child: Center(child: ProgressRing()),
+                            )
+                          : QrImageView(
+                              data: PairingQr(
+                                host: ip,
+                                port: server.port,
+                                pin: pin,
+                              ).encode(),
+                              size: 300,
+                              backgroundColor: Colors.white,
+                              padding: const EdgeInsets.all(AppSpacing.m),
+                            ),
+                    ),
+                    const SizedBox(height: AppSpacing.m),
+
+                    // IP:port
+                    Center(
+                      child: Text(
+                        '$ip:${server.port}',
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 0.5,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.s),
+
+                    // PIN besar
+                    const Center(
+                      child: Text(
+                        'PIN',
+                        style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                      ),
+                    ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          pin.split('').join('  '),
+                          style: const TextStyle(
+                            fontSize: 48,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 4,
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.s),
+                        Tooltip(
+                          message: 'Generate PIN baru (koneksi aktif tetap tersambung)',
+                          child: IconButton(
+                            icon: const Icon(FluentIcons.refresh, size: 16),
+                            onPressed: () => ref.read(pinProvider.notifier).regenerate(),
+                          ),
+                        ),
+                      ],
+                    ),
+
+                    // Status server + mDNS
+                    const SizedBox(height: AppSpacing.m),
                     _status(
                       server.running ? AppColors.ok : AppColors.err,
                       server.running
-                          ? 'HTTP/WS aktif di $ip:${server.port}'
+                          ? 'HTTP/WS aktif'
                           : 'Server berhenti${server.error == null ? '' : ' — ${server.error}'}',
                     ),
-                    const SizedBox(height: AppSpacing.s),
+                    const SizedBox(height: AppSpacing.xs),
                     _status(
                       switch (mdns.state) {
                         MdnsState.running => AppColors.ok,
@@ -105,38 +177,50 @@ class HomePage extends ConsumerWidget {
                         MdnsState.stopped => AppColors.standby,
                       },
                       switch (mdns.state) {
-                        MdnsState.running => 'mDNS: ${mdns.serviceName} ($mdnsServiceType)',
+                        MdnsState.running => 'mDNS aktif',
                         MdnsState.error => 'mDNS gagal: ${mdns.error}',
                         MdnsState.stopped => 'mDNS tidak aktif',
                       },
-                    ),
-                    const SizedBox(height: AppSpacing.l),
-                    const Text('PIN pairing', style: TextStyle(color: AppColors.textSecondary, fontSize: 12)),
-                    Row(
-                      children: [
-                        Text(
-                          pin.split('').join('  '),
-                          style: const TextStyle(fontSize: 44, fontWeight: FontWeight.w700, letterSpacing: 2),
-                        ),
-                        const SizedBox(width: AppSpacing.m),
-                        Tooltip(
-                          message: 'Generate PIN baru (koneksi aktif tetap tersambung)',
-                          child: IconButton(
-                            icon: const Icon(FluentIcons.refresh),
-                            onPressed: () => ref.read(pinProvider.notifier).regenerate(),
-                          ),
-                        ),
-                      ],
-                    ),
-                    Text(
-                      'Masukkan PIN ini di aplikasi NSVC Remote. Alamat manual: $ip:${cfg.port}',
-                      style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
                     ),
                   ],
                 ),
               ),
             ),
             const SizedBox(width: AppSpacing.l),
+
+            // ── Kolom tengah: daftar HP online ─────────────────────────────
+            Expanded(
+              child: HoverCard(
+                padding: const EdgeInsets.all(AppSpacing.l),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SectionHeader('HP Terhubung ($onlineCount)'),
+                    const SizedBox(height: AppSpacing.s),
+                    if (onlineCount == 0)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
+                        child: Center(
+                          child: Text(
+                            'Belum ada HP terhubung.\nScan QR atau masukkan alamat manual di aplikasi Remote.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: AppColors.textSecondary),
+                          ),
+                        ),
+                      )
+                    else
+                      for (final d in devices.values.where((d) => d.online))
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: AppSpacing.s),
+                          child: _DeviceRow(device: d),
+                        ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: AppSpacing.l),
+
+            // ── Kolom kanan: Program sekarang ───────────────────────────────
             Expanded(
               child: HoverCard(
                 padding: const EdgeInsets.all(AppSpacing.l),
@@ -225,4 +309,48 @@ class HomePage extends ConsumerWidget {
         ActivityKind.youtube => FluentIcons.video,
         ActivityKind.system => FluentIcons.server,
       };
+}
+
+// ── Widget baris HP ─────────────────────────────────────────────────────────
+
+class _DeviceRow extends StatelessWidget {
+  const _DeviceRow({required this.device});
+
+  final ConnectedDevice device;
+
+  @override
+  Widget build(BuildContext context) {
+    final streamLabel = device.activeStreams.isEmpty
+        ? 'Idle'
+        : device.activeStreams.map((s) => s.label).join(', ');
+    final pingText = device.wsPingMs != null ? '${device.wsPingMs} ms' : '—';
+    final onAirColor = device.stageStatus == StageStatus.onAir ? AppColors.onAir : AppColors.textSecondary;
+
+    return HoverCard(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.m, vertical: AppSpacing.s),
+      child: Row(
+        children: [
+          DeviceAvatar(name: device.name, size: 32),
+          const SizedBox(width: AppSpacing.m),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(device.name, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                Text(
+                  '$streamLabel  •  $pingText',
+                  style: const TextStyle(color: AppColors.textSecondary, fontSize: 11),
+                ),
+              ],
+            ),
+          ),
+          if (device.stageStatus == StageStatus.onAir)
+            Padding(
+              padding: const EdgeInsets.only(left: AppSpacing.s),
+              child: Text('ON AIR', style: TextStyle(color: onAirColor, fontSize: 10, fontWeight: FontWeight.w700)),
+            ),
+        ],
+      ),
+    );
+  }
 }

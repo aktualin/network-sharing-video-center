@@ -61,6 +61,7 @@ class TestClient {
       final m = await next();
       if (m.type == t) return m;
       if (m.type == MessageType.ping) continue;
+      if (m.type == MessageType.serverInfo) continue;
       fail('dapat ${m.type.wire}, berharap ${t.wire}: ${m.payload}');
     }
     fail('tidak ada ${t.wire}');
@@ -199,6 +200,9 @@ void main() {
     });
 
     test('show_request masuk daftar dan bisa disetujui operator', () async {
+      // Jalur pending hanya aktif bila autoApprove dimatikan.
+      await c.read(configProvider.notifier)
+          .mutate((cfg) => cfg.copyWith(autoApproveShowRequest: false));
       final client = await connectAs('perangkat-a');
       client.send(SignalMessage.showRequest(streamId: 's1', message: 'Tolong tampil'));
       await Future<void>.delayed(const Duration(milliseconds: 200));
@@ -214,16 +218,18 @@ void main() {
       expect(c.read(stageControllerProvider).preview.slots.first.sourceId, 'perangkat-a:s1');
     });
 
-    test('show_request otomatis disetujui bila autoApproveShowRequest', () async {
-      await c.read(configProvider.notifier)
-          .mutate((cfg) => cfg.copyWith(autoApproveShowRequest: true));
+    test('show_request otomatis disetujui secara default (autoApprove = true)', () async {
+      expect(c.read(configValueProvider).autoApproveShowRequest, isTrue);
       final client = await connectAs('perangkat-b');
       client.send(SignalMessage.showRequest(streamId: 's2'));
       final response = await client.expectType(MessageType.showResponse);
       expect(response.payload['approved'], true);
       expect(c.read(showRequestRegistryProvider), isEmpty);
     });
+
     test('show_request berkas (sourceId file:) disetujui ke Preview', () async {
+      await c.read(configProvider.notifier)
+          .mutate((cfg) => cfg.copyWith(autoApproveShowRequest: false));
       c.read(contentRegistryProvider.notifier).addFile(
             fileId: 'abc123',
             type: ContentType.file,

@@ -44,7 +44,7 @@ Network Sharing Video Center (NSVC): `media_server` (Flutter desktop, Windows ta
 - **FR-37** Satu sumber boleh tampil di beberapa slot.
 - **FR-38** Opsi auto-fill slot kosong saat sumber baru mulai.
 - **FR-39** Server mengirim `stage_state` ke setiap perangkat yang statusnya berubah (on_air/preview/standby, slot, layout).
-- **FR-40** HP dapat mengirim `show_request`; server menampilkan notifikasi; operator setuju/tolak atau mode auto-approve.
+- **FR-40** HP dapat mengirim `show_request`; server menampilkan notifikasi; operator setuju/tolak atau mode auto-approve. **Since v2**: auto-approve aktif secara default (semua HP bisa langsung mengoperasikan stage tanpa menunggu persetujuan operator); toggle di UI Pengaturan dihapus.
 - **FR-41** Audio mixer: volume 0–150% & mute per sumber, mode "ikut slot utama" / "campur semua ON AIR", master volume, VU meter.
 - **FR-42** Output Program dapat ditampilkan fullscreen di monitor terpilih (jendela kedua) atau fullscreen di jendela utama.
 
@@ -60,7 +60,21 @@ Network Sharing Video Center (NSVC): `media_server` (Flutter desktop, Windows ta
 - **FR-60** Server ping WebSocket tiap 2 s; RTT rata-rata bergerak 5 sampel; riwayat 60 s; offline setelah 3 ping tak dibalas.
 - **FR-61** Remote mengirim `stats` tiap 2 s (bitrate, fps, resolusi, rtt, loss, jitter, transport).
 - **FR-62** Halaman Perangkat menampilkan tabel realtime + panel detail (sparkline ping, stream aktif) dan aksi kick/block/rename/setRole/tampilkan.
-- **FR-63** Beranda menampilkan ringkasan: HP online, stream aktif, rata-rata ping, transport, sumber ON AIR, PIN, IP.
+- **FR-63** Beranda menampilkan ringkasan: HP online, stream aktif, rata-rata ping, transport, sumber ON AIR, PIN, IP. **Since v2**: QR pairing besar (≥300×300 px) di tengah, teks `IP:port` dan PIN besar di bawahnya, serta daftar HP yang sedang terhubung.
+
+### Multi-PC (v2)
+- **FR-120** Remote dapat terhubung ke **beberapa server PC sekaligus**. Satu HP dapat mengirim stream yang sama ke semua PC yang terhubung.
+- **FR-121** Setiap PC punya `RTCPeerConnection` sendiri di sisi remote; satu `MediaStream` lokal di-`addTrack` ke semua PC (libwebrtc menangani encode per-PC di native layer).
+- **FR-122** Remote menyimpan daftar PC tersimpan di SQLite (`saved_servers`). Koneksi ulang tanpa PIN bila `sessionToken` masih valid.
+- **FR-123** Remote menampilkan sheet daftar PC: status per PC, transport aktif, tombol putus, dan (untuk operator) tombol minimize/restore jendela server.
+- **FR-124** Server mengirim `server_info` (OS, nama host, MAC bila ada) tepat setelah `hello_ack`; remote memakai nama itu untuk menampilkan PC.
+- **FR-125** HP operator dapat mengirim `window_command` (`minimize` / `restore` / `query`); server membalas `window_state`.
+- **FR-126** Remote dapat memilih preset resolusi capture: `auto` / 480p / 720p / 1080p. `auto` menurunkan resolusi seiring bertambahnya jumlah PC tujuan (≤2 PC → 720p, ≤4 PC → ~540p, >4 PC → 480p).
+- **FR-127** Server dapat mengirim `resolution_request` ke remote; remote menerapkan constraint tanpa renegosiasi.
+- **FR-128** Talkback: server menangkap mikrofonnya dan mengirim audio ke HP (`talkback_offer`/`answer`/`ice`). Tombol talkback di server aktif secara manual.
+- **FR-129** Saat remote berbagi video (kamera/layar), speaker HP dimute agar tidak terjadi gema; mikrofon tetap aktif.
+- **FR-130** Layar HP mati (`paused`) tidak menghentikan share; aplikasi yang ditutup (`detached`) memutus semua koneksi.
+- **FR-131** Wakelock aktif selama share supaya layar HP tidak tidur sendiri.
 
 ### Jaringan
 - **FR-70** Mode transport: Auto (UDP→TCP), UDP saja, TCP saja, Relay saja.

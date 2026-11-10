@@ -4,7 +4,7 @@
 Aplikasi Flutter dua bagian untuk berbagi layar, video, audio, kamera, dan YouTube dari banyak HP Android ke satu PC (server) lewat jaringan lokal. Server memilih HP mana yang tampil, atau menggabungkan beberapa HP dalam satu layar, lalu mengirimnya ke TV atau monitor.
 
 - `media_server`: Windows (dikembangkan dan diuji di macOS). Menjalankan signaling, dashboard, dan stage.
-- `media_remote`: Android. Banyak HP terhubung ke satu server.
+- `media_remote`: Android. **Since v2**: satu HP bisa menyambung ke banyak PC sekaligus; stream yang sama dikirim ke semua PC.
 - `shared` (paket `nsvc_shared`): kode bersama (protokol, ice_filter, rtc_stats, sdp_utils, log_redactor, pairing_qr). **Protokol ada satu tempat saja**; kedua app mengimpor dari sini.
 - Lokasi proyek: `/Users/dandiramdani/Projects/network-sharing-video-center`
 
@@ -27,7 +27,7 @@ Aturan kerja:
 
 - **Umum:** Flutter/Dart, Riverpod, `flutter_webrtc` (satu PeerConnection per perangkat).
 - **Server:** `shelf`, `shelf_router`, `shelf_web_socket`, `shelf_multipart`, `nsd`, `media_kit`, `window_manager`, `screen_retriever`, `fluent_ui`, `flutter_acrylic`, `webview_windows`, `ffi` (wallpaper Windows), `qr_flutter` (QR pairing cadangan mDNS).
-- **Remote:** `web_socket_channel`, `dio`, `file_picker`, `permission_handler`, `device_info_plus`, `shared_preferences`, `sqflite` + `path` (daftar PC tersimpan, v2), `nsd`, `mobile_scanner` (pindai QR pairing saat mDNS gagal).
+- **Remote:** `web_socket_channel`, `dio`, `file_picker`, `permission_handler`, `device_info_plus`, `shared_preferences`, `sqflite` + `path` (daftar PC tersimpan, v2), `nsd`, `mobile_scanner` (pindai QR pairing saat mDNS gagal), `wakelock_plus` (layar tetap hidup saat share, v2).
 - **Jaringan:** HTTP dan WebSocket `/ws` di port **45678** (`kDefaultPort`). mDNS `_mediaserver._tcp`. TURN (coturn) port 3478 dengan relay 49160 sampai 49200, opsional.
 
 **Port:** jangan memakai port umum (8080, 8000, 3000, 5000) karena rawan bentrok dengan aplikasi lain di PC yang sama. Default `45678` dipilih di rentang 32768–49151: di bawah rentang ephemeral Windows/macOS (49152–65535) sehingga tidak direbut OS, dan di luar rentang relay TURN. Port bisa diubah user di Pengaturan. Bila port terpakai, `ServerService` otomatis memakai port bebas berikutnya (sampai 20 port) dan **port yang benar-benar dipakai** itulah yang diumumkan lewat mDNS, QR, dan sidebar — jangan pernah memakai `cfg.port` untuk menampilkan atau mengumumkan alamat.
@@ -57,10 +57,20 @@ Emulator Android tidak bisa melihat mDNS di LAN. Pakai input alamat manual `10.0
 
 **WebRTC**
 
-- Satu `RTCPeerConnection` per perangkat, dikelola `PeerManager` (peta `deviceId` ke PC). Tutup dan bersihkan PC saat perangkat putus.
+- Satu `RTCPeerConnection` per perangkat di sisi server, dikelola `PeerManager` (peta `deviceId` ke PC). Tutup dan bersihkan PC saat perangkat putus.
+- **Since v2 (remote)**: satu `RTCPeerConnection` per **PC tujuan**, dikelola `PeerSessionManager` (peta `serverId` ke `PeerSession`). Satu `MediaStream` lokal di-`addTrack` ke semua PC — libwebrtc yang menangani encode per-PC di native layer. **Jangan** membuat `MediaStream` terpisah per PC.
+- `SignalingClient` dan `RtcSender` hanya **wrapper backward-compat** di atas `ConnectionManager` dan `PeerSessionManager`. Kode baru harus memakai `ConnectionManager` / `PeerSessionManager` langsung.
 - Mode transportasi: Auto (UDP dulu, TCP sebagai cadangan), UDP only, TCP only (saring kandidat ICE berdasarkan `protocol`), dan Relay only (`iceTransportPolicy: 'relay'`). Transport aktif dibaca dari candidate-pair `getStats()`, bukan dari konfigurasi.
 - TURN **opsional**. Di satu LAN, aplikasi harus jalan penuh tanpa TURN, tanpa STUN, dan tanpa internet. Jangan membuat fitur apa pun yang bergantung pada server eksternal.
 - Kualitas diatur server lewat `quality_request` dalam batas anggaran bitrate, memakai `setParameters`. HP di slot utama mendapat kualitas tinggi, HP di slot kecil atau tidak tampil diturunkan.
+- Resolusi capture diatur remote lewat `resolution_request` / `applyConstraints`. Preset `auto` menurunkan resolusi mengikuti **jumlah PC tujuan** (lihat `adaptiveWidth`/`adaptiveHeight`).
+
+**Multi-PC (v2)**
+
+- `ConnectionManager` (remote) mengelola banyak `ServerConnection`; `PeerSessionManager` mengelola banyak `PeerSession`. Keduanya bereaksi terhadap `ConnectionManagerState` — server yang baru terhubung langsung menerima stream yang sedang aktif.
+- `serverId` = `host:port`. Semua map state memakai key itu.
+- Sesi talkback terpisah dari sesi stream: `talkback_receiver.dart` (remote) dan `talkback_sender.dart` (server), pesan `talkback_offer`/`answer`/`ice`.
+- `server_info` dikirim server tepat setelah `hello_ack` (OS + nama host). `window_command` hanya boleh datang dari role `operator`.
 
 **Stage (compositor)**
 
@@ -73,8 +83,11 @@ Emulator Android tidak bisa melihat mDNS di LAN. Pakai input alamat manual `10.0
 **State dan UI**
 
 - Riverpod untuk semua state. Tidak ada state global lewat singleton atau variabel statis.
+- Riverpod 3.x **tidak punya `StateProvider`** lagi. Pakai `NotifierProvider` / `AsyncNotifierProvider`.
 - Server memakai `fluent_ui` dengan tema gelap (`#202020` / `#2B2B2B` / `#3A3A3A`, aksen `#0078D4`), sidebar akrilik di Windows 10 atau mica di Windows 11, dan title bar kustom. Pakai widget bersama (StatCard, PingBadge, TransportChip, DeviceAvatar, OnAirBadge, LiveBadge, VuMeter, Sparkline) sebelum membuat widget baru.
 - Logika (protokol, registry, stage, quality) dipisah dari widget supaya bisa diuji tanpa UI.
+- **Remote (v2)**: layar utama = `DashboardScreen` (menggantikan `HomeScreen`). `DiscoveryScreen` untuk mencari/menyambung PC, `ServerListSheet` untuk daftar PC yang tersambung. Back diblokir (`PopScope`) selama share.
+- **Remote (v2)**: daftar PC tersimpan disimpan di SQLite (`saved_servers`), bukan SharedPreferences. `session_migration.dart` memindahkan data v1 sekali saja saat startup.
 
 ## Keamanan dan batasan konten
 

@@ -9,6 +9,7 @@ import '../../features/pairing/pairing_qr.dart';
 import '../../features/pairing/pin_controller.dart';
 import '../../features/output/output_manager.dart';
 import '../../features/server_runtime.dart';
+import '../../features/webrtc/talkback_sender.dart';
 import '../pages/content_page.dart';
 import '../pages/demo_page.dart';
 import '../pages/devices_page.dart';
@@ -92,6 +93,7 @@ class _AppShellState extends ConsumerState<AppShell> {
           PaneItemSeparator(),
           _item(AppPage.demo, FluentIcons.color, 'Demo widget'),
           PaneItemHeader(header: const _PinCard()),
+          PaneItemHeader(header: const _TalkbackButton()),
           _item(AppPage.settings, FluentIcons.settings, 'Pengaturan'),
         ],
       ),
@@ -229,6 +231,48 @@ class _PinCard extends ConsumerWidget {
                 name: cfg.serverName,
               )),
               child: const Text('Tampilkan QR', style: TextStyle(fontSize: 11)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TalkbackButton extends ConsumerWidget {
+  const _TalkbackButton();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final tb = ref.watch(talkbackSenderProvider);
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
+      child: Button(
+        onPressed: () {
+          final notifier = ref.read(talkbackSenderProvider.notifier);
+          if (tb.active) {
+            notifier.stop();
+          } else {
+            notifier.start();
+          }
+        },
+        child: Row(
+          children: [
+            Icon(
+              FluentIcons.microphone,
+              size: 14,
+              color: tb.active ? AppColors.ok : AppColors.textSecondary,
+            ),
+            const SizedBox(width: AppSpacing.s),
+            Text(
+              tb.active
+                  ? 'Talkback ON (${tb.deviceCount})'
+                  : 'Talkback OFF',
+              style: TextStyle(
+                fontSize: 11,
+                color: tb.active ? AppColors.ok : null,
+              ),
             ),
           ],
         ),

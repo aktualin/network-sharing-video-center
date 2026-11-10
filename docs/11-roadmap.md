@@ -17,6 +17,29 @@ Estimasi untuk 1 developer penuh waktu. Pemetaan ke langkah `BUILD.md` di kolom 
 
 **Total ≈ 42 hari kerja.**
 
+## Roadmap v2 — Multi-PC dari Android (2026)
+
+v1 menyelesaikan engine broadcast (1 server ↔ banyak HP). v2 mengubah arahnya:
+**1 HP → banyak PC**. Satu HP jadi remote universal: bisa menyambung ke beberapa
+PC (kantor, rumah, studio) sekaligus, dan stream yang sama dikirim ke semuanya.
+
+| Tahap | Tujuan | Definition of Done | BUILD/TODO |
+|---|---|---|---|
+| **V0** Fondasi | Paket `nsvc_shared`, SQLite `saved_servers`, 7 tipe pesan baru | 3 paket analyze bersih; test protocol & DAO hijau | Tahap 0 |
+| **V1** Multi-PC di Android | `ConnectionManager` & `PeerSessionManager` menggantikan singleton | Satu HP mengirim stream ke 2+ PC; reconnect per PC independen | Tahap 1 |
+| **V2** UI Android baru | Discovery (tersimpan + mDNS), Dashboard, ServerListSheet, wakelock, PopScope | Back diblokir saat share; HP mati tak menghentikan stream | Tahap 2 |
+| **V3** UI Server + QR | QR besar, IP:port + PIN besar, daftar HP, `server_info`, `window_command` | HP scan QR langsung terhubung; operator minimize/restore server dari HP | Tahap 3 |
+| **V4** Resolusi, talkback, lifecycle | Kontrol resolusi, audio 2 arah, siklus hidup aplikasi | 4 preset resolusi; talkback server→HP; layar mati tetap jalan | Tahap 4 |
+| **V5** Test & dokumentasi | Test unit baru, docs diperbarui, uji end-to-end | Remote 120 test, server 165 test hijau; analyze bersih di 3 paket | Tahap 5 |
+
+### Perubahan perilaku penting di v2
+
+- `autoApproveShowRequest` default `true` — semua HP bisa langsung mengoperasikan
+  stage tanpa menunggu persetujuan operator. Toggle di UI Pengaturan dihapus.
+- Resolusi `auto` mengikuti jumlah PC tujuan, bukan jumlah stream di server.
+- Peer session — satu HP boleh menyambung ke banyak PC; daftar PC tersimpan
+  dipindah dari SharedPreferences ke SQLite.
+
 ## Urutan Kritis
 
 M0 → M1 → M2 → M3 → M5 → M6 → M8 → M9. M4 dan M7 dapat disisipkan paralel setelah M3.

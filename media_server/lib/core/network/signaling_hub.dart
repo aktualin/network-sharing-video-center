@@ -10,6 +10,8 @@ import '../../features/pairing/pin_controller.dart';
 import '../config/config_store.dart';
 import '../logger/app_logger.dart';
 import '../protocol/protocol.dart';
+import 'server_identity.dart';
+import 'server_service.dart';
 import 'ws_connection.dart';
 
 typedef MessageHandler = Future<void> Function(WsConnection conn, SignalMessage msg);
@@ -281,6 +283,9 @@ class SignalingHub {
     final name = cfg.deviceNames[deviceId] ?? msg.str('name') ?? 'Perangkat';
     _devices.onConnected(conn, msg.payload, displayName: name);
 
+    // Kirim info server (best-effort).
+    _sendServerInfo(conn, serverName);
+
     if (cfg.rememberPairing) {
       ref.read(configProvider.notifier).mutate((c) => c.copyWith(
             pairedDevices: {...c.pairedDevices, deviceId: DateTime.now().millisecondsSinceEpoch},
@@ -323,6 +328,20 @@ class SignalingHub {
         }
       }
     }
+  }
+
+  // Best-effort: kirim info server ke HP setelah hello_ack.
+  //
+  // MAC address diambil dari cache yang sudah diisi saat server start, supaya
+  // handshake tidak menunda (tidak ada proses OS yang dijalankan di sini).
+  void _sendServerInfo(WsConnection conn, String serverName) {
+    final identity = ref.read(serverIdentityProvider);
+    conn.send(SignalMessage.serverInfo(
+      os: identity.osDescription(),
+      name: identity.hostName(serverName),
+      macAddress: identity.cachedMacAddress,
+      version: appVersion,
+    ));
   }
 
   // ---------------------------------------------------------------------------

@@ -58,12 +58,13 @@ class TestClient {
     return _waiter!.future.timeout(timeout);
   }
 
-  /// Tunggu pesan dengan type tertentu, abaikan `ping`.
+  /// Tunggu pesan dengan type tertentu, abaikan `ping` dan `server_info`.
   Future<SignalMessage> expectType(MessageType t) async {
     for (var i = 0; i < 10; i++) {
       final m = await next();
       if (m.type == t) return m;
       if (m.type == MessageType.ping) continue;
+      if (m.type == MessageType.serverInfo) continue;
       fail('dapat ${m.type.wire}, berharap ${t.wire}: ${m.payload}');
     }
     fail('tidak ada ${t.wire}');
@@ -163,7 +164,8 @@ void main() {
     final cl = connect();
     cl.send(hello('dev-pingping', '1234'));
     await cl.expectType(MessageType.helloAck);
-    final ping = await cl.next(timeout: const Duration(seconds: 4));
+    // Lewati server_info yang dikirim setelah hello_ack.
+    final ping = await cl.expectType(MessageType.ping);
     expect(ping.type, MessageType.ping);
     cl.send(SignalMessage.pong(t: ping.integer('t')!, replyTo: ping.id));
     await Future<void>.delayed(const Duration(milliseconds: 100));

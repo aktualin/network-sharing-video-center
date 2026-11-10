@@ -50,16 +50,27 @@ Animasi: hover 100 ms, page `EntrancePageTransition` 200 ms, Take fade 300 ms, b
 ┌ HP online ┐┌ Stream aktif ┐┌ Rata² ping ┐┌ Transport ┐┌ ON AIR ┐
 │    4      ││      5       ││   23 ms    ││   UDP     ││  2 HP  │
 └───────────┘└──────────────┘└────────────┘└───────────┘└────────┘
-┌ Server ─────────────────────┐ ┌ Program sekarang ───────────────┐
-│ IP 192.168.1.10  Port 45678   │ │ [ mini StageCanvas 16:9 ]       │
-│ mDNS ● aktif                 │ │ grid2x2 · 3 sumber              │
-│ PIN  4 8 2 1   [↻]           │ │ [Buka Stage] [Output fullscreen]│
-└──────────────────────────────┘ └─────────────────────────────────┘
+┌ Sambungkan HP ────────┐┌ HP Terhubung (4) ───┐┌ Program sekarang ───────┐
+│ ┌───────────────────┐ ││ ▣ Tablet Budi  23 ms ││ [ mini StageCanvas 16:9 ]│
+│ │                   │ ││   Layar · ON AIR      ││ grid2x2 · 3 sumber       │
+│ │    QR pairing     │ ││ ▣ HP Sari      — ms   ││ [Buka Stage][Fullscreen] │
+│ │    300 × 300 px   │ ││   Kamera · 1450k      ││                          │
+│ │                   │ ││ ▣ HP Andi      — ms   ││                          │
+│ └───────────────────┘ ││   Idle                ││                          │
+│ 192.168.1.10:45678     ││ ▣ HP Rina      — ms   ││                          │
+│ PIN  4 8 2 1   [↻]    ││   Layar · PREVIEW     ││                          │
+│ HTTP/WS ●  mDNS ●     │└────────────────────────┘└──────────────────────────┘
+└────────────────────────┘
 ┌ Aktivitas terbaru ─────────────────────────────────────────────┐
 │ 10:21 Tablet Budi mulai share layar                             │
 │ 10:20 Take → grid2x2                                            │
 └─────────────────────────────────────────────────────────────────┘
 ```
+
+Kolom kiri (lebar 360 px) berisi QR pairing ≥ 300 × 300 px, teks `IP:port`
+di bawahnya, lalu PIN besar (48 px) dengan tombol regenerate. QR **wajib**
+memakai port yang benar-benar dipakai server, bukan `cfg.port`.
+Tiga kolom: pairing (360 px) · daftar HP (flex) · program (flex).
 
 ## Perangkat
 
@@ -127,15 +138,56 @@ Monospace (`Cascadia Mono` → `Consolas` → `Menlo`), baris berwarna per level
 
 ## Remote (Android)
 
-Material 3 dark. `HomeScreen`:
+Material 3 dark. **Since v2** remote punya dua layar utama: `DiscoveryScreen`
+sebelum tersambung, lalu `DashboardScreen` setelahnya.
+
+### Discovery (layar 1)
+
 ```text
-┌ ● Terhubung · MediaServer-PC · 23 ms          ⚙ ┐
-│ ┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓   │
-│ ┃  ● ON AIR — kamu sedang tampil di layar   ┃   │   ← merah / oranye PREVIEW / abu STANDBY
-│ ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛   │
-│ [ Share Layar ] [ Kamera ] [ Mic ]              │
-│ [ Kirim File  ] [ YouTube ]                     │
-│ [ Minta Tampil ]  status: menunggu…             │
-│ (operator) [ Kontrol Studio ]                   │
-└─────────────────────────────────────────────────┘
+┌──────────────────────────────────────────┐
+│  NSVC Remote                       ⚙     │
+│                                          │
+│ PC TERSIMPAN                             │
+│ ┌──────────────────────────────────────┐ │
+│ │ 📡 Studio PC   192.168.1.10:45678  ›│ │  ← swipe untuk hapus
+│ │ 📡 Home PC     192.168.1.20:45678  ›│ │
+│ └──────────────────────────────────────┘ │
+│                                          │
+│ SERVER DI JARINGAN                       │
+│ ┌──────────────────────────────────────┐ │
+│ │ 📡 Laptop Budi  192.168.1.15:45678 ›│ │
+│ └──────────────────────────────────────┘ │
+│                                          │
+│      [ Alamat manual ]  [ Pindai QR ]    │
+└──────────────────────────────────────────┘
 ```
+
+### Dashboard (layar 2)
+
+```text
+┌──────────────────────────────────────────┐
+│ ● 2 PC tersambung              [ PC ▾ ]   │  ← chip jumlah PC → ServerListSheet
+│ ┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
+│ ┃  ● ON AIR — kamu sedang tampil di layar ┃│  ← merah / oranye PREVIEW / abu STANDBY
+│ ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛│
+│                                          │
+│ Resolusi: [Auto] [480p] [720p] [1080p]   │
+│                                          │
+│ [ Share Layar ] [ Kamera ] [ Mic ]       │
+│ [ Kirim File  ] [ YouTube ]              │
+│ [ Minta Tampil ]  status: menunggu…      │
+│ (operator) [ Kontrol Studio ]            │
+└──────────────────────────────────────────┘
+```
+
+Saat sedang share, dashboard berubah ke mode **sharing**: preview lokal
+memenuhi layar, info transport (`UDP host · 2 PC`), tombol Ganti Kamera
+(bila kamera), dan tombol Stop. Tombol **back diblokir** selama share —
+muncul snackbar "Tekan Stop dulu".
+
+`ServerListSheet` (bottom sheet) menampilkan daftar PC tersambung: status
+per PC, transport aktif, tombol **minimize/restore** (khusus operator) dan
+tombol putus. Ada juga tombol "Tambah PC" yang kembali ke Discovery.
+
+Talkback: indikator "Talkback aktif dari server" muncul di mode sharing
+saat server mengirim audio balik.

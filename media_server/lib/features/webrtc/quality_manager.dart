@@ -80,6 +80,9 @@ class QualityManager {
   /// Satu sampel per perangkat per ~2 s; registry juga berubah karena ping.
   final Map<String, DateTime> _lastSampleAt = {};
 
+  /// Batas atas profil per perangkat, dari `resolution_request` (R→S).
+  final Map<String, QualityProfile> _resolutionCaps = {};
+
   /// Rencana terakhir, untuk UI (badge kualitas).
   Map<String, QualityAssignment> lastPlan = const {};
 
@@ -138,6 +141,17 @@ class QualityManager {
     return best;
   }
 
+  /// Setel batas atas profil untuk satu perangkat (dari `resolution_request`).
+  ///
+  /// `null` menghapus batas (perangkat kembali punya profil penuh).
+  void setResolutionCap(String deviceId, QualityProfile? cap) {
+    if (cap == null) {
+      _resolutionCaps.remove(deviceId);
+    } else {
+      _resolutionCaps[deviceId] = cap;
+    }
+  }
+
   /// Hitung ulang rencana dan kirim perubahan ke HP.
   void evaluate() {
     final cfg = ref.read(configValueProvider);
@@ -149,8 +163,19 @@ class QualityManager {
 
     final caps = <String, QualityProfile>{};
     for (final id in liveIds) {
-      final cap = _network.caps[SourceId.deviceOf(id)];
-      if (cap != null) caps[id] = cap;
+      final deviceId = SourceId.deviceOf(id);
+      if (deviceId == null) continue;
+
+      // Batas atas dari jaringan buruk.
+      final netCap = _network.caps[deviceId];
+      if (netCap != null) caps[id] = netCap;
+
+      // Batas atas dari resolusi yang diminta HP (resolution_request).
+      final resCap = _resolutionCaps[deviceId];
+      if (resCap != null) {
+        final current = caps[id];
+        if (current == null || resCap.index < current.index) caps[id] = resCap;
+      }
     }
 
     final plan = _planner.plan(

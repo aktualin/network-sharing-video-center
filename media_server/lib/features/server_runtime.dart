@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/config/config_store.dart';
 import '../core/logger/app_logger.dart';
 import '../core/network/server_service.dart';
+import '../core/network/server_identity.dart';
 import 'activity/activity_feed.dart';
 import 'devices/device_registry.dart';
 import 'discovery/mdns_broadcaster.dart';
@@ -11,7 +12,9 @@ import 'stage/stage_commands.dart';
 import 'stage/stage_sync.dart';
 import 'webrtc/peer_manager.dart';
 import 'webrtc/quality_manager.dart';
+import 'webrtc/resolution_requests.dart';
 import 'wallpaper/wallpaper_service.dart';
+import 'window/window_command_handler.dart';
 import 'youtube/youtube_service.dart';
 
 /// Menyalakan semua layanan server saat aplikasi mulai, dan restart saat
@@ -30,6 +33,9 @@ class ServerRuntime {
     log.info(LogSource.server, 'NSVC Server mulai (v$appVersion)');
     ref.read(pinProvider); // generate PIN
     ref.read(lanAddressProvider);
+    // Baca MAC address sekali di muka supaya `server_info` tidak perlu
+    // menjalankan proses OS di tengah handshake.
+    await ref.read(serverIdentityProvider).warmUp();
     ref.read(deviceRegistryProvider.notifier).startPingLoop();
     // Handler WebRTC (offer/answer/ice) didaftarkan ke hub.
     ref.read(peerManagerProvider).attach();
@@ -40,8 +46,12 @@ class ServerRuntime {
     // Handler youtube_open/close dan wallpaper_set.
     ref.read(youtubeServiceProvider).attach();
     ref.read(wallpaperServiceProvider).attach();
+    // Handler window_command dari HP operator (minimize/restore/query).
+    ref.read(windowCommandHandlerProvider);
     // quality_request mengikuti posisi stage, budget, dan kondisi jaringan.
     ref.read(qualityManagerProvider).start();
+    // resolution_request dari HP membatasi profil kualitas per perangkat.
+    ref.read(resolutionRequestsProvider);
 
     try {
       await ref.read(serverServiceProvider).start(cfg.port);

@@ -80,7 +80,7 @@ class AppConfig {
     this.budgetKbps = 25000,
     this.maxStreams = 9,
     this.pauseHidden = false,
-    this.autoApproveShowRequest = false,
+    this.autoApproveShowRequest = true,
     this.autoFill = false,
     this.lostGraceSec = 10,
     this.labelsOnOutput = false,

@@ -23,6 +23,7 @@ konten, dan HP yang diberi peran operator juga bisa mengatur Stage.
 ## Fitur
 
 **Sumber dari HP**
+
 - Share layar (foreground service `mediaProjection`), kamera depan/belakang
   (ganti kamera tanpa renegosiasi), dan mikrofon lewat WebRTC.
 - Kirim file dari galeri atau berkas lain (mp4, mkv, mov, jpg, jpeg, png, webp,
@@ -40,6 +41,7 @@ konten, dan HP yang diberi peran operator juga bisa mengatur Stage.
   `flutter_webrtc`); yang dikirim hanya mikrofon.
 
 **Server**
+
 - Halaman: Beranda, Perangkat, Konten, Stage, Jaringan, Pengaturan, Log.
 - Stage dengan dua bus, **Preview** dan **Program**. Tombol **TAKE** (atau
   **Spasi**) dengan transisi Cut atau Fade 300 ms.
@@ -125,23 +127,23 @@ server.
 - Port: HTTP + WebSocket `/ws` di **TCP 45678**, mDNS di **UDP 5353**, media
   WebRTC lewat port UDP dinamis.
 
-| Gejala | Penyebab umum | Solusi |
-|---|---|---|
-| Server tidak muncul di daftar | Router dengan AP/Client Isolation, firewall memblokir UDP 5353, atau Wi-Fi tamu | Input alamat manual `IP:45678`; matikan isolation; izinkan firewall |
-| Tersambung tapi video tidak tampil | Firewall memblokir UDP untuk `media_server.exe`, atau isolation | Izinkan aplikasi di firewall (installer sudah melakukannya); coba mode TCP only + TURN |
-| HP sering putus / ke data seluler | Wi-Fi tanpa internet | Matikan data seluler atau pilih "Tetap terhubung" |
-| Emulator Android tidak melihat server | Emulator tidak menerima mDNS dari host | Input manual `10.0.2.2:45678` |
-| PIN ditolak terus | Salah 5× | Tunggu lockout 5 menit |
-| Relay only gagal | TURN belum dipasang | Pasang coturn, lihat di bawah |
+| Gejala                                | Penyebab umum                                                                   | Solusi                                                                                 |
+| ------------------------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Server tidak muncul di daftar         | Router dengan AP/Client Isolation, firewall memblokir UDP 5353, atau Wi-Fi tamu | Input alamat manual `IP:45678`; matikan isolation; izinkan firewall                  |
+| Tersambung tapi video tidak tampil    | Firewall memblokir UDP untuk `media_server.exe`, atau isolation               | Izinkan aplikasi di firewall (installer sudah melakukannya); coba mode TCP only + TURN |
+| HP sering putus / ke data seluler     | Wi-Fi tanpa internet                                                            | Matikan data seluler atau pilih "Tetap terhubung"                                      |
+| Emulator Android tidak melihat server | Emulator tidak menerima mDNS dari host                                          | Input manual `10.0.2.2:45678`                                                        |
+| PIN ditolak terus                     | Salah 5×                                                                       | Tunggu lockout 5 menit                                                                 |
+| Relay only gagal                      | TURN belum dipasang                                                             | Pasang coturn, lihat di bawah                                                          |
 
 Mode transport (halaman **Jaringan**, lalu **Terapkan ke perangkat aktif**):
 
-| Mode | Kapan dipakai | Butuh TURN |
-|---|---|---|
-| Auto (default) | Hampir selalu; UDP dulu, TCP/relay cadangan | Tidak |
-| UDP only | LAN bersih, latensi terendah | Tidak |
-| TCP only | Firewall memblokir UDP | Ya (TURN `?transport=tcp`) agar andal |
-| Relay only | Uji TURN atau NAT ketat | Ya |
+| Mode           | Kapan dipakai                               | Butuh TURN                              |
+| -------------- | ------------------------------------------- | --------------------------------------- |
+| Auto (default) | Hampir selalu; UDP dulu, TCP/relay cadangan | Tidak                                   |
+| UDP only       | LAN bersih, latensi terendah                | Tidak                                   |
+| TCP only       | Firewall memblokir UDP                      | Ya (TURN `?transport=tcp`) agar andal |
+| Relay only     | Uji TURN atau NAT ketat                     | Ya                                      |
 
 TURN bersifat opsional. Konfigurasi coturn siap pakai (port 3478, relay
 49160–49200) ada di [`infra/coturn/`](infra/coturn/README.md). Detail mode
@@ -234,20 +236,20 @@ done
 
 ### Dokumen
 
-| No | Dokumen |
-|---|---|
-| 01 | [Requirement & scope](docs/01-requirements.md) |
-| 02 | [Arsitektur & diagram](docs/02-architecture.md) |
-| 03 | [Protokol WebSocket](docs/03-protocol.md) |
-| 04 | [Struktur kode](docs/04-code-structure.md) |
-| 05 | [Konfigurasi platform & permission](docs/05-platform-config.md) |
-| 06 | [Streaming & kualitas](docs/06-streaming-quality.md) |
-| 07 | [Mode transport](docs/07-transport-modes.md) |
-| 08 | [Desain Stage](docs/08-stage-design.md) |
-| 09 | [Desain UI](docs/09-ui-design.md) |
-| 10 | [Rencana pengujian](docs/10-testing.md) |
-| 11 | [Roadmap](docs/11-roadmap.md) |
-| 12 | [Checklist uji manual & performa](docs/12-manual-test-checklist.md) |
+| No | Dokumen                                                                |
+| -- | ---------------------------------------------------------------------- |
+| 01 | [Requirement &amp; scope](docs/01-requirements.md)                      |
+| 02 | [Arsitektur &amp; diagram](docs/02-architecture.md)                     |
+| 03 | [Protokol WebSocket](docs/03-protocol.md)                               |
+| 04 | [Struktur kode](docs/04-code-structure.md)                              |
+| 05 | [Konfigurasi platform &amp; permission](docs/05-platform-config.md)     |
+| 06 | [Streaming &amp; kualitas](docs/06-streaming-quality.md)                |
+| 07 | [Mode transport](docs/07-transport-modes.md)                            |
+| 08 | [Desain Stage](docs/08-stage-design.md)                                 |
+| 09 | [Desain UI](docs/09-ui-design.md)                                       |
+| 10 | [Rencana pengujian](docs/10-testing.md)                                 |
+| 11 | [Roadmap](docs/11-roadmap.md)                                           |
+| 12 | [Checklist uji manual &amp; performa](docs/12-manual-test-checklist.md) |
 
 ### Alur kerja
 
@@ -293,8 +295,7 @@ lengkap ada di [`CLAUDE.md`](CLAUDE.md).
 ## Status
 
 Progres lengkap, penyimpangan dari rencana, dan catatan ada di
-[`TODO.md`](TODO.md). Server: 148 test, remote: 58 test, semua lulus; `flutter
-analyze` bersih di kedua app.
+[`TODO.md`](TODO.md). Server: 148 test, remote: 58 test, semua lulus; `flutter analyze` bersih di kedua app.
 
 Belum diverifikasi di perangkat asli:
 

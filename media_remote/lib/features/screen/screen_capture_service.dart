@@ -1,24 +1,30 @@
 import 'package:flutter/services.dart';
 
+/// Mode berbagi media yang menentukan tipe foreground service Android.
+enum MediaShareMode { screen, camera, mic }
+
 /// Jembatan ke `ScreenCaptureService.kt` (Android foreground service).
 ///
-/// Android 10+ (+ wajib di Android 14+) mensyaratkan foreground service
-/// bertipe `mediaProjection` **aktif sebelum** capture layar dimulai.
-class ScreenCaptureService {
-  const ScreenCaptureService();
+/// Foreground service menjaga proses tetap hidup selama HP berbagi media,
+/// sehingga WebSocket + WebRTC **tidak terputus saat aplikasi masuk
+/// background** (layar mati / tombol home). Tipe service disesuaikan mode:
+/// layar (`mediaProjection`), kamera (`camera`), atau mic (`microphone`).
+///
+/// Android 10+ mewajibkan foreground service aktif sebelum capture layar, dan
+/// Android 14+ mewajibkan tipe yang benar untuk kamera/mic di background.
+class MediaForegroundService {
+  const MediaForegroundService();
 
   static const MethodChannel _channel = MethodChannel('nsvc/screen');
 
-  /// Aktifkan foreground service + notifikasi "Berbagi layar".
+  /// Aktifkan foreground service + notifikasi sesuai [mode].
   Future<bool> start({
-    String title = 'Berbagi layar',
-    String text = 'Layar sedang dikirim ke NSVC Server',
+    required MediaShareMode mode,
     bool withMic = false,
   }) async {
     try {
       final ok = await _channel.invokeMethod<bool>('startService', {
-        'title': title,
-        'text': text,
+        'mode': mode.name,
         'withMic': withMic,
       });
       return ok ?? false;

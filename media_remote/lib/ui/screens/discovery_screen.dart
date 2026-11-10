@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/config/session_store.dart';
+import '../../core/database/server_dao.dart';
 import '../../features/discovery/discovered_server.dart';
 import '../../features/discovery/mdns_scanner.dart';
+import '../../features/signaling/connection_manager.dart';
 import '../../features/signaling/connection_state.dart';
 import '../../features/signaling/signaling_client.dart';
 import '../../features/pairing/pairing_qr.dart';
@@ -38,23 +40,55 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
     super.dispose();
   }
 
-  /// Auto-connect bila hanya ada satu server dan perangkat ini pernah pairing.
+  /// Auto-connect bila hanya ada satu server yang tersimpan dan pernah pairing.
   Future<void> _tryAutoConnect() async {
     if (_autoTried) return;
-    final servers = ref.read(discoveredServersProvider);
-    if (servers.length != 1) return;
+    final saved = await ref.read(savedServersProvider.future);
+    if (saved.length != 1) return;
 
     final session = ref.read(sessionStoreProvider);
     if (!await session.isPaired()) return;
 
-    final lastHost = await session.lastHost();
-    if (lastHost != null && lastHost != servers.first.host) return;
-
     _autoTried = true;
-    final pin = await session.lastPin() ?? '';
-    await _connect(servers.first, pin: pin);
+    await _connectSaved(saved.first, silent: true);
   }
 
+  /// Hubungkan ke PC tersimpan.
+  ///
+  /// [silent] = true → coba dengan PIN kosong dulu (server mungkin accept via
+  /// rememberPairing). Kalau gagal, tampilkan dialog PIN.
+  Future<void> _connectSaved(SavedServer server, {bool silent = false}) async {
+    final mgr = ref.read(connectionManagerProvider.notifier);
+
+    if (silent) {
+      final ok = await mgr.connect(
+        host: server.host,
+        port: server.port,
+        pin: '',
+      );
+      if (!ok && mounted) {
+        await _connectSaved(server, silent: false);
+      }
+      return;
+    }
+
+    final session = ref.read(sessionStoreProvider);
+    final initialName = await session.displayName();
+    if (!mounted) return;
+    final result = await showPairingDialog(
+      context,
+      initialName: initialName,
+      subtitle: 'Server ${server.name ?? server.host} (${server.host}:${server.port})\n'
+          'Masukkan PIN 4 digit yang tampil di server.',
+    );
+    if (result == null) return;
+    if (result.name.isNotEmpty) {
+      await ref.read(sessionStoreProvider).setDisplayName(result.name);
+    }
+    await mgr.connect(host: server.host, port: server.port, pin: result.pin);
+  }
+
+  /// Hubungkan ke server yang ditemukan mDNS (server baru).
   Future<void> _connect(DiscoveredServer server, {String? pin, String? name}) async {
     final client = ref.read(signalingClientProvider.notifier);
 
@@ -103,6 +137,13 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
     _connect(server);
   }
 
+  Future<void> _deleteSaved(SavedServer server) async {
+    if (server.id == null) return;
+    await ref.read(serverDaoProvider).deleteById(server.id!);
+    ref.invalidate(savedServersProvider);
+    _showSnack('${server.name ?? server.host} dihapus dari daftar tersimpan');
+  }
+
   void _showSnack(String message) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
@@ -113,6 +154,7 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
     final scan = ref.watch(mdnsScannerProvider);
     final servers = ref.watch(discoveredServersProvider);
     final connection = ref.watch(signalingClientProvider);
+    final savedAsync = ref.watch(savedServersProvider);
 
     ref.listen(signalingClientProvider, (prev, next) {
       if (next.phase == ConnectionPhase.failed && next.lastError != null) {
@@ -136,6 +178,36 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
           padding: const EdgeInsets.all(AppSpacing.lg),
           children: [
             _StatusCard(connection: connection),
+
+            // ── PC Tersimpan ──────────────────────────────────────────────
+            savedAsync.when(
+              data: (saved) {
+                if (saved.isEmpty) return const SizedBox.shrink();
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const SizedBox(height: AppSpacing.lg),
+                    Text(
+                      'PC Tersimpan',
+                      style: Theme.of(context)
+                          .textTheme
+                          .titleMedium
+                          ?.copyWith(color: AppColors.text),
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    ...saved.map((s) => _SavedServerTile(
+                          server: s,
+                          onTap: () => _connectSaved(s),
+                          onDelete: () => _deleteSaved(s),
+                        )),
+                  ],
+                );
+              },
+              loading: () => const SizedBox.shrink(),
+              error: (e, _) => const SizedBox.shrink(),
+            ),
+
+            // ── Ditemukan di Jaringan ─────────────────────────────────────
             const SizedBox(height: AppSpacing.lg),
             Text(
               'Server di jaringan',
@@ -171,6 +243,8 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
                     server: s,
                     onTap: () => _connect(s),
                   )),
+
+            // ── Hubungkan Manual ──────────────────────────────────────────
             const SizedBox(height: AppSpacing.xl),
             Text(
               'Hubungkan manual',
@@ -254,6 +328,68 @@ class _StatusCard extends StatelessWidget {
               Text('retry ${connection.nextRetrySeconds}s',
                   style: const TextStyle(color: AppColors.warning, fontSize: 12)),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Tile untuk PC tersimpan di SQLite — bisa di-swipe untuk hapus.
+class _SavedServerTile extends StatelessWidget {
+  const _SavedServerTile({
+    required this.server,
+    required this.onTap,
+    required this.onDelete,
+  });
+
+  final SavedServer server;
+  final VoidCallback onTap;
+  final VoidCallback onDelete;
+
+  String _formatLastConnected(DateTime? dt) {
+    if (dt == null) return '';
+    final diff = DateTime.now().difference(dt);
+    if (diff.inMinutes < 60) return '${diff.inMinutes} menit lalu';
+    if (diff.inHours < 24) return '${diff.inHours} jam lalu';
+    return '${diff.inDays} hari lalu';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final lastConnected = _formatLastConnected(server.lastConnectedAt);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+      child: Dismissible(
+        key: ValueKey('saved_${server.host}_${server.port}'),
+        direction: DismissDirection.endToStart,
+        background: Container(
+          alignment: Alignment.centerRight,
+          padding: const EdgeInsets.only(right: AppSpacing.lg),
+          decoration: BoxDecoration(
+            color: AppColors.onAir,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: const Icon(Icons.delete_outline, color: Colors.white),
+        ),
+        confirmDismiss: (_) async {
+          onDelete();
+          return false; // FutureProvider sudah direfresh — Dismissible tidak perlu hapus widget
+        },
+        child: Card(
+          child: ListTile(
+            leading: const Icon(Icons.computer, color: AppColors.accent),
+            title: Text(
+              server.name ?? server.host,
+              style: const TextStyle(color: AppColors.text),
+            ),
+            subtitle: Text(
+              '${server.host}:${server.port}'
+              '${lastConnected.isNotEmpty ? '  •  $lastConnected' : ''}',
+              style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
+            ),
+            trailing: const Icon(Icons.chevron_right, color: AppColors.textSecondary),
+            onTap: onTap,
+          ),
         ),
       ),
     );

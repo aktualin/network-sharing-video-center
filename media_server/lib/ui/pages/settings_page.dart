@@ -97,12 +97,6 @@ class SettingsPage extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               ToggleSwitch(
-                checked: cfg.autoApproveShowRequest,
-                onChanged: (v) => ctl.mutate((x) => x.copyWith(autoApproveShowRequest: v)),
-                content: const Text('Setujui otomatis permintaan tampil (isi slot kosong Program)'),
-              ),
-              const SizedBox(height: AppSpacing.s),
-              ToggleSwitch(
                 checked: cfg.autoFill,
                 onChanged: (v) => ctl.mutate((x) => x.copyWith(autoFill: v)),
                 content: const Text('Isi slot kosong otomatis saat HP mulai share'),

@@ -41,3 +41,5 @@ coverage/
 # Installer Windows (B12.3): hasil build & redistributable tidak di-commit
 installer/Output/
 installer/redist/
+graphify-out
+docs

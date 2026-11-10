@@ -2,8 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_remote/core/config/session_store.dart';
+import 'package:media_remote/core/database/server_dao.dart';
 import 'package:media_remote/features/discovery/discovered_server.dart';
 import 'package:media_remote/features/discovery/mdns_scanner.dart';
+import 'package:media_remote/features/signaling/connection_manager.dart';
+import 'package:media_remote/features/signaling/connection_state.dart';
+import 'package:media_remote/features/signaling/signaling_client.dart';
 import 'package:media_remote/ui/screens/discovery_screen.dart';
 
 /// Scanner palsu: hasil tetap, tanpa mDNS sungguhan.
@@ -25,18 +29,51 @@ class _FakeScanner extends MdnsScanner {
   Future<void> stop() async {}
 }
 
-Future<_FakeScanner> _pump(WidgetTester tester, List<DiscoveredServer> servers) async {
+/// ConnectionManager palsu: tidak melakukan koneksi sungguhan.
+class _FakeConnectionManager extends ConnectionManager {
+  @override
+  ConnectionManagerState build() {
+    ref.keepAlive();
+    return const ConnectionManagerState();
+  }
+
+  @override
+  Future<bool> connect({
+    required String host,
+    required int port,
+    required String pin,
+    String? savedToken,
+  }) async =>
+      false;
+}
+
+Future<_FakeScanner> _pump(
+  WidgetTester tester,
+  List<DiscoveredServer> servers, {
+  List<SavedServer> savedServers = const [],
+}) async {
   final scanner = _FakeScanner(servers);
   await tester.pumpWidget(ProviderScope(
     overrides: [
       mdnsScannerProvider.overrideWith(() => scanner),
       sessionStoreProvider.overrideWithValue(SessionStore(MemorySessionBackend())),
       deviceIdProvider.overrideWith((ref) async => 'hp-uji'),
+      savedServersProvider.overrideWith((_) async => savedServers),
+      connectionManagerProvider.overrideWith(_FakeConnectionManager.new),
+      signalingClientProvider.overrideWith(() => _FakeSignalingClient()),
     ],
     child: const MaterialApp(home: DiscoveryScreen()),
   ));
   await tester.pumpAndSettle();
   return scanner;
+}
+
+class _FakeSignalingClient extends SignalingClient {
+  @override
+  SignalingStatus build() {
+    ref.keepAlive();
+    return const SignalingStatus();
+  }
 }
 
 void main() {

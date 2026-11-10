@@ -85,19 +85,28 @@ lib/
 lib/
 ├── main.dart
 ├── core/
-│   ├── protocol/protocol.dart        SALINAN identik dari server
+│   ├── protocol/protocol.dart        shim: export 'package:nsvc_shared/...'
 │   ├── config/session_store.dart     shared_preferences: deviceId, lastServer, pin, name
+│   ├── database/
+│   │   ├── server_dao.dart           SQLite: tabel saved_servers (v2)
+│   │   └── session_migration.dart    migrasi v1 (SharedPreferences) → v2 (SQLite), sekali
 │   └── logger/app_logger.dart
 ├── features/
 │   ├── discovery/
 │   │   ├── mdns_scanner.dart
 │   │   └── discovered_server.dart
 │   ├── signaling/
-│   │   ├── signaling_client.dart     WS, hello, reconnect backoff, dispatcher
+│   │   ├── connection_manager.dart   ORCHESTRATOR: Map<serverId, ServerConnection> (v2)
+│   │   ├── server_connection.dart    satu koneksi WS: channel, token, handler
+│   │   ├── signaling_client.dart     wrapper backward-compat atas ConnectionManager
+│   │   ├── remote_config.dart        config per server (ICE, transport, profil)
 │   │   └── connection_state.dart
 │   ├── webrtc/
-│   │   ├── rtc_sender.dart           pc, tracks, offer, replaceTrack
-│   │   ├── rtc_stats.dart            parser getStats (identik di server), stats tiap 2 s dari RtcSender
+│   │   ├── peer_session_manager.dart ORCHESTRATOR: Map<serverId, PeerSession> (v2)
+│   │   ├── peer_session.dart        satu RTCPeerConnection + offer/answer/ice
+│   │   ├── rtc_sender.dart           wrapper backward-compat atas PeerSessionManager
+│   │   ├── talkback_receiver.dart    talkback_offer/answer/ice → audio server→HP (v2)
+│   │   ├── rtc_stats.dart            parser getStats (identik di server), stats tiap 2 s
 │   │   ├── quality_applier.dart      quality_request → target setParameters
 │   │   └── ice_filter.dart
 │   ├── screen/screen_capture_service.dart   MethodChannel ke Kotlin foreground service
@@ -108,17 +117,29 @@ lib/
 └── ui/
     ├── theme/app_theme.dart
     ├── screens/
-    │   ├── discovery_screen.dart
+    │   ├── discovery_screen.dart     layar 1: PC tersimpan + mDNS + scan QR
     │   ├── pairing_dialog.dart
-    │   ├── home_screen.dart
+    │   ├── dashboard_screen.dart     layar 2: idle / preview share (menggantikan home_screen)
     │   ├── upload_screen.dart
     │   ├── youtube_screen.dart
     │   └── studio_screen.dart
     └── widgets/
         ├── stage_banner.dart
         ├── connection_bar.dart
-        └── local_preview.dart
+        ├── local_preview.dart
+        └── server_list_sheet.dart    sheet daftar PC + disconnect + window command (v2)
 ```
+
+**Perubahan v2 pada remote:**
+
+- `signaling_client.dart` dan `rtc_sender.dart` **tidak** lagi menyimpan logika sendiri —
+  keduanya wrapper tipis. Logika pindah ke `ConnectionManager` / `PeerSessionManager`.
+- `ConnectionManager` dan `PeerSessionManager` saling/react: server yang baru
+  terhubung langsung menerima stream yang sedang aktif.
+- `peer_session_manager.dart` punya `adaptiveWidth`/`adaptiveHeight` (fungsi murni,
+  bisa diuji tanpa WebRTC native) yang menurunkan resolusi saat jumlah PC tujuan bertambah.
+- `setResolution()` di `PeerSessionManager` menerapkan constraint lokal **dan**
+  mengirim `resolution_request` ke semua server (arah R→S).
 
 ## Provider Utama (server)
 
