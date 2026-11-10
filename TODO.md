@@ -716,4 +716,62 @@ Tahap 0 ──→ Tahap 1 ──→ Tahap 2 ──→ Tahap 3 ──→ Tahap 4 
 ```
 
 Tiap tahap menghasilkan app yang bisa dijalankan dan diuji. Total estimasi: **9–12 sesi kerja**.
-(base) dandiramdani@Dandis-MacBook-Air ~ %
+
+---
+
+## Sesi 11 Nov 2026 — Windows, audio banyak PC, navigasi HP
+
+Lima fase dikerjakan berurutan. Semua diverifikasi dengan `flutter analyze` +
+`flutter test` per paket.
+
+### Fase A — Layar hitam server (selesai)
+
+Akar masalah dan perbaikan:
+
+| Akar masalah | Perbaikan |
+|---|---|
+| `StageSync.onSourceAdded` memanggil `OutputManager.enable()` pada **setiap** sumber; dengan satu monitor jendela dipindah ke layar itu sendiri → dashboard hilang, terlihat hitam | `OutputManager.autoEnable()` hanya membuka output bila ada **≥2 monitor**; satu monitor tetap menampilkan dashboard |
+| `enable()` membuka fullscreen walau Program kosong | `programHasContent` guard + log "Output ditolak: Program masih kosong" |
+| `OutputManager._log` memanggil `ref.read` setelah provider dibuang → `UnmountedRefException` (penyebab 2 test `youtube_wallpaper_test` gagal) | logger di-cache saat `build()`, `ref.mounted` dicek setelah setiap `await` |
+| `OutputView` hanya kanvas hitam saat Program kosong | placeholder "Program kosong / Belum ada sumber di layar ini" |
+| `main.dart:_setupWindow()` tanpa penanganan error | try/catch per langkah; kegagalan acrylic/window_manager tidak lagi memblokir `runApp` |
+| Restore dari HP tidak keluar dari mode output | `WindowCommandHandler` menonaktifkan output lebih dulu saat `restore` |
+| `_OutputToggle` RenderFlex overflow (2 test gagal) | command bar memakai `SingleChildScrollView` horizontal + `maxWidth` |
+
+### Fase B — Share mikrofon berdiri sendiri dihapus (selesai)
+
+- `shared/lib/src/protocol.dart`: `StreamKind.mic` dan `ContentType.mic` dihapus. **Perubahan protokol** — `docs/03-protocol.md` dan kedua `test/protocol_test.dart` (server + remote, tetap identik) diperbarui pada perubahan yang sama. Test baru: `stream_started` dengan `kind: "mic"` ditolak, `StreamKind.values == [screen, camera]`.
+- Remote: tombol **Mikrofon** dihapus, `startMic()` dihapus dari `PeerSessionManager` dan `RtcSender`, `MediaShareMode.mic` dihapus, mode `mic` di `ScreenCaptureService.kt` dihapus, `capabilities.mic` tidak dikirim lagi.
+- Server: `contentTypeOf`, `stage_actions`, `ConnectedDevice`, `DevicesPage`, `QualityManager` tidak lagi menangani mic.
+- **Yang tetap ada:** audio mikrofon sebagai track tambahan pada share layar/kamera (`withMic`), foreground service tipe `microphone` untuk kasus itu, dan talkback server→HP.
+
+### Fase C — Suara berkas di setiap PC (selesai)
+
+- Upload dari HP memang sudah dikirim ke **semua** PC, tetapi berkas tidak pernah ditampilkan → tidak ada suara. Sekarang `UploadService` di server memanggil `_autoShow` (pola yang sama dengan YouTube/Web): berkas langsung masuk Program + output, sehingga tiap PC memutar salinannya sendiri.
+- `RemoteFile` menyimpan `serverId`; tombol **Minta tampil** memakai `ShowRequestNotifier.sendTo(serverId, ...)` karena setiap PC memberi `fileId` berbeda.
+- Mixer audio server kini juga mengatur berkas (`SlotPlayerPool.activeSourceIds` + `setSourceVolume`), bukan hanya renderer WebRTC.
+
+### Fase D — Bottom navigation HP (selesai)
+
+- `MainNavScreen` baru: 5 tab — **Daftar PC, Bagikan, Kontrol Studio, Media, Pengaturan**. Tab awal Bagikan.
+- `DashboardScreen` dipecah: isinya menjadi `ShareScreen` (tab Bagikan); kerangka (ConnectionBar, nav, PopScope, wakelock, lifecycle) pindah ke `MainNavScreen`.
+- Tab **Daftar PC** (`ServersScreen`) memindahkan isi `ServerListSheet` menjadi layar penuh.
+- Tab **Media** (`MediaScreen`) menggabungkan sub-tab File dan YouTube & Web (`UploadScreen`/`LinkScreen` dapat mode `embedded`).
+- Tab **Pengaturan** (`SettingsScreen`): resolusi, skala output, mikrofon saat berbagi, putuskan semua PC, info versi.
+- Bottom nav **tetap tampil saat berbagi**; tombol Stop ada di tab Bagikan. Back: snackbar saat berbagi, kembali ke tab Bagikan dari tab lain.
+
+### Fase E — Windows hardening (selesai)
+
+- `_applyWindowsEffect()` memakai rantai fallback **mica → acrylic → solid** dengan try/catch per efek. Mica hanya dicoba pada build ≥ 22000; efek yang gagal tidak lagi meninggalkan jendela transparan/hitam.
+- `_setupWindow()` tidak lagi melempar bila `waitUntilReadyToShow` gagal (jendela tetap di-`show`).
+- Verifikasi build Windows tetap lewat CI (`build windows`); checklist manual baru ada di `docs/12` bagian **W/A/S/N**.
+
+### Status test
+
+| Paket | Sebelum | Sesudah |
+|---|---|---|
+| `media_remote` | 160 lulus | **163 lulus, 0 gagal** (+`main_nav_test.dart`) |
+| `media_server` | 198 lulus, 4 gagal | **209 lulus, 0 gagal** (+`output_manager_test.dart`, +auto-show upload) |
+
+Dokumen diperbarui: `docs/01` (aktor & FR-20, batasan mic), `docs/03` (enum, `hello`, catatan v2),
+`docs/09` (MainNav 5 tab), `docs/10` (test & checklist rilis), `docs/12` (checklist Windows/audio/black screen/nav).

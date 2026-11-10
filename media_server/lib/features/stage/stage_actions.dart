@@ -56,8 +56,9 @@ class _StageActions implements ContentStageActions {
   }
 }
 
-final contentStageActionsProvider =
-    Provider<ContentStageActions>((ref) => _StageActions(ref));
+final contentStageActionsProvider = Provider<ContentStageActions>(
+  (ref) => _StageActions(ref),
+);
 
 /// Daftar sumber yang bisa ditarik ke slot stage (live, file, YouTube).
 class StageSourceItem {
@@ -82,28 +83,31 @@ final stageSourceItemsProvider = Provider<List<StageSourceItem>>((ref) {
   final items = <StageSourceItem>[];
 
   for (final source in live.values) {
-    items.add(StageSourceItem(
-      sourceId: source.sourceId,
-      title: source.deviceId,
-      subtitle: source.kind.name,
-      type: switch (source.kind) {
-        StreamKind.screen => ContentType.screen,
-        StreamKind.camera => ContentType.camera,
-        StreamKind.mic => ContentType.mic,
-      },
-      isLive: true,
-    ));
+    items.add(
+      StageSourceItem(
+        sourceId: source.sourceId,
+        title: source.deviceId,
+        subtitle: source.kind.name,
+        type: switch (source.kind) {
+          StreamKind.screen => ContentType.screen,
+          StreamKind.camera => ContentType.camera,
+        },
+        isLive: true,
+      ),
+    );
   }
 
   for (final c in content.values) {
     if (c.isLive) continue;
-    items.add(StageSourceItem(
-      sourceId: c.id,
-      title: c.title,
-      subtitle: c.type.name,
-      type: c.type,
-      isLive: false,
-    ));
+    items.add(
+      StageSourceItem(
+        sourceId: c.id,
+        title: c.title,
+        subtitle: c.type.name,
+        type: c.type,
+        isLive: false,
+      ),
+    );
   }
 
   items.sort((a, b) => a.title.compareTo(b.title));

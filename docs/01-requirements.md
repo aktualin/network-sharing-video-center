@@ -7,7 +7,7 @@ Network Sharing Video Center (NSVC): `media_server` (Flutter desktop, Windows ta
 | Aktor | Perangkat | Peran |
 |---|---|---|
 | Operator | PC server (atau HP dengan role `operator`) | Mengatur Stage, perangkat, jaringan |
-| Sumber (source) | HP/tablet Android | Share layar/kamera/mic/file/YouTube, minta tampil |
+| Sumber (source) | HP/tablet Android | Share layar/kamera/file/YouTube, minta tampil |
 | Penonton | TV/monitor | Hanya melihat output Program |
 
 ## Functional Requirements
@@ -26,7 +26,7 @@ Network Sharing Video Center (NSVC): `media_server` (Flutter desktop, Windows ta
 - **FR-14** Token sesi dipakai untuk otorisasi HTTP (`Authorization: Bearer`).
 
 ### Streaming
-- **FR-20** Remote dapat mengirim kamera (depan/belakang), mic, dan layar via WebRTC.
+- **FR-20** Remote dapat mengirim kamera (depan/belakang) dan layar via WebRTC. Audio mikrofon boleh ikut sebagai track tambahan pada share layar/kamera, tetapi **tidak ada share mikrofon berdiri sendiri** (tombol mic dihapus).
 - **FR-21** Satu `RTCPeerConnection` per perangkat; satu perangkat boleh mengirim beberapa track (`streamId` berbeda).
 - **FR-22** Ganti kamera dan kamera↔layar memakai `replaceTrack` tanpa renegosiasi penuh bila memungkinkan.
 - **FR-23** Remote mengirim `stream_started`/`stream_stop` beserta `streamId`, `kind`, resolusi.
@@ -118,7 +118,7 @@ Network Sharing Video Center (NSVC): `media_server` (Flutter desktop, Windows ta
 ## Batasan Platform
 
 - Android minSdk 24 (default Flutter 3.47, diputuskan 10 Nov 2026; sebelumnya 23); share layar membutuhkan Android 10+ dan foreground service tipe `mediaProjection` (Android 14+ wajib).
-- Audio sistem Android saat share layar tidak didukung `flutter_webrtc` secara stabil → hanya mic di v1.
+- Audio sistem Android saat share layar tidak didukung `flutter_webrtc` secara stabil → hanya audio mikrofon yang bisa ikut pada share layar/kamera.
 - macOS dipakai untuk pengujian; acrylic tidak tersedia → fallback solid. Wallpaper hanya simulasi.
 - Windows membutuhkan Visual Studio Build Tools (Desktop C++) untuk build lokal; firewall harus mengizinkan TCP 45678-45697 dan UDP.
 - Emulator Android tidak menerima mDNS dari host → gunakan IP manual `10.0.2.2:45678`.

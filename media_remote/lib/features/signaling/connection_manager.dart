@@ -32,10 +32,14 @@ class ConnectionManagerState {
 
   /// True bila ada setidaknya satu koneksi yang connected atau reconnecting.
   bool get hasActive => connections.values.any(
-      (s) => s.phase == ConnectionPhase.connected || s.phase == ConnectionPhase.reconnecting);
+    (s) =>
+        s.phase == ConnectionPhase.connected ||
+        s.phase == ConnectionPhase.reconnecting,
+  );
 
-  int get connectedCount =>
-      connections.values.where((s) => s.phase == ConnectionPhase.connected).length;
+  int get connectedCount => connections.values
+      .where((s) => s.phase == ConnectionPhase.connected)
+      .length;
 
   /// State koneksi pertama (untuk backward compat dengan UI single-server).
   SignalingStatus? get primary =>
@@ -44,11 +48,10 @@ class ConnectionManagerState {
   ConnectionManagerState copyWith({
     Map<String, SignalingStatus>? connections,
     Map<String, RemoteConfig>? configs,
-  }) =>
-      ConnectionManagerState(
-        connections: connections ?? this.connections,
-        configs: configs ?? this.configs,
-      );
+  }) => ConnectionManagerState(
+    connections: connections ?? this.connections,
+    configs: configs ?? this.configs,
+  );
 }
 
 /// Mengelola banyak `ServerConnection` sekaligus.
@@ -213,15 +216,19 @@ class ConnectionManager extends Notifier<ConnectionManagerState> {
   }
 
   void _onStageState(ServerConnection conn, SignalMessage msg) {
-    ref.read(stageSnapshotProvider.notifier).apply(StageSnapshot.fromMessage(msg));
+    ref
+        .read(stageSnapshotProvider.notifier)
+        .apply(StageSnapshot.fromMessage(msg));
   }
 
   void _onStageSnapshot(ServerConnection conn, SignalMessage msg) {
-    ref.read(studioSnapshotProvider.notifier).apply(StudioSnapshot.fromMessage(msg));
+    ref
+        .read(studioSnapshotProvider.notifier)
+        .apply(StudioSnapshot.fromMessage(msg));
   }
 
   void _onFileUploaded(ServerConnection conn, SignalMessage msg) {
-    ref.read(remoteFilesProvider.notifier).apply(msg);
+    ref.read(remoteFilesProvider.notifier).apply(msg, serverId: conn.serverId);
   }
 
   void _onShowResponse(ServerConnection conn, SignalMessage msg) {
@@ -231,15 +238,17 @@ class ConnectionManager extends Notifier<ConnectionManagerState> {
   Future<void> _saveServer(ServerConnection conn) async {
     try {
       final dao = ref.read(serverDaoProvider);
-      await dao.upsert(SavedServer(
-        host: conn.host,
-        port: conn.port,
-        name: conn.serverName,
-        pin: null, // Tidak simpan PIN di database
-        sessionToken: conn.sessionToken,
-        lastConnectedAt: DateTime.now(),
-        createdAt: DateTime.now(),
-      ));
+      await dao.upsert(
+        SavedServer(
+          host: conn.host,
+          port: conn.port,
+          name: conn.serverName,
+          pin: null, // Tidak simpan PIN di database
+          sessionToken: conn.sessionToken,
+          lastConnectedAt: DateTime.now(),
+          createdAt: DateTime.now(),
+        ),
+      );
       // Simpan juga ke session store (backward compat).
       await _session.saveServer(host: conn.host, port: conn.port);
       await _session.setPaired(true);
@@ -260,4 +269,6 @@ class ConnectionManager extends Notifier<ConnectionManagerState> {
 }
 
 final connectionManagerProvider =
-    NotifierProvider<ConnectionManager, ConnectionManagerState>(ConnectionManager.new);
+    NotifierProvider<ConnectionManager, ConnectionManagerState>(
+      ConnectionManager.new,
+    );

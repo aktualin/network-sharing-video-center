@@ -15,23 +15,29 @@ class OutputView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(stageControllerProvider);
     final cfg = ref.watch(configValueProvider);
+    final empty = state.program.filledCount == 0;
 
     return ColoredBox(
       color: Colors.black,
       child: Stack(
         children: [
-          Center(
-            child: AspectRatio(
-              aspectRatio: 16 / 9,
-              child: StageCanvas(
-                bus: state.program,
-                viewKey: 'output',
-                isProgram: true,
-                showBorder: false,
-                showLabels: cfg.labelsOnOutput,
+          if (empty)
+            // Program belum berisi apa pun: tampilkan petunjuk, bukan layar
+            // hitam tanpa konteks sama sekali.
+            const Center(child: _EmptyProgramHint())
+          else
+            Center(
+              child: AspectRatio(
+                aspectRatio: 16 / 9,
+                child: StageCanvas(
+                  bus: state.program,
+                  viewKey: 'output',
+                  isProgram: true,
+                  showBorder: false,
+                  showLabels: cfg.labelsOnOutput,
+                ),
               ),
             ),
-          ),
           // Kontrol keluar + petunjuk kembali ke dashboard.
           Positioned(
             right: AppSpacing.l,
@@ -51,6 +57,30 @@ class OutputView extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _EmptyProgramHint extends StatelessWidget {
+  const _EmptyProgramHint();
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Icon(FluentIcons.t_v_monitor, size: 48, color: Color(0xFF3A3A3A)),
+        const SizedBox(height: AppSpacing.m),
+        Text(
+          'Program kosong',
+          style: TextStyle(color: Color(0xFFA0A0A0), fontSize: 20),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          'Belum ada sumber di layar ini',
+          style: TextStyle(color: Color(0xFF6E6E6E), fontSize: 13),
+        ),
+      ],
     );
   }
 }

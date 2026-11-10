@@ -57,11 +57,11 @@ const referenceHeight = 1080;
 /// `auto` tidak mengunci apa pun — server yang memutuskan lewat
 /// QualityManager.
 double presetScaleDown(ResolutionPreset preset) => switch (preset) {
-      ResolutionPreset.p480 => referenceHeight / 480,
-      ResolutionPreset.p720 => referenceHeight / 720,
-      ResolutionPreset.p1080 => 1.0,
-      ResolutionPreset.auto => 1.0,
-    };
+  ResolutionPreset.p480 => referenceHeight / 480,
+  ResolutionPreset.p720 => referenceHeight / 720,
+  ResolutionPreset.p1080 => 1.0,
+  ResolutionPreset.auto => 1.0,
+};
 
 /// Ubah `scaleDown` dari server (relatif terhadap 1080p) menjadi faktor yang
 /// relatif terhadap capture lokal HP.
@@ -93,8 +93,7 @@ double serverScaleToCapture({
 double effectiveScaleDown({
   required double serverScaleDown,
   required double userScaleDown,
-}) =>
-    serverScaleDown > userScaleDown ? serverScaleDown : userScaleDown;
+}) => serverScaleDown > userScaleDown ? serverScaleDown : userScaleDown;
 
 /// Rencana perubahan ukuran capture untuk satu perangkat.
 ///
@@ -135,21 +134,12 @@ class CapturePlan {
 ///   user diterapkan lewat encoder.
 /// - **Layar**: preset tidak bisa mengubah ukuran MediaProjection, jadi
 ///   preset dan zoom sama-sama diterapkan lewat encoder.
-/// - **Mikrofon**: tidak ada video, jadi tidak ada perubahan apa pun.
 CapturePlan planCapture({
   required StreamKind kind,
   required ResolutionPreset preset,
   required CaptureScale scale,
   required int pcCount,
 }) {
-  if (kind == StreamKind.mic) {
-    return CapturePlan(
-      preset: preset,
-      scale: scale,
-      encoderScaleDown: 1.0,
-    );
-  }
-
   final w = adaptiveWidth(pcCount, preset);
   final h = adaptiveHeight(pcCount, preset);
 
@@ -180,10 +170,9 @@ Map<String, dynamic> videoConstraints({
   required int height,
   int frameRate = 30,
   String? facingMode,
-}) =>
-    {
-      'width': {'ideal': width},
-      'height': {'ideal': height},
-      'frameRate': {'ideal': frameRate},
-      'facingMode': ?facingMode,
-    };
+}) => {
+  'width': {'ideal': width},
+  'height': {'ideal': height},
+  'frameRate': {'ideal': frameRate},
+  'facingMode': ?facingMode,
+};

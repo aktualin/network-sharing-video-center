@@ -32,8 +32,8 @@ Pesan tanpa salah satu field wajib (`v`, `type`, `id`, `payload`) → `error {co
 |---|---|
 | `Role` | `source`, `operator` |
 | `StageStatus` | `on_air`, `preview`, `standby` |
-| `StreamKind` | `screen`, `camera`, `mic` |
-| `ContentType` | `screen`, `camera`, `mic`, `file`, `image`, `youtube`, `web` |
+| `StreamKind` | `screen`, `camera` |
+| `ContentType` | `screen`, `camera`, `file`, `image`, `youtube`, `web` |
 | `QualityProfile` | `low`, `medium`, `high` |
 | `TransportMode` | `auto`, `udp_only`, `tcp_only`, `relay_only` |
 | `Transition` | `cut`, `fade` |
@@ -88,10 +88,15 @@ Arah: `R→S` remote ke server, `S→R` server ke remote, `↔` dua arah.
 ```json
 { "pin": "4821", "deviceId": "a1b2…", "name": "Tablet Budi", "model": "Samsung SM-T510",
   "osVersion": "Android 14", "appVersion": "1.0.0",
-  "capabilities": { "screen": true, "camera": true, "mic": true, "h264": true } }
+  "capabilities": { "screen": true, "camera": true, "file": true, "h264": true } }
 ```
 Validasi: `pin` kosong atau 4 digit; `deviceId` 8–64 char; `name` 1–40 char; `capabilities` boolean map.
 `deviceId` dibangkitkan sekali di remote (UUID) dan disimpan di `shared_preferences`; stabil antar sesi.
+
+> **Catatan (v2):** tidak ada lagi `StreamKind.mic` / `ContentType.mic` —
+> berbagi mikrofon sebagai sumber terpisah dihapus. Track audio mikrofon
+> tetap boleh ikut pada stream `screen`/`camera` (lihat `stream_started`
+> `hasAudio`). `capabilities` tidak lagi mengirim `"mic"`.
 
 `pin` kosong berarti remote **tidak** mengirim PIN: server hanya menerima lewat
 pairing memory (`rememberPairing`, 24 jam, lihat bagian "Pairing PIN" di bawah).

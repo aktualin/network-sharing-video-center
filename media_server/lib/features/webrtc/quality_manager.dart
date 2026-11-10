@@ -26,7 +26,12 @@ class NetworkAdaptation {
   Map<String, QualityProfile> get caps => Map.unmodifiable(_cap);
 
   /// Masukkan satu sampel stats; true bila cap perangkat berubah.
-  bool sample(String deviceId, {double? lossPct, int? rttMs, QualityProfile? current}) {
+  bool sample(
+    String deviceId, {
+    double? lossPct,
+    int? rttMs,
+    QualityProfile? current,
+  }) {
     if (lossPct == null) return false;
     if (lossPct > badLossPct) {
       _good[deviceId] = 0;
@@ -113,11 +118,18 @@ class QualityManager {
       }
       final now = DateTime.now();
       final last = _lastSampleAt[d.deviceId];
-      if (last != null && now.difference(last) < const Duration(milliseconds: 1800)) continue;
+      if (last != null &&
+          now.difference(last) < const Duration(milliseconds: 1800)) {
+        continue;
+      }
       _lastSampleAt[d.deviceId] = now;
       final current = _profileOfDevice(d.deviceId);
-      if (_network.sample(d.deviceId,
-          lossPct: d.packetLoss, rttMs: d.rtcRttMs, current: current)) {
+      if (_network.sample(
+        d.deviceId,
+        lossPct: d.packetLoss,
+        rttMs: d.rtcRttMs,
+        current: current,
+      )) {
         changed = true;
         final cap = _network.caps[d.deviceId];
         _log.info(
@@ -156,10 +168,7 @@ class QualityManager {
   void evaluate() {
     final cfg = ref.read(configValueProvider);
     final live = ref.read(liveSourcesProvider);
-    final liveIds = live.values
-        .where((s) => s.kind != StreamKind.mic)
-        .map((s) => s.sourceId)
-        .toList();
+    final liveIds = live.values.map((s) => s.sourceId).toList();
 
     final caps = <String, QualityProfile>{};
     for (final id in liveIds) {

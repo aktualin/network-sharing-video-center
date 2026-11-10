@@ -13,6 +13,8 @@ import '../../core/network/signaling_hub.dart';
 import '../../core/network/ws_connection.dart';
 import '../../core/protocol/protocol.dart';
 import '../content/content_registry.dart';
+import '../output/output_manager.dart';
+import '../stage/stage_actions.dart';
 import 'file_store.dart';
 
 /// Hasil autentikasi bearer token.
@@ -31,8 +33,8 @@ class _AuthResult {
   const _AuthResult.ok(this.connection) : status = _AuthStatus.ok;
 
   const _AuthResult.unauthorized()
-      : status = _AuthStatus.unauthorized,
-        connection = null;
+    : status = _AuthStatus.unauthorized,
+      connection = null;
 
   const _AuthResult.forbidden(this.connection) : status = _AuthStatus.forbidden;
 
@@ -68,7 +70,9 @@ class UploadRegistry extends Notifier<Map<String, StoredFile>> {
 }
 
 final uploadRegistryProvider =
-    NotifierProvider<UploadRegistry, Map<String, StoredFile>>(UploadRegistry.new);
+    NotifierProvider<UploadRegistry, Map<String, StoredFile>>(
+      UploadRegistry.new,
+    );
 
 /// Folder upload di dalam folder data aplikasi.
 final uploadDirProvider = FutureProvider<Directory>((ref) async {
@@ -98,14 +102,32 @@ class UploadService {
     // Router hanya menerima handler dengan argumen path.
   }
 
+  /// Auto-show berkas di Program (pola YouTube/Web).
+  ///
+  /// Remote mengunggah berkas ke **semua** PC yang terhubung, jadi setiap PC
+  /// menyimpan salinannya sendiri dengan `fileId` sendiri. Menampilkan berkas
+  /// di Program membuat tiap PC memutar salinannya → suara file terdengar di
+  /// setiap komputer, bukan hanya di PC tempat operator menekan tombol.
+  void _autoShow(String sourceId) {
+    try {
+      ref.read(contentStageActionsProvider).showInProgram(sourceId);
+      ref.read(outputManagerProvider.notifier).autoEnable();
+    } catch (e) {
+      _log.warn(LogSource.upload, 'gagal auto-show berkas: $e');
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // Autentikasi
   // ---------------------------------------------------------------------------
 
   /// Token mentah dari header Authorization.
   String _tokenOf(Request request) {
-    final header = request.headers['authorization'] ?? request.headers['Authorization'];
-    if (header == null || !header.toLowerCase().startsWith('bearer ')) return '';
+    final header =
+        request.headers['authorization'] ?? request.headers['Authorization'];
+    if (header == null || !header.toLowerCase().startsWith('bearer ')) {
+      return '';
+    }
     return header.substring(7).trim();
   }
 
@@ -114,7 +136,9 @@ class UploadService {
     final token = _tokenOf(request);
     if (token.isEmpty) return const _AuthResult.unauthorized();
     final conn = _hub.byToken(token);
-    if (conn == null || conn.deviceId == null) return const _AuthResult.unauthorized();
+    if (conn == null || conn.deviceId == null) {
+      return const _AuthResult.unauthorized();
+    }
     if (requireOperator && conn.role != Role.operator) {
       return _AuthResult.forbidden(conn);
     }
@@ -250,21 +274,29 @@ class UploadService {
     );
 
     ref.read(uploadRegistryProvider.notifier).add(stored);
-    ref.read(contentRegistryProvider.notifier).addFile(
+    ref
+        .read(contentRegistryProvider.notifier)
+        .addFile(
           fileId: stored.id,
           type: stored.type,
           title: stored.name,
           size: stored.size,
           thumbnailUrl: '/api/files/${stored.id}',
         );
-    _hub.broadcast(SignalMessage.fileUploaded(
-      fileId: stored.id,
-      name: stored.name,
-      size: stored.size,
-      type: stored.type,
-      uploaderDeviceId: stored.uploaderDeviceId,
-    ));
-    _log.info(LogSource.upload, 'file diterima: ${stored.name} (${stored.size} byte)');
+    _autoShow(stored.sourceId);
+    _hub.broadcast(
+      SignalMessage.fileUploaded(
+        fileId: stored.id,
+        name: stored.name,
+        size: stored.size,
+        type: stored.type,
+        uploaderDeviceId: stored.uploaderDeviceId,
+      ),
+    );
+    _log.info(
+      LogSource.upload,
+      'file diterima: ${stored.name} (${stored.size} byte)',
+    );
 
     return Response.ok(
       jsonEncode({
@@ -283,10 +315,7 @@ class UploadService {
     if (auth.status != _AuthStatus.ok) return _unauthorized(auth);
     final files = ref.read(uploadRegistryProvider.notifier).sorted();
     return Response.ok(
-      jsonEncode({
-        'ok': true,
-        'files': files.map((f) => f.toJson()).toList(),
-      }),
+      jsonEncode({'ok': true, 'files': files.map((f) => f.toJson()).toList()}),
       headers: {'content-type': 'application/json'},
     );
   }
@@ -314,7 +343,9 @@ class UploadService {
     return Response.ok(
       file.openRead(),
       headers: {
-        'content-type': stored.type == ContentType.image ? 'image/*' : 'application/octet-stream',
+        'content-type': stored.type == ContentType.image
+            ? 'image/*'
+            : 'application/octet-stream',
         'content-length': '${file.lengthSync()}',
       },
     );

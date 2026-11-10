@@ -43,6 +43,10 @@ class SlotPlayerPool extends Notifier<int> {
 
   int get activeCount => _entries.length;
 
+  /// sourceId yang sedang diputar (dari player yang aktif).
+  Set<String> get activeSourceIds =>
+      _entries.values.map((e) => e.sourceId).toSet();
+
   /// Ambil (atau buat) player untuk [viewKey] yang memutar [path].
   Future<VideoController?> acquire({
     required String viewKey,
@@ -58,7 +62,10 @@ class SlotPlayerPool extends Notifier<int> {
     }
 
     if (_entries.length >= maxPlayers) {
-      _log.warn(LogSource.player, 'pool player penuh ($maxPlayers), slot "$viewKey" ditolak');
+      _log.warn(
+        LogSource.player,
+        'pool player penuh ($maxPlayers), slot "$viewKey" ditolak',
+      );
       return null;
     }
 
@@ -121,5 +128,6 @@ class SlotPlayerPool extends Notifier<int> {
   }
 }
 
-final slotPlayerPoolProvider =
-    NotifierProvider<SlotPlayerPool, int>(SlotPlayerPool.new);
+final slotPlayerPoolProvider = NotifierProvider<SlotPlayerPool, int>(
+  SlotPlayerPool.new,
+);

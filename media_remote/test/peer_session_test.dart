@@ -6,12 +6,13 @@ import 'package:media_remote/features/webrtc/peer_session_manager.dart';
 import 'package:media_remote/features/webrtc/rtc_sender.dart';
 
 ProviderContainer _container() => ProviderContainer(
-      overrides: [
-        sessionStoreProvider
-            .overrideWithValue(SessionStore(MemorySessionBackend())),
-        deviceIdProvider.overrideWith((ref) async => 'test-device'),
-      ],
-    );
+  overrides: [
+    sessionStoreProvider.overrideWithValue(
+      SessionStore(MemorySessionBackend()),
+    ),
+    deviceIdProvider.overrideWith((ref) async => 'test-device'),
+  ],
+);
 
 void main() {
   // stop() memakai MethodChannel foreground service; binding harus siap.
@@ -28,12 +29,15 @@ void main() {
       expect(s.resolutionPreset, ResolutionPreset.auto);
     });
 
-    test('isCamera / isMic mengikuti jenis stream', () {
-      expect(const PeerSessionManagerState(kind: StreamKind.camera).isCamera,
-          true);
-      expect(const PeerSessionManagerState(kind: StreamKind.mic).isMic, true);
-      expect(const PeerSessionManagerState(kind: StreamKind.screen).isCamera,
-          false);
+    test('isCamera mengikuti jenis stream', () {
+      expect(
+        const PeerSessionManagerState(kind: StreamKind.camera).isCamera,
+        true,
+      );
+      expect(
+        const PeerSessionManagerState(kind: StreamKind.screen).isCamera,
+        false,
+      );
     });
 
     test('copyWith mengganti field yang diberikan, sisanya dipertahankan', () {
@@ -84,10 +88,13 @@ void main() {
       final c = _container();
       addTearDown(c.dispose);
 
-      c.read(peerSessionManagerProvider.notifier)
+      c
+          .read(peerSessionManagerProvider.notifier)
           .setResolutionPreset(ResolutionPreset.p1080);
-      expect(c.read(peerSessionManagerProvider).resolutionPreset,
-          ResolutionPreset.p1080);
+      expect(
+        c.read(peerSessionManagerProvider).resolutionPreset,
+        ResolutionPreset.p1080,
+      );
     });
 
     test('stop() mengembalikan state ke tidak aktif', () async {
@@ -109,8 +116,10 @@ void main() {
       final mgr = c.read(peerSessionManagerProvider.notifier);
       mgr.setResolutionPreset(ResolutionPreset.p480);
       await mgr.stop();
-      expect(c.read(peerSessionManagerProvider).resolutionPreset,
-          ResolutionPreset.p480);
+      expect(
+        c.read(peerSessionManagerProvider).resolutionPreset,
+        ResolutionPreset.p480,
+      );
     });
 
     test('setMicEnabled tanpa stream aktif tidak error', () async {
@@ -121,13 +130,18 @@ void main() {
       expect(c.read(peerSessionManagerProvider).micEnabled, true);
     });
 
-    test('switchCamera tanpa stream kamera aktif mengembalikan false', () async {
-      final c = _container();
-      addTearDown(c.dispose);
+    test(
+      'switchCamera tanpa stream kamera aktif mengembalikan false',
+      () async {
+        final c = _container();
+        addTearDown(c.dispose);
 
-      final ok = await c.read(peerSessionManagerProvider.notifier).switchCamera();
-      expect(ok, false);
-    });
+        final ok = await c
+            .read(peerSessionManagerProvider.notifier)
+            .switchCamera();
+        expect(ok, false);
+      },
+    );
   });
 
   group('RtcSenderState (wrapper backward-compat)', () {
@@ -151,9 +165,9 @@ void main() {
       expect(sender.transportLabel, 'UDP host');
     });
 
-    test('isCamera / isMic mengikuti jenis stream', () {
+    test('isCamera mengikuti jenis stream', () {
       expect(const RtcSenderState(kind: StreamKind.camera).isCamera, true);
-      expect(const RtcSenderState(kind: StreamKind.mic).isMic, true);
+      expect(const RtcSenderState(kind: StreamKind.screen).isCamera, false);
     });
 
     test('copyWith mempertahankan field lain', () {

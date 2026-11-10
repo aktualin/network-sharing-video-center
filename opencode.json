@@ -1,41 +1,38 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "model": "anthropic/bluepack-coding",
+  "plugins": [
+    {
+      "package": "@upstash/context7-opencode",
+      "options": {
+        "apiKey": "ctx7sk-39646ef6-d0d6-48bb-a7ff-4294b1e54e29"
+      }
+    }
+  ],
+  "mcp": {
+    "playwright": {
+      "type": "local",
+      "command": [
+        "npx",
+        "@playwright/mcp@latest"
+      ],
+      "enabled": true
+    }
+  },
+  "model": "bluepack/bluepack-coding",
   "default_agent": "build",
   "username": "Dandi",
   "providers": {
-    "anthropic": {
+    "bluepack": {
+      "name": "Bluepack AI",
+      "package": "@opencode/ai/providers/anthropic-compatible",
       "settings": {
-        "baseURL": "https://ai.bluepack.my.id/anthropic",
-        "apiKey": "bluepack_66fad6df65dba5d5029645d2d8aa321cf9c315730f6dfd63",
-        "transport": "http",
-        "headerTimeout": 60000,
-        "chunkTimeout": 600000,
-        "encoding": "none",
-        "compaction": {
-          "type": "summary"
-        },
-        "cache": {
-          "warming": true,
-          "ttl": "30m"
-        }
-      },
-      "headers": {
-        "X-Client": "opencode",
-        "X-User": "Dandi"
-      },
-      "body": {
-        "metadata": {
-          "source": "opencode",
-          "user": "Dandi"
-        }
+        "baseURL": "https://ai.bluepack.my.id/anthropic/v1",
+        "apiKey": "bluepack_66fad6df65dba5d5029645d2d8aa321cf9c315730f6dfd63"
       },
       "models": {
         "bluepack-coding": {
           "modelID": "bluepack-coding",
           "name": "Bluepack Coding Model",
-          "family": "custom",
-          "type": "chat",
           "capabilities": {
             "tools": true,
             "input": [
@@ -44,21 +41,11 @@
             ],
             "output": [
               "text"
-            ],
-            "temperature": true
+            ]
           },
           "limit": {
-            "context": 127000,
-            "output": 4096
-          },
-          "cost": {
-            "input": 3.0,
-            "output": 15.0,
-            "cache": 0.1
-          },
-          "settings": {
-            "maxTokens": 4096,
-            "temperature": 0.1
+            "context": 990000,
+            "output": 8192
           }
         }
       }
@@ -66,245 +53,19 @@
   },
   "agents": {
     "build": {
-      "description": "Agent untuk development dan coding tasks",
+      "description": "Agent untuk development",
       "mode": "primary",
-      "system": "You are an expert software engineer. Write clean, efficient, and well-documented code. Always explain your reasoning and suggest best practices.",
-      "model": "anthropic/bluepack-coding",
-      "permissions": [
-        {
-          "action": "edit",
-          "resource": "*",
-          "effect": "allow"
-        },
-        {
-          "action": "shell",
-          "resource": "*",
-          "effect": "ask"
-        }
-      ]
+      "system": "You are an expert software engineer.",
+      "model": "bluepack/bluepack-coding"
     },
     "debug": {
-      "description": "Agent khusus untuk debugging dan troubleshooting",
+      "description": "Agent untuk debugging",
       "mode": "primary",
-      "system": "You are a debugging expert. Analyze errors carefully, provide detailed explanations, and suggest fixes with code examples.",
-      "model": "anthropic/bluepack-coding",
-      "permissions": [
-        {
-          "action": "edit",
-          "resource": "*",
-          "effect": "allow"
-        },
-        {
-          "action": "shell",
-          "resource": "*",
-          "effect": "allow"
-        }
-      ]
-    },
-    "review": {
-      "description": "Agent untuk code review dan quality assurance",
-      "mode": "subagent",
-      "system": "You are a senior code reviewer. Focus on correctness, security, performance, and maintainability. Provide constructive feedback.",
-      "model": "anthropic/bluepack-coding",
-      "permissions": [
-        {
-          "action": "edit",
-          "resource": "*",
-          "effect": "deny"
-        },
-        {
-          "action": "shell",
-          "resource": "*",
-          "effect": "deny"
-        }
-      ]
-    },
-    "plan": {
-      "description": "Agent untuk architectural planning dan design",
-      "mode": "primary",
-      "system": "You are a software architect. Create comprehensive plans, design documents, and architectural decisions. Consider scalability, maintainability, and best practices.",
-      "model": "anthropic/bluepack-coding",
-      "permissions": [
-        {
-          "action": "edit",
-          "resource": "*.md",
-          "effect": "allow"
-        },
-        {
-          "action": "edit",
-          "resource": "*",
-          "effect": "ask"
-        }
-      ]
+      "system": "You are a debugging expert.",
+      "model": "bluepack/bluepack-coding"
     }
   },
-  "permissions": [
-    {
-      "action": "edit",
-      "resource": "*.{js,ts,jsx,tsx,py,java,go,rs,rb,php,c,cpp,h,hpp,md,json,yaml,yml}",
-      "effect": "allow"
-    },
-    {
-      "action": "shell",
-      "resource": "git push *",
-      "effect": "ask"
-    },
-    {
-      "action": "shell",
-      "resource": "git *",
-      "effect": "allow"
-    },
-    {
-      "action": "shell",
-      "resource": "npm *",
-      "effect": "allow"
-    },
-    {
-      "action": "shell",
-      "resource": "yarn *",
-      "effect": "allow"
-    },
-    {
-      "action": "shell",
-      "resource": "pnpm *",
-      "effect": "allow"
-    },
-    {
-      "action": "shell",
-      "resource": "rm -rf *",
-      "effect": "ask"
-    },
-    {
-      "action": "shell",
-      "resource": "sudo *",
-      "effect": "ask"
-    }
-  ],
-  "policies": [
-    {
-      "action": "provider.use",
-      "resource": "*",
-      "effect": "deny"
-    },
-    {
-      "action": "provider.use",
-      "resource": "anthropic",
-      "effect": "allow"
-    }
-  ],
   "shell": "/bin/bash",
   "formatter": true,
-  "media": {
-    "image": {
-      "auto_resize": true,
-      "max_width": 2000,
-      "max_height": 2000,
-      "max_base64_bytes": 5242880
-    }
-  },
-  "tool_output": {
-    "max_lines": 2000,
-    "max_bytes": 51200
-  },
-  "websearch": {
-    "provider": "random"
-  },
-  "mcp": {
-    "servers": {
-      "playwright": {
-        "type": "local",
-        "command": [
-          "bunx",
-          "@playwright/mcp"
-        ],
-        "timeout": 60000
-      },
-      "filesystem": {
-        "type": "local",
-        "command": [
-          "npx",
-          "-y",
-          "@modelcontextprotocol/server-filesystem",
-          "."
-        ],
-        "timeout": 30000
-      }
-    }
-  },
-  "compaction": {
-    "auto": true,
-    "keep": {
-      "tokens": 15000
-    },
-    "buffer": "15%"
-  },
-  "warming": {
-    "prompt": "Do not perform any work. Reply with exactly: OK",
-    "interval": "4 minutes",
-    "duration": "30 minutes"
-  },
-  "snapshots": true,
-  "watcher": {
-    "ignore": [
-      "dist/**",
-      "build/**",
-      "node_modules/**",
-      ".git/**",
-      "coverage/**",
-      "*.log",
-      ".env*"
-    ]
-  },
-  "skills": [
-    "./.opencode/skills",
-    "./skills"
-  ],
-  "commands": {
-    "review": {
-      "description": "Review perubahan code saat ini",
-      "template": "Review the current diff for correctness, performance, and missing tests. Provide specific feedback.",
-      "agent": "review"
-    },
-    "test": {
-      "description": "Generate unit tests untuk code saat ini",
-      "template": "Generate comprehensive unit tests for the current code. Include edge cases and error handling."
-    },
-    "explain": {
-      "description": "Jelaskan code atau konsep secara detail",
-      "template": "Explain the following code/concept in detail with examples and best practices."
-    },
-    "optimize": {
-      "description": "Optimasi code untuk performance",
-      "template": "Analyze the current code and suggest optimizations for performance, memory usage, and readability."
-    }
-  },
-  "instructions": [
-    "AGENTS.md",
-    "CONTRIBUTING.md",
-    "docs/guidelines/*.md"
-  ],
-  "references": {
-    "docs": {
-      "path": "./docs",
-      "description": "Project documentation and guides"
-    },
-    "api": {
-      "path": "./api-docs",
-      "description": "API documentation"
-    }
-  },
-  "worktree": {
-    "directory": "../worktrees"
-  },
-  "plugins": [],
-  "update": "notify",
-  "experimental": {
-    "todo": true,
-    "subagent_depth": 2,
-    "background_compaction": true,
-    "image_generate": {
-      "model": "anthropic/bluepack-coding"
-    },
-    "location_idle_timeout": "2 hours"
-  }
+  "update": "notify"
 }

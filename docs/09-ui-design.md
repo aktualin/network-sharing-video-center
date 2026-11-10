@@ -162,32 +162,47 @@ sebelum tersambung, lalu `DashboardScreen` setelahnya.
 └──────────────────────────────────────────┘
 ```
 
-### Dashboard (layar 2)
+### MainNav (layar 2)
 
 ```text
 ┌──────────────────────────────────────────┐
-│ ● 2 PC tersambung              [ PC ▾ ]   │  ← chip jumlah PC → ServerListSheet
-│ ┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓│
-│ ┃  ● ON AIR — kamu sedang tampil di layar ┃│  ← merah / oranye PREVIEW / abu STANDBY
-│ ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛│
+│ ● Studio PC — Terhubung    28 ms   OPERATOR│  ← ConnectionBar global
 │                                          │
-│ Resolusi: [Auto] [480p] [720p] [1080p]   │
+│              (isi tab aktif)             │
 │                                          │
-│ [ Share Layar ] [ Kamera ] [ Mic ]       │
-│ [ Kirim File  ] [ YouTube ]              │
-│ [ Minta Tampil ]  status: menunggu…      │
-│ (operator) [ Kontrol Studio ]            │
+├──────────────────────────────────────────┤
+│ Daftar PC  Bagikan  Studio  Media  ⚙     │  ← NavigationBar (5 tab)
 └──────────────────────────────────────────┘
 ```
 
-Saat sedang share, dashboard berubah ke mode **sharing**: preview lokal
-memenuhi layar, info transport (`UDP host · 2 PC`), tombol Ganti Kamera
-(bila kamera), dan tombol Stop. Tombol **back diblokir** selama share —
-muncul snackbar "Tekan Stop dulu".
+Setelah tersambung, aplikasi memakai satu kerangka dengan **lima tab**:
 
-`ServerListSheet` (bottom sheet) menampilkan daftar PC tersambung: status
-per PC, transport aktif, tombol **minimize/restore** (khusus operator) dan
-tombol putus. Ada juga tombol "Tambah PC" yang kembali ke Discovery.
+| Tab | Isi |
+|---|---|
+| **Daftar PC** | Semua PC tersambung: status per PC, transport aktif, role, tombol putus, tombol Tambah (→ Discovery) |
+| **Bagikan** | Share layar/kamera, pilihan resolusi & skala, banner stage, status permintaan tampil, tombol Stop |
+| **Kontrol Studio** | Operator stage: layout, TAKE, sumber, scene |
+| **Media** | Sub-tab **File** (upload) dan **YouTube & Web** (kirim link) |
+| **Pengaturan** | Resolusi/skala default, mikrofon saat berbagi, putuskan semua PC, info versi |
+
+Tab awal adalah **Bagikan** supaya aksi share langsung terlihat. Bottom
+navigation **tetap tampil saat sedang berbagi** agar operator bisa pindah ke
+Kontrol Studio atau Media tanpa menghentikan siaran; tombol **Stop** ada di
+tab Bagikan. Tombol back di tab lain kembali ke tab Bagikan; selama masih
+berbagi, back memunculkan snackbar "Tekan Stop di tab Bagikan sebelum keluar".
+
+Saat sedang share, tab Bagikan berubah ke mode **sharing**: preview lokal
+memenuhi area, info transport (`UDP host · 2 PC`), tombol Ganti Kamera
+(bila kamera), dan tombol Stop.
+
+`ServerListSheet` (bottom sheet) masih tersedia dari kartu jumlah PC di tab
+Bagikan: status per PC, transport aktif, tombol **minimize/restore** (khusus
+operator), dan tombol putus. Ada juga tombol "Tambah PC" yang kembali ke
+Discovery.
+
+Berbagi **mikrofon sebagai sumber terpisah sudah dihapus** (tidak ada tombol
+mic): audio mikrofon hanya ikut sebagai track pada share layar/kamera, diatur
+lewat Pengaturan → "Mikrofon saat berbagi".
 
 Talkback: indikator "Talkback aktif dari server" muncul di mode sharing
 saat server mengirim audio balik.

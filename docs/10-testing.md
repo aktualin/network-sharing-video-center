@@ -15,8 +15,9 @@ Langkah eksekusi dan lembar hasil uji manual: [`12-manual-test-checklist.md`](12
 | QualityManager | `test/quality_manager_test.dart` | main=high, kecil=low; budget 25 Mbps dengan 9 stream → total ≤ budget; hysteresis; loss>5% turun |
 | IceFilter | `test/ice_filter_test.dart` | parse protocol dari candidate string; udp_only buang tcp; tcp_only buang udp |
 | YouTube URL | `test/youtube_url_test.dart` | `watch?v=`, `youtu.be/`, `shorts/`, `embed/`, dengan query tambahan, invalid |
-| Upload | `test/upload_service_test.dart` | sanitasi nama (`../`, spasi, unicode); tolak ekstensi; tolak > 2 GB; 401 tanpa token; 403 DELETE non-operator |
+| Upload | `test/upload_service_test.dart` | sanitasi nama (`../`, spasi, unicode); tolak ekstensi; tolak > 2 GB; 401 tanpa token; 403 DELETE non-operator; **upload langsung auto-show di Program** |
 | Layout | `test/layout_test.dart` | semua rect dalam 0–1; grid3x3 9 slot; z-order pip |
+| OutputManager | `test/output_manager_test.dart` | `enable()` ditolak saat Program kosong; `autoEnable()` dilewati bila hanya 1 monitor; `programHasContent` mengikuti stage |
 
 ## Widget Test
 
@@ -30,6 +31,7 @@ Langkah eksekusi dan lembar hasil uji manual: [`12-manual-test-checklist.md`](12
 | `AppLogger` | `log()` dipanggil dari dalam `build()` → tidak melempar "Tried to modify a provider while the widget tree was building"; entri log tetap tercatat |
 | `YoutubeSlotView` | ganti sumber → pool player tidak diubah saat build; widget dibuang → `dispose()` tidak memakai `ref` |
 | `DiscoveryScreen` (remote) | daftar server; input IP manual; tombol connect |
+| `MainNavScreen` (remote) | 5 tab tampil (Daftar PC, Bagikan, Kontrol Studio, Media, Pengaturan); tab awal Bagikan; pindah tab menampilkan layar yang sesuai; tidak ada tombol Mikrofon |
 | `HomeScreen` (remote) | banner berubah warna/teks per `StageStatus` |
 | Widgets | `PingBadge` warna ambang 50/150; `OnAirBadge` 3 varian; `TransportChip` |
 
@@ -37,7 +39,7 @@ Langkah eksekusi dan lembar hasil uji manual: [`12-manual-test-checklist.md`](12
 
 | # | Remote | Server | Fokus |
 |---|---|---|---|
-| I1 | Emulator API 34 (IP manual 10.0.2.2) | macOS | pairing, kamera, mic, stats, Take single |
+| I1 | Emulator API 34 (IP manual 10.0.2.2) | macOS | pairing, kamera + audio mic, stats, Take single |
 | I2 | 1 tablet fisik | macOS | mDNS, share layar + foreground service, quality_request, show_request |
 | I3 | 4 HP | Windows | grid2x2, scene 1–3, mixer, file upload, YouTube |
 | I4 | 9 HP | Windows | grid3x3, budget bitrate, CPU/GPU, renderer pool, output fullscreen monitor 2 |
@@ -75,11 +77,15 @@ Target: NFR-01 < 300 ms; 9 stream CPU < 70 % di i5 gen 8.
 
 ## Checklist Rilis
 
-- [ ] `flutter analyze` bersih di kedua app
-- [ ] `flutter test` hijau di kedua app
+- [x] `flutter analyze` bersih di kedua app
+- [x] `flutter test` hijau di kedua app
 - [ ] I1–I4 lulus
 - [ ] F1–F12 lulus
 - [ ] Tabel performa terisi
 - [ ] APK split-per-abi terinstal di 2 vendor berbeda
 - [ ] Zip Windows berjalan di mesin bersih (WebView2 ada, DLL lengkap)
 - [ ] Installer menambah/menghapus aturan firewall
+- [ ] Windows 10 & 11: terbuka tanpa layar hitam (efek jendela fallback solid bila mica/acrylic gagal)
+- [ ] Server 1 monitor: share dari HP tidak menutupi dashboard dengan output fullscreen
+- [ ] File audio/video dari HP berbunyi di **setiap** PC yang terhubung
+- [ ] Bottom nav HP 5 tab, tetap tampil saat berbagi, tanpa tombol Mikrofon

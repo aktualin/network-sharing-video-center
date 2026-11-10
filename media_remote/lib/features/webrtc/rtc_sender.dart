@@ -30,7 +30,6 @@ class RtcSenderState {
   final String? transportLabel;
 
   bool get isCamera => kind == StreamKind.camera;
-  bool get isMic => kind == StreamKind.mic;
 
   RtcSenderState copyWith({
     bool? active,
@@ -42,17 +41,16 @@ class RtcSenderState {
     String? error,
     bool clearError = false,
     String? transportLabel,
-  }) =>
-      RtcSenderState(
-        active: active ?? this.active,
-        kind: kind ?? this.kind,
-        streamId: streamId ?? this.streamId,
-        cameraFront: cameraFront ?? this.cameraFront,
-        micEnabled: micEnabled ?? this.micEnabled,
-        negotiating: negotiating ?? this.negotiating,
-        error: clearError ? null : (error ?? this.error),
-        transportLabel: transportLabel ?? this.transportLabel,
-      );
+  }) => RtcSenderState(
+    active: active ?? this.active,
+    kind: kind ?? this.kind,
+    streamId: streamId ?? this.streamId,
+    cameraFront: cameraFront ?? this.cameraFront,
+    micEnabled: micEnabled ?? this.micEnabled,
+    negotiating: negotiating ?? this.negotiating,
+    error: clearError ? null : (error ?? this.error),
+    transportLabel: transportLabel ?? this.transportLabel,
+  );
 
   /// Konversi dari [PeerSessionManagerState].
   static RtcSenderState fromManagerState(PeerSessionManagerState s) =>
@@ -90,8 +88,6 @@ class RtcSender extends Notifier<RtcSenderState> {
   Future<bool> startCamera({bool front = true, bool withMic = true}) =>
       _mgr.startCamera(front: front, withMic: withMic);
 
-  Future<bool> startMic() => _mgr.startMic();
-
   Future<bool> startScreen({bool withMic = false}) =>
       _mgr.startScreen(withMic: withMic);
 
@@ -102,4 +98,6 @@ class RtcSender extends Notifier<RtcSenderState> {
   Future<void> setMicEnabled(bool enabled) => _mgr.setMicEnabled(enabled);
 }
 
-final rtcSenderProvider = NotifierProvider<RtcSender, RtcSenderState>(RtcSender.new);
+final rtcSenderProvider = NotifierProvider<RtcSender, RtcSenderState>(
+  RtcSender.new,
+);

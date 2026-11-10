@@ -1,17 +1,17 @@
 import 'package:flutter/services.dart';
 
 /// Mode berbagi media yang menentukan tipe foreground service Android.
-enum MediaShareMode { screen, camera, mic }
+enum MediaShareMode { screen, camera }
 
 /// Jembatan ke `ScreenCaptureService.kt` (Android foreground service).
 ///
 /// Foreground service menjaga proses tetap hidup selama HP berbagi media,
 /// sehingga WebSocket + WebRTC **tidak terputus saat aplikasi masuk
 /// background** (layar mati / tombol home). Tipe service disesuaikan mode:
-/// layar (`mediaProjection`), kamera (`camera`), atau mic (`microphone`).
+/// layar (`mediaProjection`) atau kamera (`camera`).
 ///
-/// Android 10+ mewajibkan foreground service aktif sebelum capture layar, dan
-/// Android 14+ mewajibkan tipe yang benar untuk kamera/mic di background.
+/// Audio mikrofon tidak lagi punya mode sendiri — mikrofon hanya ikut
+/// sebagai track tambahan pada berbagi layar/kamera.
 class MediaForegroundService {
   const MediaForegroundService();
 
@@ -29,7 +29,9 @@ class MediaForegroundService {
       });
       return ok ?? false;
     } on PlatformException catch (e) {
-      throw ScreenCaptureException('Gagal memulai foreground service: ${e.message}');
+      throw ScreenCaptureException(
+        'Gagal memulai foreground service: ${e.message}',
+      );
     } on MissingPluginException {
       throw const ScreenCaptureException(
         'Foreground service tidak tersedia di platform ini',

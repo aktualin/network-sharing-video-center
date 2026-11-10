@@ -71,7 +71,8 @@ class StageSync {
       );
 
       final cache = _cache[device.deviceId];
-      final changed = cache == null ||
+      final changed =
+          cache == null ||
           cache.status != info.status ||
           cache.programKey != _key(info.programSlots) ||
           cache.previewKey != _key(info.previewSlots);
@@ -83,15 +84,20 @@ class StageSync {
         previewKey: _key(info.previewSlots),
       );
 
-      _hub.send(device.deviceId, SignalMessage.stageState(
-        status: info.status,
-        layoutId: state.program.layoutId,
-        slots: info.programSlots,
-        previewSlots: info.previewSlots,
-      ));
+      _hub.send(
+        device.deviceId,
+        SignalMessage.stageState(
+          status: info.status,
+          layoutId: state.program.layoutId,
+          slots: info.programSlots,
+          previewSlots: info.previewSlots,
+        ),
+      );
 
       // Perbarui badge di halaman Perangkat & Konten.
-      ref.read(deviceRegistryProvider.notifier).setStageStatus(device.deviceId, info.status);
+      ref
+          .read(deviceRegistryProvider.notifier)
+          .setStageStatus(device.deviceId, info.status);
     }
 
     // Kirim snapshot penuh ke HP operator.
@@ -114,19 +120,19 @@ class StageSync {
     if (videoIds.isEmpty) controller.onSourceAdded(sourceId);
     broadcast(ref.read(stageControllerProvider));
     // Otomatis fullscreen saat ada sumber video (bisa di-Esc / diperkecil).
+    // Hanya bila ada monitor kedua — dengan satu monitor, dashboard
+    // operator ikut tertutup dan aplikasi terlihat hitam.
     if (videoIds.isNotEmpty) {
-      final output = ref.read(outputManagerProvider);
-      if (!output.active) {
-        unawaited(ref.read(outputManagerProvider.notifier).enable());
-      }
+      unawaited(ref.read(outputManagerProvider.notifier).autoEnable());
     }
   }
 
   /// ID semua sumber live yang punya video (layar/kamera), terurut stabil.
   List<String> _liveVideoSourceIds() {
     final live = ref.read(liveSourcesProvider);
-    final ids = live.values.where((s) => s.hasVideo).map((s) => s.sourceId).toList()
-      ..sort();
+    final ids =
+        live.values.where((s) => s.hasVideo).map((s) => s.sourceId).toList()
+          ..sort();
     return ids;
   }
 
@@ -218,8 +224,8 @@ DeviceStageInfo computeDeviceStage(
   final status = programSlots.isNotEmpty
       ? StageStatus.onAir
       : previewSlots.isNotEmpty
-          ? StageStatus.preview
-          : StageStatus.standby;
+      ? StageStatus.preview
+      : StageStatus.standby;
   return DeviceStageInfo(
     status: status,
     programSlots: programSlots,
@@ -229,7 +235,8 @@ DeviceStageInfo computeDeviceStage(
 
 class _DeviceStage {
   _DeviceStage({
-    required this.status,    required this.programKey,
+    required this.status,
+    required this.programKey,
     required this.previewKey,
   });
 

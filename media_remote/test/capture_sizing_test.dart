@@ -59,8 +59,9 @@ void main() {
     });
 
     test('frameRate default 30 dan bisa ditimpa', () {
-      expect(videoConstraints(width: 640, height: 480)['frameRate'],
-          {'ideal': 30});
+      expect(videoConstraints(width: 640, height: 480)['frameRate'], {
+        'ideal': 30,
+      });
       expect(
         videoConstraints(width: 640, height: 480, frameRate: 15)['frameRate'],
         {'ideal': 15},
@@ -105,10 +106,7 @@ void main() {
 
   group('effectiveScaleDown — gabungan permintaan server dan user', () {
     test('yang lebih agresif menang', () {
-      expect(
-        effectiveScaleDown(serverScaleDown: 1.0, userScaleDown: 2.0),
-        2.0,
-      );
+      expect(effectiveScaleDown(serverScaleDown: 1.0, userScaleDown: 2.0), 2.0);
       expect(
         effectiveScaleDown(serverScaleDown: 2.25, userScaleDown: 1.0),
         2.25,
@@ -116,10 +114,7 @@ void main() {
     });
 
     test('hanya satu pihak yang minta → faktor itu yang dipakai', () {
-      expect(
-        effectiveScaleDown(serverScaleDown: 1.0, userScaleDown: 1.0),
-        1.0,
-      );
+      expect(effectiveScaleDown(serverScaleDown: 1.0, userScaleDown: 1.0), 1.0);
     });
   });
 
@@ -221,17 +216,6 @@ void main() {
       );
       // (1080/720) * 2 = 3.0
       expect(plan.encoderScaleDown, closeTo(3.0, 1e-9));
-    });
-
-    test('mikrofon: tidak ada perubahan ukuran', () {
-      final plan = planCapture(
-        kind: StreamKind.mic,
-        preset: ResolutionPreset.p480,
-        scale: CaptureScale.half,
-        pcCount: 1,
-      );
-      expect(plan.reopenCapture, isFalse);
-      expect(plan.encoderScaleDown, 1.0);
     });
 
     test('auto: ukuran menyesuaikan jumlah PC tujuan', () {

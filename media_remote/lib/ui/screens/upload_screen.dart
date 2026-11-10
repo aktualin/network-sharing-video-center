@@ -11,7 +11,10 @@ import '../theme/app_theme.dart';
 ///
 /// Pilih file dengan file_picker, lalu upload multipart via HTTP Bearer.
 class UploadScreen extends ConsumerStatefulWidget {
-  const UploadScreen({super.key});
+  const UploadScreen({super.key, this.embedded = false});
+
+  /// True saat dipakai di dalam tab (tanpa Scaffold/AppBar sendiri).
+  final bool embedded;
 
   @override
   ConsumerState<UploadScreen> createState() => _UploadScreenState();
@@ -20,7 +23,16 @@ class UploadScreen extends ConsumerStatefulWidget {
 class _UploadScreenState extends ConsumerState<UploadScreen> {
   bool _picking = false;
 
-  static const _allowed = ['mp4', 'mkv', 'mov', 'jpg', 'jpeg', 'png', 'webp', 'mp3'];
+  static const _allowed = [
+    'mp4',
+    'mkv',
+    'mov',
+    'jpg',
+    'jpeg',
+    'png',
+    'webp',
+    'mp3',
+  ];
 
   /// [fromGallery] membuka pemilih foto/video galeri, bukan pemilih berkas.
   Future<void> _pickAndUpload({bool fromGallery = false}) async {
@@ -28,7 +40,9 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
     setState(() => _picking = true);
     try {
       final files = await FilePicker.pickFiles(
-        dialogTitle: fromGallery ? 'Pilih video/foto dari galeri' : 'Pilih file untuk dikirim',
+        dialogTitle: fromGallery
+            ? 'Pilih video/foto dari galeri'
+            : 'Pilih file untuk dikirim',
         type: fromGallery ? FileType.media : FileType.custom,
         allowedExtensions: fromGallery ? null : _allowed,
       );
@@ -39,7 +53,9 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
         _toast('File tidak bisa dibaca dari penyimpanan');
         return;
       }
-      final task = await ref.read(uploadServiceProvider).upload(path, name: file.name);
+      final task = await ref
+          .read(uploadServiceProvider)
+          .upload(path, name: file.name);
       if (!mounted) return;
       _toast(switch (task.status) {
         UploadStatus.done => 'Upload selesai: ${task.name}',
@@ -54,13 +70,56 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
   }
 
   void _toast(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
   Widget build(BuildContext context) {
     final queue = ref.watch(uploadQueueProvider);
     final files = ref.watch(remoteFilesProvider);
+
+    final body = ListView(
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      children: [
+        FilledButton.icon(
+          icon: const Icon(Icons.photo_library_outlined),
+          label: Text(_picking ? 'Membuka…' : 'Video / foto dari galeri'),
+          onPressed: _picking ? null : () => _pickAndUpload(fromGallery: true),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        OutlinedButton.icon(
+          icon: const Icon(Icons.folder_open_outlined),
+          label: const Text('Pilih berkas lain'),
+          onPressed: _picking ? null : _pickAndUpload,
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Text(
+          'Tipe: ${_allowed.join(', ')} — maksimal 2 GB per file.',
+          style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
+        ),
+        const SizedBox(height: AppSpacing.lg),
+        if (queue.isNotEmpty) ...[
+          const Text(
+            'Upload berjalan',
+            style: TextStyle(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          for (final task in queue) _TaskTile(task: task),
+          const SizedBox(height: AppSpacing.lg),
+        ],
+        if (files.isNotEmpty) ...[
+          const Text(
+            'File di server',
+            style: TextStyle(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          for (final f in files) _RemoteFileTile(file: f),
+        ],
+      ],
+    );
+
+    if (widget.embedded) return body;
 
     return Scaffold(
       appBar: AppBar(
@@ -73,45 +132,7 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
           ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(AppSpacing.lg),
-        children: [
-          FilledButton.icon(
-            icon: const Icon(Icons.photo_library_outlined),
-            label: Text(_picking ? 'Membuka…' : 'Video / foto dari galeri'),
-            onPressed: _picking ? null : () => _pickAndUpload(fromGallery: true),
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          OutlinedButton.icon(
-            icon: const Icon(Icons.folder_open_outlined),
-            label: const Text('Pilih berkas lain'),
-            onPressed: _picking ? null : _pickAndUpload,
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          Text(
-            'Tipe: ${_allowed.join(', ')} — maksimal 2 GB per file.',
-            style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          if (queue.isNotEmpty) ...[
-            const Text(
-              'Upload berjalan',
-              style: TextStyle(fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            for (final task in queue) _TaskTile(task: task),
-            const SizedBox(height: AppSpacing.lg),
-          ],
-          if (files.isNotEmpty) ...[
-            const Text(
-              'File di server',
-              style: TextStyle(fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            for (final f in files) _RemoteFileTile(file: f),
-          ],
-        ],
-      ),
+      body: body,
     );
   }
 }
@@ -173,6 +194,27 @@ class _RemoteFileTile extends ConsumerWidget {
 
   final RemoteFile file;
 
+  /// Kirim permintaan tampil ke PC yang benar.
+  ///
+  /// Berkas hasil upload di-broadcast tiap server dengan `fileId` sendiri,
+  /// jadi `file:<fileId>` hanya dikenal server pembuatnya.
+  void _requestShow(BuildContext context, WidgetRef ref) {
+    final notifier = ref.read(showRequestProvider.notifier);
+    final serverId = file.serverId;
+    final sent = serverId != null
+        ? notifier.sendTo(serverId, sourceId: file.sourceId, message: file.name)
+        : notifier.send(sourceId: file.sourceId, message: file.name);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          sent
+              ? 'Permintaan tampil dikirim ke operator'
+              : 'Belum terhubung ke server',
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isImage = file.type == ContentType.image;
@@ -186,16 +228,7 @@ class _RemoteFileTile extends ConsumerWidget {
           style: const TextStyle(fontSize: 11),
         ),
         trailing: TextButton(
-          onPressed: () {
-            final sent = ref
-                .read(showRequestProvider.notifier)
-                .send(sourceId: file.sourceId, message: file.name);
-            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-              content: Text(sent
-                  ? 'Permintaan tampil dikirim ke operator'
-                  : 'Belum terhubung ke server'),
-            ));
-          },
+          onPressed: () => _requestShow(context, ref),
           child: const Text('Minta tampil'),
         ),
       ),

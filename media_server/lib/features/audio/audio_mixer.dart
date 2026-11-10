@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../player/slot_player.dart';
 import '../webrtc/media_source.dart';
 import '../webrtc/renderer_pool.dart';
 
@@ -47,13 +48,12 @@ class AudioMixState {
     AudioMode? mode,
     Map<String, double>? volumes,
     Set<String>? muted,
-  }) =>
-      AudioMixState(
-        master: master ?? this.master,
-        mode: mode ?? this.mode,
-        volumes: volumes ?? this.volumes,
-        muted: muted ?? this.muted,
-      );
+  }) => AudioMixState(
+    master: master ?? this.master,
+    mode: mode ?? this.mode,
+    volumes: volumes ?? this.volumes,
+    muted: muted ?? this.muted,
+  );
 }
 
 /// Mixer audio (B8.2).
@@ -103,19 +103,28 @@ class AudioMixer extends Notifier<AudioMixState> {
 
   /// Terapkan volume satu sumber ke semua renderer-nya.
   void apply(String sourceId) {
-    ref
-        .read(rendererPoolProvider.notifier)
-        .setSourceVolume(sourceId, effectiveVolume(sourceId));
+    final volume = effectiveVolume(sourceId);
+    ref.read(rendererPoolProvider.notifier).setSourceVolume(sourceId, volume);
+    // Berkas lokal (video/audio) memakai media_kit, bukan renderer WebRTC.
+    ref.read(slotPlayerPoolProvider.notifier).setSourceVolume(sourceId, volume);
   }
 
-  /// Terapkan ke semua sumber live.
+  /// Terapkan ke semua sumber live dan berkas yang sedang diputar.
   void applyAll() {
     final pool = ref.read(rendererPoolProvider.notifier);
+    final players = ref.read(slotPlayerPoolProvider.notifier);
+    final seen = <String>{};
     for (final sourceId in ref.read(liveSourcesProvider).keys) {
+      seen.add(sourceId);
       pool.setSourceVolume(sourceId, effectiveVolume(sourceId));
+    }
+    for (final sourceId in players.activeSourceIds) {
+      if (!seen.add(sourceId)) continue;
+      players.setSourceVolume(sourceId, effectiveVolume(sourceId));
     }
   }
 }
 
-final audioMixerProvider =
-    NotifierProvider<AudioMixer, AudioMixState>(AudioMixer.new);
+final audioMixerProvider = NotifierProvider<AudioMixer, AudioMixState>(
+  AudioMixer.new,
+);

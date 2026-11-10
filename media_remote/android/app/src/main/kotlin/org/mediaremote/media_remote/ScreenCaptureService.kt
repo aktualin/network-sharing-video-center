@@ -12,13 +12,15 @@ import android.os.IBinder
 
 /**
  * Foreground service yang menjaga proses tetap hidup selama HP berbagi media
- * (layar, kamera, atau mikrofon). Tanpa ini, Android men-suspend proses saat
+ * (layar atau kamera). Tanpa ini, Android men-suspend proses saat
  * aplikasi masuk background sehingga WebSocket + WebRTC terputus.
  *
  * Tipe foreground service disesuaikan dengan mode:
  *  - screen -> MEDIA_PROJECTION (+ MICROPHONE bila mic ikut)
  *  - camera -> CAMERA           (+ MICROPHONE bila mic ikut)
- *  - mic    -> MICROPHONE
+ *
+ * Mikrofon tidak lagi punya mode sendiri; ia hanya ikut sebagai track
+ * tambahan pada berbagi layar/kamera.
  *
  * Di Android 14+ tipe wajib benar; mis. tipe CAMERA butuh izin CAMERA, tipe
  * MICROPHONE butuh RECORD_AUDIO. Nama kelas tetap `ScreenCaptureService` demi
@@ -31,7 +33,7 @@ class ScreenCaptureService : Service() {
         const val EXTRA_TITLE = "title"
         const val EXTRA_TEXT = "text"
         const val EXTRA_WITH_MIC = "withMic"
-        const val EXTRA_MODE = "mode" // screen | camera | mic
+        const val EXTRA_MODE = "mode" // screen | camera
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -62,11 +64,10 @@ class ScreenCaptureService : Service() {
     private fun serviceType(mode: String, withMic: Boolean): Int {
         var type = when (mode) {
             "camera" -> ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
-            "mic" -> ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
             else -> ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
         }
-        // Mic tambahan hanya untuk screen/camera; mode "mic" sudah MICROPHONE.
-        if (withMic && mode != "mic" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        // Mic tambahan hanya untuk screen/camera.
+        if (withMic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
         }
         return type
@@ -74,13 +75,11 @@ class ScreenCaptureService : Service() {
 
     private fun defaultTitle(mode: String): String = when (mode) {
         "camera" -> "Berbagi kamera"
-        "mic" -> "Berbagi mikrofon"
         else -> "Berbagi layar"
     }
 
     private fun defaultText(mode: String): String = when (mode) {
         "camera" -> "Kamera sedang dikirim ke NSVC Server"
-        "mic" -> "Audio mikrofon sedang dikirim ke NSVC Server"
         else -> "Layar sedang dikirim ke NSVC Server"
     }
 
@@ -103,7 +102,7 @@ class ScreenCaptureService : Service() {
             "Berbagi media",
             NotificationManager.IMPORTANCE_LOW
         )
-        channel.description = "Ditampilkan saat layar/kamera/mic dikirim ke NSVC Server"
+        channel.description = "Ditampilkan saat layar/kamera dikirim ke NSVC Server"
         manager.createNotificationChannel(channel)
     }
 

@@ -34,9 +34,11 @@ void main() {
   late FakeHub hub;
 
   Future<(DeviceRegistry, FakeHub)> setup() async {
-    final (c, _) = await testContainer(overrides: [
-      signalingHubProvider.overrideWith((ref) => hub = FakeHub(ref)),
-    ]);
+    final (c, _) = await testContainer(
+      overrides: [
+        signalingHubProvider.overrideWith((ref) => hub = FakeHub(ref)),
+      ],
+    );
     c.read(signalingHubProvider);
     return (c.read(deviceRegistryProvider.notifier), hub);
   }
@@ -66,27 +68,36 @@ void main() {
     expect(d.capabilities['camera'], isFalse);
   });
 
-  test('onPong menghitung rata-rata bergerak 5 sampel dan memotong riwayat 30', () async {
-    final (reg, _) = await setup();
-    reg.onConnected(conn('dev-00000001'), {}, displayName: 'A');
-    // RTT: 10,20,30,40,50,60,70 → window 5 terakhir = 30..70 → avg 50
-    for (final rtt in [10, 20, 30, 40, 50, 60, 70]) {
-      // Timestamp diambil saat pemanggilan supaya tidak mengukur waktu eksekusi test.
-      reg.onPong('dev-00000001', DateTime.now().millisecondsSinceEpoch - rtt);
-    }
-    final d = reg['dev-00000001']!;
-    expect(d.wsPingMs, inInclusiveRange(48, 52));
-    expect(d.pingHistory.length, 7);
-    for (var i = 0; i < 40; i++) {
-      reg.onPong('dev-00000001', DateTime.now().millisecondsSinceEpoch - 5);
-    }
-    expect(reg['dev-00000001']!.pingHistory.length, DeviceRegistry.historyLen);
-  });
+  test(
+    'onPong menghitung rata-rata bergerak 5 sampel dan memotong riwayat 30',
+    () async {
+      final (reg, _) = await setup();
+      reg.onConnected(conn('dev-00000001'), {}, displayName: 'A');
+      // RTT: 10,20,30,40,50,60,70 → window 5 terakhir = 30..70 → avg 50
+      for (final rtt in [10, 20, 30, 40, 50, 60, 70]) {
+        // Timestamp diambil saat pemanggilan supaya tidak mengukur waktu eksekusi test.
+        reg.onPong('dev-00000001', DateTime.now().millisecondsSinceEpoch - rtt);
+      }
+      final d = reg['dev-00000001']!;
+      expect(d.wsPingMs, inInclusiveRange(48, 52));
+      expect(d.pingHistory.length, 7);
+      for (var i = 0; i < 40; i++) {
+        reg.onPong('dev-00000001', DateTime.now().millisecondsSinceEpoch - 5);
+      }
+      expect(
+        reg['dev-00000001']!.pingHistory.length,
+        DeviceRegistry.historyLen,
+      );
+    },
+  );
 
   test('onPong RTT tidak masuk akal diabaikan', () async {
     final (reg, _) = await setup();
     reg.onConnected(conn('dev-00000001'), {}, displayName: 'A');
-    reg.onPong('dev-00000001', DateTime.now().millisecondsSinceEpoch + 5000); // negatif
+    reg.onPong(
+      'dev-00000001',
+      DateTime.now().millisecondsSinceEpoch + 5000,
+    ); // negatif
     expect(reg['dev-00000001']!.wsPingMs, isNull);
   });
 
@@ -94,8 +105,14 @@ void main() {
     final (reg, _) = await setup();
     reg.onConnected(conn('dev-00000001'), {}, displayName: 'A');
     reg.onStats('dev-00000001', {
-      'rttMs': 23, 'lossPct': 0.4, 'bitrateKbps': 1450, 'fps': 29,
-      'width': 1280, 'height': 720, 'transport': 'udp', 'candidateType': 'host',
+      'rttMs': 23,
+      'lossPct': 0.4,
+      'bitrateKbps': 1450,
+      'fps': 29,
+      'width': 1280,
+      'height': 720,
+      'transport': 'udp',
+      'candidateType': 'host',
     });
     final d = reg['dev-00000001']!;
     expect(d.rtcRttMs, 23);
@@ -107,35 +124,54 @@ void main() {
     expect(d.isRelay, isFalse);
   });
 
-  test('onDisconnected menandai offline dan membersihkan metrik transient', () async {
-    final (reg, _) = await setup();
-    reg.onConnected(conn('dev-00000001'), {}, displayName: 'A');
-    reg.onPong('dev-00000001', DateTime.now().millisecondsSinceEpoch - 10);
-    reg.setStageStatus('dev-00000001', StageStatus.onAir);
-    reg.onDisconnected('dev-00000001');
-    final d = reg['dev-00000001']!;
-    expect(d.online, isFalse);
-    expect(d.wsPingMs, isNull);
-    expect(d.stageStatus, StageStatus.standby);
-    expect(d.activeStreams, isEmpty);
-  });
+  test(
+    'onDisconnected menandai offline dan membersihkan metrik transient',
+    () async {
+      final (reg, _) = await setup();
+      reg.onConnected(conn('dev-00000001'), {}, displayName: 'A');
+      reg.onPong('dev-00000001', DateTime.now().millisecondsSinceEpoch - 10);
+      reg.setStageStatus('dev-00000001', StageStatus.onAir);
+      reg.onDisconnected('dev-00000001');
+      final d = reg['dev-00000001']!;
+      expect(d.online, isFalse);
+      expect(d.wsPingMs, isNull);
+      expect(d.stageStatus, StageStatus.standby);
+      expect(d.activeStreams, isEmpty);
+    },
+  );
 
   test('stream add/remove', () async {
     final (reg, _) = await setup();
     reg.onConnected(conn('dev-00000001'), {}, displayName: 'A');
-    reg.addStream('dev-00000001', const ActiveStream(streamId: 's1', kind: StreamKind.screen));
-    reg.addStream('dev-00000001', const ActiveStream(streamId: 's2', kind: StreamKind.mic));
-    reg.addStream('dev-00000001', const ActiveStream(streamId: 's1', kind: StreamKind.camera)); // ganti
+    reg.addStream(
+      'dev-00000001',
+      const ActiveStream(streamId: 's1', kind: StreamKind.screen),
+    );
+    reg.addStream(
+      'dev-00000001',
+      const ActiveStream(streamId: 's2', kind: StreamKind.camera),
+    );
+    reg.addStream(
+      'dev-00000001',
+      const ActiveStream(streamId: 's1', kind: StreamKind.camera),
+    ); // ganti
     expect(reg['dev-00000001']!.activeStreams.length, 2);
-    expect(reg['dev-00000001']!.activeStreams.firstWhere((s) => s.streamId == 's1').kind, StreamKind.camera);
+    expect(
+      reg['dev-00000001']!.activeStreams
+          .firstWhere((s) => s.streamId == 's1')
+          .kind,
+      StreamKind.camera,
+    );
     reg.removeStream('dev-00000001', 's1');
     expect(reg['dev-00000001']!.activeStreams.map((s) => s.streamId), ['s2']);
   });
 
   test('sortedDevicesProvider: online dulu lalu nama', () async {
-    final (c, _) = await testContainer(overrides: [
-      signalingHubProvider.overrideWith((ref) => hub = FakeHub(ref)),
-    ]);
+    final (c, _) = await testContainer(
+      overrides: [
+        signalingHubProvider.overrideWith((ref) => hub = FakeHub(ref)),
+      ],
+    );
     final reg = c.read(deviceRegistryProvider.notifier);
     reg.onConnected(conn('dev-0000000b'), {}, displayName: 'Zed');
     reg.onConnected(conn('dev-0000000a'), {}, displayName: 'Amy');
@@ -147,9 +183,11 @@ void main() {
   });
 
   test('rename & setRole mempersist ke config dan memperbarui state', () async {
-    final (c, _) = await testContainer(overrides: [
-      signalingHubProvider.overrideWith((ref) => hub = FakeHub(ref)),
-    ]);
+    final (c, _) = await testContainer(
+      overrides: [
+        signalingHubProvider.overrideWith((ref) => hub = FakeHub(ref)),
+      ],
+    );
     c.read(signalingHubProvider);
     final reg = c.read(deviceRegistryProvider.notifier);
     reg.onConnected(conn('dev-00000001'), {}, displayName: 'A');
@@ -157,23 +195,31 @@ void main() {
     expect(reg['dev-00000001']!.name, 'Tablet Kelas');
     await reg.setRole('dev-00000001', Role.operator);
     expect(reg['dev-00000001']!.role, Role.operator);
-    expect(hub.kicked, contains('dev-00000001')); // remote reconnect untuk role baru
+    expect(
+      hub.kicked,
+      contains('dev-00000001'),
+    ); // remote reconnect untuk role baru
     final cfg = c.read(configValueProvider);
     expect(cfg.deviceNames['dev-00000001'], 'Tablet Kelas');
     expect(cfg.operatorDevices, contains('dev-00000001'));
   });
 
   test('block menyimpan ke config, kick, dan menghapus dari daftar', () async {
-    final (c, _) = await testContainer(overrides: [
-      signalingHubProvider.overrideWith((ref) => hub = FakeHub(ref)),
-    ]);
+    final (c, _) = await testContainer(
+      overrides: [
+        signalingHubProvider.overrideWith((ref) => hub = FakeHub(ref)),
+      ],
+    );
     c.read(signalingHubProvider);
     final reg = c.read(deviceRegistryProvider.notifier);
     reg.onConnected(conn('dev-00000001'), {}, displayName: 'A');
     await reg.block('dev-00000001');
     expect(reg['dev-00000001'], isNull);
     expect(hub.kicked, contains('dev-00000001'));
-    expect(c.read(configValueProvider).blockedDevices, contains('dev-00000001'));
+    expect(
+      c.read(configValueProvider).blockedDevices,
+      contains('dev-00000001'),
+    );
     await reg.unblock('dev-00000001');
     expect(c.read(configValueProvider).blockedDevices, isEmpty);
   });

@@ -1,133 +1,36 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_webrtc/flutter_webrtc.dart' hide MessageType;
-import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../../core/protocol/protocol.dart';
 import '../../features/signaling/connection_manager.dart';
-import '../../features/signaling/signaling_client.dart';
 import '../../features/webrtc/capture_sizing.dart';
 import '../../features/webrtc/peer_session_manager.dart';
 import '../../features/webrtc/rtc_sender.dart';
 import '../../features/webrtc/talkback_receiver.dart';
 import '../../features/stage/stage_status.dart';
 import '../theme/app_theme.dart';
-import '../widgets/connection_bar.dart';
 import '../widgets/local_preview.dart';
 import '../widgets/server_list_sheet.dart';
 import '../widgets/stage_banner.dart';
-import 'studio_screen.dart';
-import 'upload_screen.dart';
-import 'link_screen.dart';
 
-/// Layar utama setelah terhubung ke satu atau lebih PC.
+/// Isi tab **Bagikan** (dulu seluruh isi `DashboardScreen`).
 ///
-/// - Idle: logo besar, grid aksi, info koneksi.
+/// - Idle: grid aksi share, pilihan resolusi/skala, status koneksi.
 /// - Sharing: preview lokal besar, tombol stop, stats transport.
-class DashboardScreen extends ConsumerStatefulWidget {
-  const DashboardScreen({super.key});
+///
+/// Kerangka layar (ConnectionBar, bottom navigation, PopScope, wakelock)
+/// dipindah ke [MainNavScreen] supaya navigasi tetap terlihat saat berbagi.
+class ShareScreen extends ConsumerWidget {
+  const ShareScreen({super.key});
 
   @override
-  ConsumerState<DashboardScreen> createState() => _DashboardScreenState();
-}
-
-class _DashboardScreenState extends ConsumerState<DashboardScreen>
-    with WidgetsBindingObserver {
-  int _tabIndex = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    WakelockPlus.disable();
-    super.dispose();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.detached) {
-      final sharing = ref.read(rtcSenderProvider).active;
-      if (!sharing) {
-        ref.read(connectionManagerProvider.notifier).disconnectAll();
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final sender = ref.watch(rtcSenderProvider);
     final mgr = ref.watch(connectionManagerProvider);
 
-    ref.listen<RtcSenderState>(rtcSenderProvider, (prev, next) {
-      if (next.active) {
-        WakelockPlus.enable();
-        if (next.kind == StreamKind.camera || next.kind == StreamKind.screen) {
-          Helper.setSpeakerphoneOn(false);
-        }
-      } else {
-        WakelockPlus.disable();
-        Helper.setSpeakerphoneOn(true);
-      }
-    });
-
-    return PopScope(
-      canPop: !sender.active,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && sender.active) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Tekan Stop dulu sebelum keluar')),
-          );
-        }
-      },
-      child: Scaffold(
-        body: Column(
-          children: [
-            ConnectionBar(
-              onDisconnect: () =>
-                  ref.read(connectionManagerProvider.notifier).disconnectAll(),
-            ),
-            Expanded(
-              child: sender.active
-                  ? _SharingView(sender: sender, pcCount: mgr.connectedCount)
-                  : _idleBody(mgr.connectedCount),
-            ),
-          ],
-        ),
-        bottomNavigationBar: sender.active
-            ? null
-            : NavigationBar(
-                selectedIndex: _tabIndex,
-                onDestinationSelected: (i) => setState(() => _tabIndex = i),
-                destinations: const [
-                  NavigationDestination(
-                    icon: Icon(Icons.cast_connected),
-                    label: 'Bagikan',
-                  ),
-                  NavigationDestination(
-                    icon: Icon(Icons.ondemand_video),
-                    label: 'YouTube & Web',
-                  ),
-                  NavigationDestination(
-                    icon: Icon(Icons.file_upload_outlined),
-                    label: 'Kirim File',
-                  ),
-                ],
-              ),
-      ),
-    );
-  }
-
-  Widget _idleBody(int pcCount) {
-    return switch (_tabIndex) {
-      1 => const LinkScreen(),
-      2 => const UploadScreen(),
-      _ => _IdleView(pcCount: pcCount),
-    };
+    return sender.active
+        ? _SharingView(sender: sender, pcCount: mgr.connectedCount)
+        : _IdleView(pcCount: mgr.connectedCount);
   }
 }
 
@@ -142,7 +45,6 @@ class _IdleView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final sender = ref.watch(rtcSenderProvider);
     final showRequest = ref.watch(showRequestProvider);
-    final connection = ref.watch(signalingClientProvider);
 
     return ListView(
       children: [
@@ -160,15 +62,15 @@ class _IdleView extends ConsumerWidget {
               children: [
                 Text(
                   'Bagikan konten',
-                  style: Theme.of(context)
-                      .textTheme
-                      .titleMedium
+                  style: Theme.of(context).textTheme.titleMedium
                       ?.copyWith(color: AppColors.text),
                 ),
                 const Spacer(),
                 Chip(
-                  label: Text('$pcCount PC',
-                      style: const TextStyle(fontSize: 12)),
+                  label: Text(
+                    '$pcCount PC',
+                    style: const TextStyle(fontSize: 12),
+                  ),
                   avatar: const Icon(Icons.cast, size: 14),
                 ),
               ],
@@ -196,11 +98,6 @@ class _IdleView extends ConsumerWidget {
                 label: 'Share Kamera',
                 onTap: () => _toggleCamera(ref, sender),
               ),
-              _ActionButton(
-                icon: Icons.mic_outlined,
-                label: 'Mikrofon',
-                onTap: () => _toggleMic(ref, sender),
-              ),
             ],
           ),
         ),
@@ -218,20 +115,6 @@ class _IdleView extends ConsumerWidget {
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
           child: _ScaleSelector(),
         ),
-        const SizedBox(height: AppSpacing.lg),
-
-        if (connection.isOperator)
-          Padding(
-            padding:
-                const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-            child: OutlinedButton.icon(
-              icon: const Icon(Icons.dashboard_customize_outlined),
-              label: const Text('Kontrol Studio'),
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(builder: (_) => const StudioScreen()),
-              ),
-            ),
-          ),
         const SizedBox(height: AppSpacing.xl),
       ],
     );
@@ -248,15 +131,6 @@ class _IdleView extends ConsumerWidget {
       await n.stop();
     } else {
       await n.startScreen();
-    }
-  }
-
-  Future<void> _toggleMic(WidgetRef ref, RtcSenderState sender) async {
-    final n = ref.read(rtcSenderProvider.notifier);
-    if (sender.active && sender.isMic) {
-      await n.stop();
-    } else {
-      await n.startMic();
     }
   }
 }
@@ -287,16 +161,19 @@ class _SharingView extends ConsumerWidget {
             Text(
               'Transport: ${sender.transportLabel}  •  $pcCount PC',
               style: const TextStyle(
-                  color: AppColors.textSecondary, fontSize: 12),
+                color: AppColors.textSecondary,
+                fontSize: 12,
+              ),
             ),
 
           const SizedBox(height: AppSpacing.sm),
 
           // Error
           if (sender.error != null)
-            Text(sender.error!,
-                style: const TextStyle(
-                    color: AppColors.onAir, fontSize: 12)),
+            Text(
+              sender.error!,
+              style: const TextStyle(color: AppColors.onAir, fontSize: 12),
+            ),
 
           const SizedBox(height: AppSpacing.sm),
 
@@ -333,11 +210,11 @@ class _SharingView extends ConsumerWidget {
               Expanded(
                 child: FilledButton.icon(
                   style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.onAir),
+                    backgroundColor: AppColors.onAir,
+                  ),
                   icon: const Icon(Icons.stop_circle_outlined),
                   label: const Text('Stop'),
-                  onPressed: () =>
-                      ref.read(rtcSenderProvider.notifier).stop(),
+                  onPressed: () => ref.read(rtcSenderProvider.notifier).stop(),
                 ),
               ),
             ],
@@ -367,25 +244,25 @@ class _ShowRequestCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final (IconData icon, String label, Color color) = switch (state.status) {
       ShowRequestStatus.pending => (
-          Icons.hourglass_top,
-          'Menunggu persetujuan operator',
-          AppColors.warning
-        ),
+        Icons.hourglass_top,
+        'Menunggu persetujuan operator',
+        AppColors.warning,
+      ),
       ShowRequestStatus.approved => (
-          Icons.check_circle_outline,
-          'Disetujui — masuk ke Preview',
-          AppColors.success
-        ),
+        Icons.check_circle_outline,
+        'Disetujui — masuk ke Preview',
+        AppColors.success,
+      ),
       ShowRequestStatus.rejected => (
-          Icons.cancel_outlined,
-          'Ditolak${state.reason != null ? ': ${state.reason}' : ''}',
-          AppColors.onAir
-        ),
+        Icons.cancel_outlined,
+        'Ditolak${state.reason != null ? ': ${state.reason}' : ''}',
+        AppColors.onAir,
+      ),
       ShowRequestStatus.none => (
-          Icons.tv_outlined,
-          'Belum requesting',
-          AppColors.textSecondary
-        ),
+        Icons.tv_outlined,
+        'Belum requesting',
+        AppColors.textSecondary,
+      ),
     };
 
     return Padding(
@@ -404,9 +281,10 @@ class _ShowRequestCard extends ConsumerWidget {
                     child: Text(
                       label,
                       style: TextStyle(
-                          color: color,
-                          fontWeight: FontWeight.w600,
-                          fontSize: 13),
+                        color: color,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 13,
+                      ),
                     ),
                   ),
                 ],
@@ -433,8 +311,11 @@ class _ShowRequestCard extends ConsumerWidget {
 }
 
 class _ActionButton extends StatelessWidget {
-  const _ActionButton(
-      {required this.icon, required this.label, required this.onTap});
+  const _ActionButton({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
 
   final IconData icon;
   final String label;
@@ -477,11 +358,16 @@ class _ResolutionSelector extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final preset = ref.watch(peerSessionManagerProvider.select((s) => s.resolutionPreset));
+    final preset = ref.watch(
+      peerSessionManagerProvider.select((s) => s.resolutionPreset),
+    );
 
     return Row(
       children: [
-        const Text('Resolusi:', style: TextStyle(color: AppColors.textSecondary, fontSize: 12)),
+        const Text(
+          'Resolusi:',
+          style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+        ),
         const SizedBox(width: AppSpacing.sm),
         for (final entry in _labels.entries)
           Padding(
@@ -510,12 +396,16 @@ class _ScaleSelector extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final scale =
-        ref.watch(peerSessionManagerProvider.select((s) => s.captureScale));
+    final scale = ref.watch(
+      peerSessionManagerProvider.select((s) => s.captureScale),
+    );
 
     return Row(
       children: [
-        const Text('Skala:', style: TextStyle(color: AppColors.textSecondary, fontSize: 12)),
+        const Text(
+          'Skala:',
+          style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+        ),
         const SizedBox(width: AppSpacing.sm),
         for (final s in CaptureScale.values)
           Padding(

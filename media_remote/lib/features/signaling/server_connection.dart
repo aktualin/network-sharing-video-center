@@ -106,11 +106,13 @@ class ServerConnection {
     _sessionEstablished = false;
     _deviceIdFn = deviceIdFn;
     _displayNameFn = displayNameFn;
-    _setState(SignalingStatus(
-      phase: ConnectionPhase.connecting,
-      host: host,
-      port: port,
-    ));
+    _setState(
+      SignalingStatus(
+        phase: ConnectionPhase.connecting,
+        host: host,
+        port: port,
+      ),
+    );
     return _open();
   }
 
@@ -164,21 +166,22 @@ class ServerConnection {
     if (name.isEmpty) name = 'Perangkat';
 
     _handshakeStarted = true;
-    send(SignalMessage.hello(
-      pin: _pin ?? '',
-      deviceId: deviceId,
-      name: name,
-      model: info.model,
-      osVersion: info.osVersion,
-      appVersion: appVersion,
-      capabilities: const {
-        'screen': true,
-        'camera': true,
-        'mic': true,
-        'file': true,
-        'youtube': true,
-      },
-    ));
+    send(
+      SignalMessage.hello(
+        pin: _pin ?? '',
+        deviceId: deviceId,
+        name: name,
+        model: info.model,
+        osVersion: info.osVersion,
+        appVersion: appVersion,
+        capabilities: const {
+          'screen': true,
+          'camera': true,
+          'file': true,
+          'youtube': true,
+        },
+      ),
+    );
   }
 
   static const appVersion = '1.0.0';
@@ -188,9 +191,10 @@ class ServerConnection {
       final plugin = DeviceInfoPlugin();
       final android = await plugin.androidInfo;
       return _DeviceInfo(
-        model: [android.manufacturer, android.model]
-            .where((e) => e.isNotEmpty)
-            .join(' '),
+        model: [
+          android.manufacturer,
+          android.model,
+        ].where((e) => e.isNotEmpty).join(' '),
         osVersion: 'Android ${android.version.release}',
       );
     } catch (e) {
@@ -216,10 +220,7 @@ class ServerConnection {
       case MessageType.helloAck:
         _onHelloAck(msg);
       case MessageType.ping:
-        send(SignalMessage.pong(
-          t: msg.integer('t') ?? 0,
-          replyTo: msg.id,
-        ));
+        send(SignalMessage.pong(t: msg.integer('t') ?? 0, replyTo: msg.id));
       case MessageType.kick:
         _onKick(msg);
       case MessageType.configUpdate:
@@ -253,45 +254,62 @@ class ServerConnection {
     _serverName = msg.str('serverName');
     final config = msg.payload['config'];
 
-    _setState(_state.copyWith(
-      phase: ConnectionPhase.connected,
-      serverName: _serverName,
-      role: _role,
-      clearError: true,
-      attempt: 0,
-    ));
+    _setState(
+      _state.copyWith(
+        phase: ConnectionPhase.connected,
+        serverName: _serverName,
+        role: _role,
+        clearError: true,
+        attempt: 0,
+      ),
+    );
 
     if (config is Map) {
-      onConfigUpdate(this, SignalMessage(
-        v: msg.v,
-        type: MessageType.configUpdate,
-        id: msg.id,
-        payload: Map<String, dynamic>.from(config),
-      ));
+      onConfigUpdate(
+        this,
+        SignalMessage(
+          v: msg.v,
+          type: MessageType.configUpdate,
+          id: msg.id,
+          payload: Map<String, dynamic>.from(config),
+        ),
+      );
     }
 
     _log.info(
-        LogSource.signaling, '[$serverId] pairing sukses sebagai ${_role?.name} di $_serverName');
+      LogSource.signaling,
+      '[$serverId] pairing sukses sebagai ${_role?.name} di $_serverName',
+    );
   }
 
   void _onServerInfo(SignalMessage msg) {
     final osName = msg.str('os') ?? '';
     final name = msg.str('name') ?? '';
-    final label = name.isNotEmpty ? name : (osName.isNotEmpty ? osName : _serverName);
+    final label = name.isNotEmpty
+        ? name
+        : (osName.isNotEmpty ? osName : _serverName);
     if (label != null && label != _serverName) {
       _serverName = label;
       _setState(_state.copyWith(serverName: _serverName));
-      _log.debug(LogSource.signaling, '[$serverId] server_info: $label ($osName)');
+      _log.debug(
+        LogSource.signaling,
+        '[$serverId] server_info: $label ($osName)',
+      );
     }
   }
 
   void _onKick(SignalMessage msg) {
-    _log.warn(LogSource.signaling, '[$serverId] dikeluarkan server: ${msg.str('reason')}');
+    _log.warn(
+      LogSource.signaling,
+      '[$serverId] dikeluarkan server: ${msg.str('reason')}',
+    );
     _teardown();
-    _setState(_state.copyWith(
-      phase: ConnectionPhase.kicked,
-      lastError: msg.str('reason') ?? 'dikeluarkan server',
-    ));
+    _setState(
+      _state.copyWith(
+        phase: ConnectionPhase.kicked,
+        lastError: msg.str('reason') ?? 'dikeluarkan server',
+      ),
+    );
   }
 
   void _onConfigUpdateMsg(SignalMessage msg) {
@@ -310,16 +328,23 @@ class ServerConnection {
       // sama, cukupkan untuk membuat IP terkunci di server.
       _authRejected = true;
       _teardown();
-      _setState(_state.copyWith(
-        phase: ConnectionPhase.failed,
-        lastError: _authMessage(msg, text),
-      ));
+      _setState(
+        _state.copyWith(
+          phase: ConnectionPhase.failed,
+          lastError: _authMessage(msg, text),
+        ),
+      );
       return;
     }
     if (code == ErrorCode.blocked.wire) {
       _authRejected = true;
       _teardown();
-      _setState(_state.copyWith(phase: ConnectionPhase.failed, lastError: 'perangkat diblokir'));
+      _setState(
+        _state.copyWith(
+          phase: ConnectionPhase.failed,
+          lastError: 'perangkat diblokir',
+        ),
+      );
       return;
     }
     _setState(_state.copyWith(lastError: text));
@@ -342,13 +367,14 @@ class ServerConnection {
     // Jangan ulangi otomatis — retry mengirim PIN (atau PIN kosong) yang
     // sama dan bisa membuat IP terkunci di server.
     if (_handshakeStarted && !_sessionEstablished) {
-      _log.warn(LogSource.signaling,
-          '[$serverId] handshake gagal, tidak mencoba ulang otomatis: $reason');
+      _log.warn(
+        LogSource.signaling,
+        '[$serverId] handshake gagal, tidak mencoba ulang otomatis: $reason',
+      );
       _teardown();
-      _setState(_state.copyWith(
-        phase: ConnectionPhase.failed,
-        lastError: reason,
-      ));
+      _setState(
+        _state.copyWith(phase: ConnectionPhase.failed, lastError: reason),
+      );
       return;
     }
 
@@ -358,12 +384,14 @@ class ServerConnection {
     final attempt = _attempt + 1;
     final delay = backoffFor(attempt);
     _attempt = attempt;
-    _setState(_state.copyWith(
-      phase: ConnectionPhase.reconnecting,
-      attempt: attempt,
-      nextRetrySeconds: delay,
-      lastError: reason,
-    ));
+    _setState(
+      _state.copyWith(
+        phase: ConnectionPhase.reconnecting,
+        attempt: attempt,
+        nextRetrySeconds: delay,
+        lastError: reason,
+      ),
+    );
 
     _countdownTimer?.cancel();
     _countdownTimer = Timer.periodic(const Duration(seconds: 1), (t) {
@@ -387,7 +415,9 @@ class ServerConnection {
       final token = _token;
       if (!_sessionReady || token == null) {
         _log.debug(
-            LogSource.signaling, '[$serverId] ${msg.type.wire} dibuang: belum ada hello_ack');
+          LogSource.signaling,
+          '[$serverId] ${msg.type.wire} dibuang: belum ada hello_ack',
+        );
         return false;
       }
       out = msg.withToken(token);
@@ -396,7 +426,10 @@ class ServerConnection {
       channel.sink.add(jsonEncode(out.toJson()));
       return true;
     } catch (e) {
-      _log.warn(LogSource.signaling, '[$serverId] gagal kirim ${msg.type.wire}: $e');
+      _log.warn(
+        LogSource.signaling,
+        '[$serverId] gagal kirim ${msg.type.wire}: $e',
+      );
       return false;
     }
   }

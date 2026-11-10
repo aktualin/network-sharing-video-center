@@ -104,6 +104,51 @@ Tambahan dari implementasi:
 | F14 | Halaman Log → cari "pin" / "token" setelah semua uji | tidak ada PIN/token terbaca (tersamar `***`) | |
 | F15 | Tes ICE server (STUN coturn LAN) di halaman Jaringan | "STUN menjawab (x ms)" | |
 
+## 2b. Checklist v2 — Windows, audio multi-PC, navigasi HP
+
+Uji di PC Windows asli (bukan hanya CI) dan HP fisik.
+
+### W — Server Windows
+
+| # | Langkah | Harapan | Hasil |
+|---|---|---|---|
+| W1 | Jalankan `flutter build windows --release`, buka EXE di Windows 10 | Jendela tampil; acrylic aktif atau fallback solid; **tidak ada layar hitam** | |
+| W2 | Buka EXE di Windows 11 (build ≥ 22000) | Efek mica aktif; bila DWM dimatikan (RDP), fallback acrylic/solid dan UI tetap tampil | |
+| W3 | Jalankan installer Inno Setup | Firewall rule TCP 45678 + UDP 5353 ditambahkan; app bisa dibuka dari Start Menu | |
+| W4 | Matikan efek transparan Windows (Settings → Personalization → Transparency off) | Jendela tetap terbaca (tidak transparan/hitam) | |
+
+### A — Audio berkas di setiap PC
+
+| # | Langkah | Harapan | Hasil |
+|---|---|---|---|
+| A1 | Hubungkan 2 PC. Dari HP kirim satu file audio (mp3) lewat tab Media → File | Kedua PC menyimpan salinannya dan **keduanya berbunyi** | |
+| A2 | Kirim video mp4 ke 2 PC | Kedua PC memutar video; suara keluar di kedua PC | |
+| A3 | Tab Bagikan di HP selama file diputar | Tidak ada perubahan tak terduga; Stop share tidak menghentikan file | |
+| A4 | Server 1: buka mixer audio → bisukan sumber file | Hanya PC itu yang bisu; PC lain tetap bersuara | |
+| A5 | Hapus file dari PC 1 lalu "Minta tampil" dari HP | Slot PC 1 kosong; PC 2 tetap bisa menampilkan salinannya | |
+
+### S — Black screen (server)
+
+| # | Langkah | Harapan | Hasil |
+|---|---|---|---|
+| S1 | Server dengan **1 monitor**, HP mulai share layar | Dashboard tetap tampil (tidak auto-fullscreen), Program terlihat di panel | |
+| S2 | Server dengan **2 monitor**, HP mulai share | Output fullscreen di monitor kedua; dashboard tetap di monitor utama | |
+| S3 | Tekan Esc saat fullscreen | Kembali ke dashboard tanpa layar hitam | |
+| S4 | Dari HP: minimize lalu restore | Restore keluar dari mode output dan menampilkan dashboard | |
+| S5 | Program kosong, tekan toggle output | Output tidak dibuka (log: "Program masih kosong") | |
+| S6 | Buka app saat tidak ada sumber | Dashboard tampil; placeholder "Program kosong" bila output dibuka manual | |
+
+### N — Navigasi HP
+
+| # | Langkah | Harapan | Hasil |
+|---|---|---|---|
+| N1 | Buka app setelah tersambung | Bottom nav 5 tab: Daftar PC, Bagikan, Kontrol Studio, Media, Pengaturan; tab awal Bagikan | |
+| N2 | Mulai share, lalu pindah tab | Bottom nav tetap tampil; share tidak berhenti; OS notifikasi foreground tetap ada | |
+| N3 | Tekan back saat berbagi | Snackbar "Tekan Stop di tab Bagikan sebelum keluar"; app tidak keluar | |
+| N4 | Tekan back di tab lain saat tidak berbagi | Kembali ke tab Bagikan | |
+| N5 | Tab Media → sub-tab File / YouTube & Web | Kedua sub-tab berfungsi (upload & kirim link) | |
+| N6 | Cari tombol Mikrofon | Tidak ada; mikrofon hanya lewat Pengaturan → "Mikrofon saat berbagi" (ikut share layar/kamera) | |
+
 ## 3. Tabel performa
 
 | Stream | Layout | Profil (main/kecil) | CPU % | GPU % | RAM MB | Bitrate total | fps Program | Latensi | Hasil |

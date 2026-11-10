@@ -61,7 +61,7 @@ flowchart TB
   Discovery[MdnsScanner + DiscoveryScreen]
   Signaling[SignalingClient ws reconnect/backoff]
   Session[SessionStore token/role/serverIp]
-  Sender[RtcSender camera/mic/screen]
+  Sender[RtcSender camera/screen + audio]
   FgService[ScreenCaptureService Kotlin foreground]
   Stats[StatsReporter getStats 2s]
   Quality[QualityApplier setParameters]

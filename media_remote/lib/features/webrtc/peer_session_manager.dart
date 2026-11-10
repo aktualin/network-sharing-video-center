@@ -47,7 +47,6 @@ class PeerSessionManagerState {
   final CaptureScale captureScale;
 
   bool get isCamera => kind == StreamKind.camera;
-  bool get isMic => kind == StreamKind.mic;
 
   /// Label transport dari koneksi primary (backward compat).
   String? get transportLabel =>
@@ -64,18 +63,17 @@ class PeerSessionManagerState {
     Map<String, String?>? transportLabels,
     ResolutionPreset? resolutionPreset,
     CaptureScale? captureScale,
-  }) =>
-      PeerSessionManagerState(
-        active: active ?? this.active,
-        kind: kind ?? this.kind,
-        streamId: streamId ?? this.streamId,
-        cameraFront: cameraFront ?? this.cameraFront,
-        micEnabled: micEnabled ?? this.micEnabled,
-        error: clearError ? null : (error ?? this.error),
-        transportLabels: transportLabels ?? this.transportLabels,
-        resolutionPreset: resolutionPreset ?? this.resolutionPreset,
-        captureScale: captureScale ?? this.captureScale,
-      );
+  }) => PeerSessionManagerState(
+    active: active ?? this.active,
+    kind: kind ?? this.kind,
+    streamId: streamId ?? this.streamId,
+    cameraFront: cameraFront ?? this.cameraFront,
+    micEnabled: micEnabled ?? this.micEnabled,
+    error: clearError ? null : (error ?? this.error),
+    transportLabels: transportLabels ?? this.transportLabels,
+    resolutionPreset: resolutionPreset ?? this.resolutionPreset,
+    captureScale: captureScale ?? this.captureScale,
+  );
 }
 
 /// Mengelola satu [PeerSession] per server yang terhubung.
@@ -121,7 +119,10 @@ class PeerSessionManager extends Notifier<PeerSessionManagerState> {
 
     // Foreground service dulu supaya kamera tetap aktif saat HP di background
     // (Android 14+ butuh tipe `camera`).
-    await _startForegroundService(mode: MediaShareMode.camera, withMic: withMic);
+    await _startForegroundService(
+      mode: MediaShareMode.camera,
+      withMic: withMic,
+    );
 
     final preset = state.resolutionPreset;
     final count = ref.read(connectionManagerProvider).connectedCount;
@@ -153,25 +154,6 @@ class PeerSessionManager extends Notifier<PeerSessionManagerState> {
     }
   }
 
-  Future<bool> startMic() async {
-    final granted = await _requestPermissions(camera: false, mic: true);
-    if (!granted) {
-      state = state.copyWith(error: 'Izin mikrofon ditolak');
-      return false;
-    }
-    // Foreground service dulu supaya audio tetap terkirim saat HP di background.
-    await _startForegroundService(mode: MediaShareMode.mic, withMic: true);
-    try {
-      final stream = await Helper.openCamera({'audio': true, 'video': false});
-      return await _startStream(stream, kind: StreamKind.mic, micEnabled: true);
-    } catch (e) {
-      _log.error(LogSource.webrtc, 'gagal membuka mikrofon: $e');
-      state = state.copyWith(error: 'Gagal membuka mikrofon: $e');
-      await const MediaForegroundService().stop();
-      return false;
-    }
-  }
-
   /// Mulai foreground service; kegagalan tidak fatal (share tetap jalan di
   /// foreground, hanya tidak bertahan saat background).
   Future<void> _startForegroundService({
@@ -190,14 +172,19 @@ class PeerSessionManager extends Notifier<PeerSessionManagerState> {
     if (useMic) {
       final granted = await _requestPermissions(camera: false, mic: true);
       if (!granted) {
-        _log.warn(LogSource.screen, 'izin mic ditolak, berbagi layar tanpa audio');
+        _log.warn(
+          LogSource.screen,
+          'izin mic ditolak, berbagi layar tanpa audio',
+        );
         useMic = false;
       }
     }
 
     try {
-      await const MediaForegroundService()
-          .start(mode: MediaShareMode.screen, withMic: useMic);
+      await const MediaForegroundService().start(
+        mode: MediaShareMode.screen,
+        withMic: useMic,
+      );
     } on ScreenCaptureException catch (e) {
       _log.error(LogSource.screen, e.message);
       state = state.copyWith(error: e.message);
@@ -214,7 +201,11 @@ class PeerSessionManager extends Notifier<PeerSessionManagerState> {
         'audio': useMic,
         'video': videoConstraints(width: w, height: h),
       });
-      final ok = await _startStream(stream, kind: StreamKind.screen, micEnabled: useMic);
+      final ok = await _startStream(
+        stream,
+        kind: StreamKind.screen,
+        micEnabled: useMic,
+      );
       if (!ok) await const MediaForegroundService().stop();
       return ok;
     } catch (e) {
@@ -291,7 +282,11 @@ class PeerSessionManager extends Notifier<PeerSessionManagerState> {
     // langsung dipasang di encoder sudah benar.
     session.setCaptureHeight(_captureHeight);
 
-    final ok = await session.startStream(stream, streamId: streamId, kind: kind);
+    final ok = await session.startStream(
+      stream,
+      streamId: streamId,
+      kind: kind,
+    );
     // PC baru harus langsung memakai skala yang sama dengan PC lain.
     if (ok) await _applyEncoderScale(_currentEncoderScale());
     return ok;
@@ -379,7 +374,10 @@ class PeerSessionManager extends Notifier<PeerSessionManagerState> {
       }
       stream.addTrack(newTrack);
       state = state.copyWith(cameraFront: nextFront);
-      _log.info(LogSource.webrtc, 'kamera diganti ke ${nextFront ? 'depan' : 'belakang'}');
+      _log.info(
+        LogSource.webrtc,
+        'kamera diganti ke ${nextFront ? 'depan' : 'belakang'}',
+      );
       return true;
     } catch (e) {
       _log.error(LogSource.webrtc, 'gagal ganti kamera: $e');
@@ -426,9 +424,11 @@ class PeerSessionManager extends Notifier<PeerSessionManagerState> {
     }
     _syncCaptureHeight();
     await _applyEncoderScale(plan.encoderScaleDown);
-    _log.info(LogSource.webrtc,
-        'resolusi diubah → ${preset.name} (${plan.captureWidth ?? '-'}x${plan.captureHeight ?? '-'}), '
-        'skala encoder ${plan.encoderScaleDown.toStringAsFixed(2)}');
+    _log.info(
+      LogSource.webrtc,
+      'resolusi diubah → ${preset.name} (${plan.captureWidth ?? '-'}x${plan.captureHeight ?? '-'}), '
+      'skala encoder ${plan.encoderScaleDown.toStringAsFixed(2)}',
+    );
   }
 
   /// Ubah preset resolusi dari sisi user.
@@ -441,9 +441,9 @@ class PeerSessionManager extends Notifier<PeerSessionManagerState> {
   /// perlu profil `high` 3.5 Mbps.
   Future<void> setResolution(ResolutionPreset preset) async {
     await applyResolutionConstraints(preset);
-    ref.read(connectionManagerProvider.notifier).broadcast(
-          SignalMessage.resolutionRequest(preset: preset),
-        );
+    ref
+        .read(connectionManagerProvider.notifier)
+        .broadcast(SignalMessage.resolutionRequest(preset: preset));
     _log.info(LogSource.webrtc, 'resolusi diminta ke server: ${preset.name}');
   }
 
@@ -462,8 +462,10 @@ class PeerSessionManager extends Notifier<PeerSessionManagerState> {
       pcCount: ref.read(connectionManagerProvider).connectedCount,
     );
     await _applyEncoderScale(plan.encoderScaleDown);
-    _log.info(LogSource.webrtc,
-        'skala output diubah → ${scale.label} (encoder ${plan.encoderScaleDown.toStringAsFixed(2)})');
+    _log.info(
+      LogSource.webrtc,
+      'skala output diubah → ${scale.label} (encoder ${plan.encoderScaleDown.toStringAsFixed(2)})',
+    );
   }
 
   /// Pasang faktor downscale di encoder semua PeerSession (semua PC tujuan).
@@ -477,10 +479,7 @@ class PeerSessionManager extends Notifier<PeerSessionManagerState> {
   ///
   /// Tidak ada renegosiasi: `replaceTrack` cukup, karena SDP tidak berubah
   /// (video track tetap satu, resolusinya hanya ikut capture).
-  Future<void> _reopenCamera({
-    required int width,
-    required int height,
-  }) async {
+  Future<void> _reopenCamera({required int width, required int height}) async {
     final stream = _localStream;
     if (stream == null) return;
     final front = state.cameraFront;
@@ -540,10 +539,14 @@ class PeerSessionManager extends Notifier<PeerSessionManagerState> {
     for (final serverId in nextIds.difference(prevIds)) {
       final status = next.connections[serverId];
       if (status?.phase == ConnectionPhase.connected) {
-        final conn =
-            ref.read(connectionManagerProvider.notifier).connection(serverId);
+        final conn = ref
+            .read(connectionManagerProvider.notifier)
+            .connection(serverId);
         if (conn != null && !_sessions.containsKey(serverId)) {
-          _log.info(LogSource.webrtc, 'server baru terhubung, kirim stream ke $serverId');
+          _log.info(
+            LogSource.webrtc,
+            'server baru terhubung, kirim stream ke $serverId',
+          );
           unawaited(_openSessionFor(conn, stream, streamId, kind));
         }
       }
@@ -555,13 +558,16 @@ class PeerSessionManager extends Notifier<PeerSessionManagerState> {
       final nextStatus = next.connections[serverId];
       if (prevStatus?.phase != ConnectionPhase.connected &&
           nextStatus?.phase == ConnectionPhase.connected) {
-        final conn =
-            ref.read(connectionManagerProvider.notifier).connection(serverId);
+        final conn = ref
+            .read(connectionManagerProvider.notifier)
+            .connection(serverId);
         if (conn != null) {
           final existing = _sessions[serverId];
           if (existing != null) {
             _log.info(
-                LogSource.webrtc, 'server $serverId reconnect, buat ulang PC');
+              LogSource.webrtc,
+              'server $serverId reconnect, buat ulang PC',
+            );
             unawaited(existing.recreatePeer(stream));
           } else {
             unawaited(_openSessionFor(conn, stream, streamId, kind));
@@ -579,7 +585,9 @@ class PeerSessionManager extends Notifier<PeerSessionManagerState> {
   void _closeSession(String serverId) {
     final session = _sessions.remove(serverId);
     if (session == null) return;
-    final conn = ref.read(connectionManagerProvider.notifier).connection(serverId);
+    final conn = ref
+        .read(connectionManagerProvider.notifier)
+        .connection(serverId);
     if (conn != null) {
       conn.removeHandler(MessageType.answer);
       conn.removeHandler(MessageType.ice);
@@ -587,10 +595,12 @@ class PeerSessionManager extends Notifier<PeerSessionManagerState> {
     }
     unawaited(session.dispose());
   }
+
   Future<void> _disposeAll() async {
     for (final entry in _sessions.entries) {
-      final conn =
-          ref.read(connectionManagerProvider.notifier).connection(entry.key);
+      final conn = ref
+          .read(connectionManagerProvider.notifier)
+          .connection(entry.key);
       if (conn != null) {
         conn.removeHandler(MessageType.answer);
         conn.removeHandler(MessageType.ice);
@@ -616,7 +626,10 @@ class PeerSessionManager extends Notifier<PeerSessionManagerState> {
   // Helper
   // -------------------------------------------------------------------------
 
-  Future<bool> _requestPermissions({required bool camera, required bool mic}) async {
+  Future<bool> _requestPermissions({
+    required bool camera,
+    required bool mic,
+  }) async {
     try {
       if (camera) {
         final p = await Permission.camera.request();
@@ -635,4 +648,6 @@ class PeerSessionManager extends Notifier<PeerSessionManagerState> {
 }
 
 final peerSessionManagerProvider =
-    NotifierProvider<PeerSessionManager, PeerSessionManagerState>(PeerSessionManager.new);
+    NotifierProvider<PeerSessionManager, PeerSessionManagerState>(
+      PeerSessionManager.new,
+    );

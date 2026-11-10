@@ -21,11 +21,27 @@ Future<void> main() async {
   runApp(const ProviderScope(child: NsvcApp()));
 }
 
+/// Siapkan jendela desktop (ukuran, efek, tampil).
+///
+/// Setiap langkah dibungkus try/catch: bila `window_manager` atau
+/// `flutter_acrylic` gagal (DWM bermasalah di Windows, efek tidak didukung),
+/// aplikasi tetap harus tampil — bukan jendela hitam yang tidak bisa dikendalikan.
 Future<void> _setupWindow() async {
   if (!(Platform.isWindows || Platform.isMacOS || Platform.isLinux)) return;
 
-  await windowManager.ensureInitialized();
-  await acrylic.Window.initialize();
+  try {
+    await windowManager.ensureInitialized();
+  } catch (e) {
+    _stderr('window_manager gagal diinisialisasi: $e');
+    return;
+  }
+
+  try {
+    await acrylic.Window.initialize();
+  } catch (e) {
+    _stderr('flutter_acrylic gagal diinisialisasi: $e');
+    // Lanjut tanpa efek jendela; jendela tetap bisa ditampilkan.
+  }
 
   const options = WindowOptions(
     size: Size(1280, 800),
@@ -36,30 +52,47 @@ Future<void> _setupWindow() async {
     titleBarStyle: TitleBarStyle.hidden,
     title: 'NSVC Server',
   );
-  await windowManager.waitUntilReadyToShow(options, () async {
-    await _applyWindowEffect();
-    await windowManager.show();
-    await windowManager.focus();
-  });
+  try {
+    await windowManager.waitUntilReadyToShow(options, () async {
+      await _applyWindowEffect();
+      await windowManager.show();
+      await windowManager.focus();
+    });
+  } catch (e) {
+    _stderr('gagal menyiapkan jendela: $e');
+    // Tanpa `waitUntilReadyToShow` jendela tetap perlu shown manual.
+    try {
+      await windowManager.show();
+    } catch (_) {
+      // Tidak ada yang bisa dilakukan; Flutter tetap akan merender.
+    }
+  }
+}
+
+void _stderr(String message) {
+  // ignore: avoid_print
+  print('[NSVC] $message');
 }
 
 /// Acrylic di Windows 10, Mica di Windows 11, solid di macOS/Linux.
 Future<void> _applyWindowEffect() async {
   try {
     if (Platform.isWindows) {
-      final build = _windowsBuildNumber();
-      final effect = build >= 22000 ? acrylic.WindowEffect.mica : acrylic.WindowEffect.acrylic;
+      await _applyWindowsEffect();
+    } else if (Platform.isMacOS) {
       await acrylic.Window.setEffect(
-        effect: effect,
-        color: AppColors.bg.withValues(alpha: 0.6),
+        effect: acrylic.WindowEffect.solid,
+        color: AppColors.bg,
         dark: true,
       );
-    } else if (Platform.isMacOS) {
-      await acrylic.Window.setEffect(effect: acrylic.WindowEffect.solid, color: AppColors.bg, dark: true);
       await acrylic.Window.makeTitlebarTransparent();
       await acrylic.Window.enableFullSizeContentView();
     } else {
-      await acrylic.Window.setEffect(effect: acrylic.WindowEffect.solid, color: AppColors.bg, dark: true);
+      await acrylic.Window.setEffect(
+        effect: acrylic.WindowEffect.solid,
+        color: AppColors.bg,
+        dark: true,
+      );
     }
   } catch (_) {
     // Efek jendela opsional; abaikan bila platform tidak mendukung.
@@ -70,6 +103,37 @@ int _windowsBuildNumber() {
   // "Windows 10 Pro" 10.0 (Build 22631) → 22631
   final m = RegExp(r'Build (\d+)').firstMatch(Platform.operatingSystemVersion);
   return int.tryParse(m?.group(1) ?? '') ?? 0;
+}
+
+/// Efek jendela Windows dengan fallback bertingkat.
+///
+/// Mica hanya ada di Windows 11 (build ≥ 22000); acrylic butuh Windows 10
+/// 1803+ dan DWM yang aktif. Di VM/RDP atau driver GPU bermasalah keduanya
+/// bisa gagal — kegagalan **tidak boleh** meninggalkan jendela transparan
+/// (yang tampak hitam), jadi selalu jatuh ke efek `solid`.
+Future<void> _applyWindowsEffect() async {
+  final build = _windowsBuildNumber();
+  final candidates = <acrylic.WindowEffect>[
+    if (build >= 22000) acrylic.WindowEffect.mica,
+    acrylic.WindowEffect.acrylic,
+    acrylic.WindowEffect.solid,
+  ];
+
+  for (final effect in candidates) {
+    try {
+      await acrylic.Window.setEffect(
+        effect: effect,
+        color: effect == acrylic.WindowEffect.solid
+            ? AppColors.bg
+            : AppColors.bg.withValues(alpha: 0.6),
+        dark: true,
+      );
+      return;
+    } catch (e) {
+      _stderr('efek jendela ${effect.name} gagal: $e');
+    }
+  }
+  _stderr('semua efek jendela gagal; memakai warna latar aplikasi');
 }
 
 class NsvcApp extends ConsumerWidget {

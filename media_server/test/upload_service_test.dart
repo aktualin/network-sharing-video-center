@@ -7,6 +7,7 @@ import 'package:media_server/core/config/config_store.dart';
 import 'package:media_server/core/network/server_service.dart';
 import 'package:media_server/core/protocol/protocol.dart';
 import 'package:media_server/features/pairing/pin_controller.dart';
+import 'package:media_server/features/stage/stage_controller.dart';
 import 'package:media_server/features/upload/file_store.dart';
 import 'package:media_server/features/upload/upload_service.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
@@ -16,15 +17,27 @@ import 'helpers.dart';
 void main() {
   group('sanitasi nama file', () {
     test('membuang path Windows dan Unix', () {
-      expect(FileStore.sanitizeFileName(r'C:\Users\budi\video.mp4'), 'video.mp4');
-      expect(FileStore.sanitizeFileName('/data/local/tmp/klip.mp4'), 'klip.mp4');
+      expect(
+        FileStore.sanitizeFileName(r'C:\Users\budi\video.mp4'),
+        'video.mp4',
+      );
+      expect(
+        FileStore.sanitizeFileName('/data/local/tmp/klip.mp4'),
+        'klip.mp4',
+      );
       // Hanya nama terakhir yang dipakai, tidak ada folder yang ikut.
       expect(FileStore.sanitizeFileName('../../etc/passwd'), 'passwd');
     });
 
     test('menghapus karakter khusus dan normalize spasi', () {
-      expect(FileStore.sanitizeFileName('a<b>c:"d"|e?.mp4'), 'a_b_c__d__e_.mp4');
-      expect(FileStore.sanitizeFileName('  dua   spasi  .mp4'), 'dua spasi .mp4');
+      expect(
+        FileStore.sanitizeFileName('a<b>c:"d"|e?.mp4'),
+        'a_b_c__d__e_.mp4',
+      );
+      expect(
+        FileStore.sanitizeFileName('  dua   spasi  .mp4'),
+        'dua spasi .mp4',
+      );
     });
 
     test('nama kosong menjadi "file"', () {
@@ -62,7 +75,8 @@ void main() {
       c = cc;
       // Port 0: OS memilih port bebas, tidak bentrok antar file test.
       c.read(pinProvider.notifier).set('1234');
-      await c.read(configProvider.notifier)
+      await c
+          .read(configProvider.notifier)
           .mutate((cfg) => cfg.copyWith(operatorDevices: {'operator-1'}));
       await c.read(serverServiceProvider).start(0);
       port = c.read(serverServiceProvider).boundPort!;
@@ -74,16 +88,20 @@ void main() {
     });
 
     /// Hubungkan lewat WS dan kembalikan sessionToken + deviceId.
-    Future<({String token, String deviceId})> connectDevice(String deviceId) async {
+    Future<({String token, String deviceId})> connectDevice(
+      String deviceId,
+    ) async {
       final ch = WebSocketChannel.connect(Uri.parse('ws://127.0.0.1:$port/ws'));
-      ch.sink.add(SignalMessage.hello(
-        pin: '1234',
-        deviceId: deviceId,
-        name: deviceId,
-        model: 'Test',
-        osVersion: 'T',
-        appVersion: '1',
-      ).encode());
+      ch.sink.add(
+        SignalMessage.hello(
+          pin: '1234',
+          deviceId: deviceId,
+          name: deviceId,
+          model: 'Test',
+          osVersion: 'T',
+          appVersion: '1',
+        ).encode(),
+      );
 
       String? token;
       final sub = ch.stream.listen((d) {
@@ -92,7 +110,10 @@ void main() {
           token = m.str('sessionToken');
         }
         if (m.type == MessageType.ping) {
-          final pong = SignalMessage.pong(t: m.integer('t') ?? 0, replyTo: m.id);
+          final pong = SignalMessage.pong(
+            t: m.integer('t') ?? 0,
+            replyTo: m.id,
+          );
           final t = token;
           if (t != null) ch.sink.add(pong.withToken(t).encode());
         }
@@ -121,16 +142,19 @@ void main() {
 
     test('upload file mp4 diterima dan terdaftar', () async {
       final dev = await connectDevice('perangkat-a');
-      final res = http.MultipartRequest(
-        'POST',
-        Uri.parse('http://127.0.0.1:$port/api/upload'),
-      )
-        ..headers['authorization'] = 'Bearer ${dev.token}'
-        ..files.add(http.MultipartFile.fromBytes(
-          'file',
-          List<int>.filled(1024, 7),
-          filename: 'klip.mp4',
-        ));
+      final res =
+          http.MultipartRequest(
+              'POST',
+              Uri.parse('http://127.0.0.1:$port/api/upload'),
+            )
+            ..headers['authorization'] = 'Bearer ${dev.token}'
+            ..files.add(
+              http.MultipartFile.fromBytes(
+                'file',
+                List<int>.filled(1024, 7),
+                filename: 'klip.mp4',
+              ),
+            );
       final sent = await res.send();
       final body = jsonDecode(await sent.stream.bytesToString());
       expect(sent.statusCode, 200);
@@ -149,18 +173,50 @@ void main() {
       expect(FileStore(dir).fileFor(stored).existsSync(), isTrue);
     });
 
+    test(
+      'upload file otomatis tampil di Program (suara di setiap PC)',
+      () async {
+        final dev = await connectDevice('perangkat-a');
+        final res =
+            http.MultipartRequest(
+                'POST',
+                Uri.parse('http://127.0.0.1:$port/api/upload'),
+              )
+              ..headers['authorization'] = 'Bearer ${dev.token}'
+              ..files.add(
+                http.MultipartFile.fromBytes(
+                  'file',
+                  List<int>.filled(64, 3),
+                  filename: 'musik.mp3',
+                ),
+              );
+        final sent = await res.send();
+        final body = jsonDecode(await sent.stream.bytesToString());
+        final fileId = body['fileId'] as String;
+
+        // Berkas langsung masuk Program supaya tiap PC memutar salinannya
+        // sendiri → suara terdengar di semua komputer.
+        final program = c.read(stageControllerProvider).program;
+        expect(program.filledCount, 1);
+        expect(program.slots.first.sourceId, 'file:$fileId');
+      },
+    );
+
     test('nama file berisi path dibersihkan saat disimpan', () async {
       final dev = await connectDevice('perangkat-a');
-      final res = http.MultipartRequest(
-        'POST',
-        Uri.parse('http://127.0.0.1:$port/api/upload'),
-      )
-        ..headers['authorization'] = 'Bearer ${dev.token}'
-        ..files.add(http.MultipartFile.fromBytes(
-          'file',
-          List<int>.filled(10, 1),
-          filename: r'..\..\evil.mp4',
-        ));
+      final res =
+          http.MultipartRequest(
+              'POST',
+              Uri.parse('http://127.0.0.1:$port/api/upload'),
+            )
+            ..headers['authorization'] = 'Bearer ${dev.token}'
+            ..files.add(
+              http.MultipartFile.fromBytes(
+                'file',
+                List<int>.filled(10, 1),
+                filename: r'..\..\evil.mp4',
+              ),
+            );
       final sent = await res.send();
       final body = jsonDecode(await sent.stream.bytesToString());
       expect(sent.statusCode, 200);
@@ -169,32 +225,38 @@ void main() {
 
     test('ekstensi terlarang → 415', () async {
       final dev = await connectDevice('perangkat-a');
-      final res = http.MultipartRequest(
-        'POST',
-        Uri.parse('http://127.0.0.1:$port/api/upload'),
-      )
-        ..headers['authorization'] = 'Bearer ${dev.token}'
-        ..files.add(http.MultipartFile.fromBytes(
-          'file',
-          List<int>.filled(10, 1),
-          filename: 'skrip.exe',
-        ));
+      final res =
+          http.MultipartRequest(
+              'POST',
+              Uri.parse('http://127.0.0.1:$port/api/upload'),
+            )
+            ..headers['authorization'] = 'Bearer ${dev.token}'
+            ..files.add(
+              http.MultipartFile.fromBytes(
+                'file',
+                List<int>.filled(10, 1),
+                filename: 'skrip.exe',
+              ),
+            );
       final sent = await res.send();
       expect(sent.statusCode, 415);
     });
 
     test('daftar file bisa diambil dan dihapus oleh operator', () async {
       final dev = await connectDevice('operator-1');
-      final upload = http.MultipartRequest(
-        'POST',
-        Uri.parse('http://127.0.0.1:$port/api/upload'),
-      )
-        ..headers['authorization'] = 'Bearer ${dev.token}'
-        ..files.add(http.MultipartFile.fromBytes(
-          'file',
-          List<int>.filled(10, 1),
-          filename: 'hapus.mp4',
-        ));
+      final upload =
+          http.MultipartRequest(
+              'POST',
+              Uri.parse('http://127.0.0.1:$port/api/upload'),
+            )
+            ..headers['authorization'] = 'Bearer ${dev.token}'
+            ..files.add(
+              http.MultipartFile.fromBytes(
+                'file',
+                List<int>.filled(10, 1),
+                filename: 'hapus.mp4',
+              ),
+            );
       final sent = await upload.send();
       final body = jsonDecode(await sent.stream.bytesToString());
       final fileId = body['fileId'] as String;
@@ -217,16 +279,19 @@ void main() {
 
     test('hapus file oleh non-operator → 403', () async {
       final dev = await connectDevice('perangkat-biasa');
-      final upload = http.MultipartRequest(
-        'POST',
-        Uri.parse('http://127.0.0.1:$port/api/upload'),
-      )
-        ..headers['authorization'] = 'Bearer ${dev.token}'
-        ..files.add(http.MultipartFile.fromBytes(
-          'file',
-          List<int>.filled(10, 1),
-          filename: 'aman.mp4',
-        ));
+      final upload =
+          http.MultipartRequest(
+              'POST',
+              Uri.parse('http://127.0.0.1:$port/api/upload'),
+            )
+            ..headers['authorization'] = 'Bearer ${dev.token}'
+            ..files.add(
+              http.MultipartFile.fromBytes(
+                'file',
+                List<int>.filled(10, 1),
+                filename: 'aman.mp4',
+              ),
+            );
       final sent = await upload.send();
       final body = jsonDecode(await sent.stream.bytesToString());
       final fileId = body['fileId'] as String;
@@ -241,16 +306,19 @@ void main() {
 
     test('unduh file memakai bearer token', () async {
       final dev = await connectDevice('perangkat-a');
-      final upload = http.MultipartRequest(
-        'POST',
-        Uri.parse('http://127.0.0.1:$port/api/upload'),
-      )
-        ..headers['authorization'] = 'Bearer ${dev.token}'
-        ..files.add(http.MultipartFile.fromBytes(
-          'file',
-          List<int>.filled(32, 9),
-          filename: 'unduh.png',
-        ));
+      final upload =
+          http.MultipartRequest(
+              'POST',
+              Uri.parse('http://127.0.0.1:$port/api/upload'),
+            )
+            ..headers['authorization'] = 'Bearer ${dev.token}'
+            ..files.add(
+              http.MultipartFile.fromBytes(
+                'file',
+                List<int>.filled(32, 9),
+                filename: 'unduh.png',
+              ),
+            );
       final sent = await upload.send();
       final body = jsonDecode(await sent.stream.bytesToString());
       final fileId = body['fileId'] as String;

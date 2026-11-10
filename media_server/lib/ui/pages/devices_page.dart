@@ -8,7 +8,9 @@ import '../../features/devices/device_registry.dart';
 import '../theme/app_theme.dart';
 import '../widgets/widgets.dart';
 
-final selectedDeviceProvider = NotifierProvider<SelectedDevice, String?>(SelectedDevice.new);
+final selectedDeviceProvider = NotifierProvider<SelectedDevice, String?>(
+  SelectedDevice.new,
+);
 
 class SelectedDevice extends Notifier<String?> {
   @override
@@ -31,13 +33,20 @@ class DevicesPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final devices = ref.watch(sortedDevicesProvider);
     final selectedId = ref.watch(selectedDeviceProvider);
-    final selected = selectedId == null ? null : ref.watch(deviceRegistryProvider)[selectedId];
+    final selected = selectedId == null
+        ? null
+        : ref.watch(deviceRegistryProvider)[selectedId];
 
     return ScaffoldPage(
       header: PageHeader(
         title: Text('Perangkat (${devices.where((d) => d.online).length})'),
       ),
-      padding: const EdgeInsets.fromLTRB(AppSpacing.xl, 0, AppSpacing.xl, AppSpacing.xl),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.xl,
+        0,
+        AppSpacing.xl,
+        AppSpacing.xl,
+      ),
       content: devices.isEmpty
           ? const EmptyState(
               icon: FluentIcons.plug_disconnected,
@@ -55,7 +64,8 @@ class DevicesPage extends ConsumerWidget {
                       Expanded(
                         child: ListView.separated(
                           itemCount: devices.length,
-                          separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.xs),
+                          separatorBuilder: (_, _) =>
+                              const SizedBox(height: AppSpacing.xs),
                           itemBuilder: (_, i) => _DeviceRow(
                             id: devices[i].deviceId,
                             selected: devices[i].deviceId == selectedId,
@@ -83,10 +93,17 @@ class _TableHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const style = TextStyle(color: AppColors.textSecondary, fontSize: 11, fontWeight: FontWeight.w600);
+    const style = TextStyle(
+      color: AppColors.textSecondary,
+      fontSize: 11,
+      fontWeight: FontWeight.w600,
+    );
     Widget cell(int i, String t) => i == 0
         ? Expanded(child: Text(t, style: style))
-        : SizedBox(width: _colWidths[i], child: Text(t, style: style));
+        : SizedBox(
+            width: _colWidths[i],
+            child: Text(t, style: style),
+          );
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: AppSpacing.m),
       child: Row(
@@ -120,14 +137,22 @@ class _DeviceRow extends ConsumerWidget {
     if (d == null) return const SizedBox.shrink();
     final dim = d.online ? 1.0 : 0.45;
     Widget fixed(int i, Widget w) => SizedBox(width: _colWidths[i], child: w);
-    final mono = const TextStyle(fontFeatures: [FontFeature.tabularFigures()], fontSize: 13);
+    final mono = const TextStyle(
+      fontFeatures: [FontFeature.tabularFigures()],
+      fontSize: 13,
+    );
 
     return Opacity(
       opacity: dim,
       child: HoverCard(
         selected: selected,
-        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.m, vertical: AppSpacing.s),
-        onTap: () => ref.read(selectedDeviceProvider.notifier).select(selected ? null : id),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.m,
+          vertical: AppSpacing.s,
+        ),
+        onTap: () => ref
+            .read(selectedDeviceProvider.notifier)
+            .select(selected ? null : id),
         child: Row(
           children: [
             Expanded(
@@ -140,10 +165,21 @@ class _DeviceRow extends ConsumerWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(d.name, maxLines: 1, overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontWeight: FontWeight.w600)),
-                        Text(d.model, maxLines: 1, overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(color: AppColors.textSecondary, fontSize: 11)),
+                        Text(
+                          d.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        Text(
+                          d.model,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: AppColors.textSecondary,
+                            fontSize: 11,
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -153,9 +189,26 @@ class _DeviceRow extends ConsumerWidget {
             fixed(1, Text(d.ip, style: mono)),
             fixed(2, Text(DateFormat.Hm().format(d.connectedAt), style: mono)),
             fixed(3, PingBadge(d.online ? d.wsPingMs : null)),
-            fixed(4, Text(d.rtcRttMs == null ? '—' : '${d.rtcRttMs} ms', style: mono)),
-            fixed(5, Text(d.packetLoss == null ? '—' : '${d.packetLoss!.toStringAsFixed(1)}%', style: mono)),
-            fixed(6, Text(d.bitrateKbps == null ? '—' : '${d.bitrateKbps} k', style: mono)),
+            fixed(
+              4,
+              Text(d.rtcRttMs == null ? '—' : '${d.rtcRttMs} ms', style: mono),
+            ),
+            fixed(
+              5,
+              Text(
+                d.packetLoss == null
+                    ? '—'
+                    : '${d.packetLoss!.toStringAsFixed(1)}%',
+                style: mono,
+              ),
+            ),
+            fixed(
+              6,
+              Text(
+                d.bitrateKbps == null ? '—' : '${d.bitrateKbps} k',
+                style: mono,
+              ),
+            ),
             fixed(7, Text(d.fps?.toString() ?? '—', style: mono)),
             fixed(8, TransportChip(protocol: d.transport, relay: d.isRelay)),
             fixed(9, OnAirBadge(d.stageStatus)),
@@ -191,15 +244,27 @@ class _DetailPanel extends ConsumerWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(d.name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-                      Text('${d.model} · ${d.osVersion}',
-                          style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
+                      Text(
+                        d.name,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Text(
+                        '${d.model} · ${d.osVersion}',
+                        style: const TextStyle(
+                          color: AppColors.textSecondary,
+                          fontSize: 12,
+                        ),
+                      ),
                     ],
                   ),
                 ),
                 IconButton(
                   icon: const Icon(FluentIcons.chrome_close, size: 12),
-                  onPressed: () => ref.read(selectedDeviceProvider.notifier).select(null),
+                  onPressed: () =>
+                      ref.read(selectedDeviceProvider.notifier).select(null),
                 ),
               ],
             ),
@@ -216,7 +281,13 @@ class _DetailPanel extends ConsumerWidget {
             const SizedBox(height: AppSpacing.l),
             Row(
               children: [
-                const Text('Ping WS 60 detik', style: TextStyle(color: AppColors.textSecondary, fontSize: 12)),
+                const Text(
+                  'Ping WS 60 detik',
+                  style: TextStyle(
+                    color: AppColors.textSecondary,
+                    fontSize: 12,
+                  ),
+                ),
                 const Spacer(),
                 PingBadge(d.online ? d.wsPingMs : null),
               ],
@@ -234,49 +305,67 @@ class _DetailPanel extends ConsumerWidget {
             _kv('Terhubung', DateFormat('HH:mm:ss').format(d.connectedAt)),
             _kv('Aplikasi', 'v${d.appVersion}'),
             _kv('RTT WebRTC', d.rtcRttMs == null ? '—' : '${d.rtcRttMs} ms'),
-            _kv('Packet loss', d.packetLoss == null ? '—' : '${d.packetLoss!.toStringAsFixed(1)} %'),
+            _kv(
+              'Packet loss',
+              d.packetLoss == null
+                  ? '—'
+                  : '${d.packetLoss!.toStringAsFixed(1)} %',
+            ),
             _kv('Resolusi', d.resolution ?? '—'),
             const SizedBox(height: AppSpacing.l),
-            const Text('Stream aktif', style: TextStyle(fontWeight: FontWeight.w600)),
+            const Text(
+              'Stream aktif',
+              style: TextStyle(fontWeight: FontWeight.w600),
+            ),
             const SizedBox(height: AppSpacing.s),
             if (d.activeStreams.isEmpty)
-              const Text('Tidak ada', style: TextStyle(color: AppColors.textSecondary, fontSize: 12))
+              const Text(
+                'Tidak ada',
+                style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+              )
             else
               for (final s in d.activeStreams)
                 Padding(
                   padding: const EdgeInsets.only(bottom: AppSpacing.s),
                   child: Row(
                     children: [
-                      Icon(
-                        switch (s.kind) {
-                          StreamKind.screen => FluentIcons.screen_cast,
-                          StreamKind.camera => FluentIcons.camera,
-                          StreamKind.mic => FluentIcons.microphone,
-                        },
-                        size: 14,
-                      ),
+                      Icon(switch (s.kind) {
+                        StreamKind.screen => FluentIcons.screen_cast,
+                        StreamKind.camera => FluentIcons.camera,
+                      }, size: 14),
                       const SizedBox(width: AppSpacing.s),
-                      Expanded(child: Text('${s.label} ${s.resolution}', style: const TextStyle(fontSize: 12))),
-                      if (s.kind != StreamKind.mic) ...[
-                        Tooltip(
-                          message: stage == null ? 'Tersedia di Fase 7' : 'Tampilkan di Program',
-                          child: IconButton(
-                            icon: const Icon(FluentIcons.t_v_monitor, size: 14),
-                            onPressed: stage == null
-                                ? null
-                                : () => stage.showInProgram(SourceId.live(d.deviceId, s.streamId)),
-                          ),
+                      Expanded(
+                        child: Text(
+                          '${s.label} ${s.resolution}',
+                          style: const TextStyle(fontSize: 12),
                         ),
-                        Tooltip(
-                          message: stage == null ? 'Tersedia di Fase 7' : 'Kirim ke Preview',
-                          child: IconButton(
-                            icon: const Icon(FluentIcons.preview, size: 14),
-                            onPressed: stage == null
-                                ? null
-                                : () => stage.sendToPreview(SourceId.live(d.deviceId, s.streamId)),
-                          ),
+                      ),
+                      Tooltip(
+                        message: stage == null
+                            ? 'Tersedia di Fase 7'
+                            : 'Tampilkan di Program',
+                        child: IconButton(
+                          icon: const Icon(FluentIcons.t_v_monitor, size: 14),
+                          onPressed: stage == null
+                              ? null
+                              : () => stage.showInProgram(
+                                  SourceId.live(d.deviceId, s.streamId),
+                                ),
                         ),
-                      ],
+                      ),
+                      Tooltip(
+                        message: stage == null
+                            ? 'Tersedia di Fase 7'
+                            : 'Kirim ke Preview',
+                        child: IconButton(
+                          icon: const Icon(FluentIcons.preview, size: 14),
+                          onPressed: stage == null
+                              ? null
+                              : () => stage.sendToPreview(
+                                  SourceId.live(d.deviceId, s.streamId),
+                                ),
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -322,40 +411,74 @@ class _DetailPanel extends ConsumerWidget {
   }
 
   Widget _kv(String k, String v) => Padding(
-        padding: const EdgeInsets.only(bottom: AppSpacing.xs),
-        child: Row(
-          children: [
-            SizedBox(width: 110, child: Text(k, style: const TextStyle(color: AppColors.textSecondary, fontSize: 12))),
-            Expanded(child: Text(v, style: const TextStyle(fontSize: 12))),
-          ],
+    padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+    child: Row(
+      children: [
+        SizedBox(
+          width: 110,
+          child: Text(
+            k,
+            style: const TextStyle(
+              color: AppColors.textSecondary,
+              fontSize: 12,
+            ),
+          ),
         ),
-      );
+        Expanded(child: Text(v, style: const TextStyle(fontSize: 12))),
+      ],
+    ),
+  );
 
-  Future<void> _confirm(BuildContext context, String title, String body, VoidCallback onYes) async {
+  Future<void> _confirm(
+    BuildContext context,
+    String title,
+    String body,
+    VoidCallback onYes,
+  ) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => ContentDialog(
         title: Text(title),
         content: Text(body),
         actions: [
-          Button(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Ya')),
+          Button(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Ya'),
+          ),
         ],
       ),
     );
     if (ok == true) onYes();
   }
 
-  Future<void> _renameDialog(BuildContext context, ConnectedDevice d, DeviceRegistry reg) async {
+  Future<void> _renameDialog(
+    BuildContext context,
+    ConnectedDevice d,
+    DeviceRegistry reg,
+  ) async {
     final ctl = TextEditingController(text: d.name);
     final name = await showDialog<String>(
       context: context,
       builder: (ctx) => ContentDialog(
         title: const Text('Ganti nama perangkat'),
-        content: TextBox(controller: ctl, autofocus: true, onSubmitted: (v) => Navigator.pop(ctx, v)),
+        content: TextBox(
+          controller: ctl,
+          autofocus: true,
+          onSubmitted: (v) => Navigator.pop(ctx, v),
+        ),
         actions: [
-          Button(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, ctl.text), child: const Text('Simpan')),
+          Button(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, ctl.text),
+            child: const Text('Simpan'),
+          ),
         ],
       ),
     );

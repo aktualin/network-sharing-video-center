@@ -27,7 +27,10 @@ class MediaSource {
   final int? fps;
 
   bool get hasVideo => kind == StreamKind.screen || kind == StreamKind.camera;
-  bool get hasAudio => kind == StreamKind.mic;
+
+  /// Sumber membawa track audio. Sharing layar/kamera boleh menyertakan
+  /// mikrofon; tidak ada lagi stream audio-only.
+  bool get hasAudio => true;
 }
 
 /// Peta sourceId → sumber live. Owner tunggal `MediaStream` (dokumen 04).
@@ -84,10 +87,15 @@ class LiveSourceRegistry extends Notifier<Map<String, MediaSource>> {
 }
 
 final liveSourcesProvider =
-    NotifierProvider<LiveSourceRegistry, Map<String, MediaSource>>(LiveSourceRegistry.new);
+    NotifierProvider<LiveSourceRegistry, Map<String, MediaSource>>(
+      LiveSourceRegistry.new,
+    );
 
 /// Daftar source milik satu perangkat.
-final deviceSourcesProvider = Provider.family<List<MediaSource>, String>((ref, deviceId) {
+final deviceSourcesProvider = Provider.family<List<MediaSource>, String>((
+  ref,
+  deviceId,
+) {
   final all = ref.watch(liveSourcesProvider);
   return all.values.where((s) => s.deviceId == deviceId).toList();
 });

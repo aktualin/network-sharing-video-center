@@ -36,11 +36,19 @@ class WebService {
       .length;
 
   Future<void> _onOpen(WsConnection conn, SignalMessage msg) async {
-    final result = open(msg.str('url')!,
-        title: msg.str('title'), deviceId: conn.deviceId);
+    final result = open(
+      msg.str('url')!,
+      title: msg.str('title'),
+      deviceId: conn.deviceId,
+    );
     if (result != null) {
-      conn.send(SignalMessage.error(
-          code: result, message: _messageFor(result), replyTo: msg.id));
+      conn.send(
+        SignalMessage.error(
+          code: result,
+          message: _messageFor(result),
+          replyTo: msg.id,
+        ),
+      );
     }
   }
 
@@ -63,13 +71,19 @@ class WebService {
         .values
         .any((c) => c.type == ContentType.web && c.url == url);
     if (!already && activeCount >= maxActive) {
-      _log.warn(LogSource.web, 'web_open ditolak: sudah $maxActive aktif',
-          deviceId: deviceId);
+      _log.warn(
+        LogSource.web,
+        'web_open ditolak: sudah $maxActive aktif',
+        deviceId: deviceId,
+      );
       return ErrorCode.limitReached;
     }
     final id = registry.addWeb(url: url, title: title ?? uri.host);
-    _log.info(LogSource.web, 'Halaman web dibuka: ${uri.host}',
-        deviceId: deviceId);
+    _log.info(
+      LogSource.web,
+      'Halaman web dibuka: ${uri.host}',
+      deviceId: deviceId,
+    );
     _autoShow(id);
     return null;
   }
@@ -83,23 +97,23 @@ class WebService {
         .firstOrNull;
     if (content == null) return;
     ref.read(contentStageActionsProvider).stopSource(content.id);
-    _log.info(LogSource.web, 'Halaman web ditutup: ${Uri.parse(url).host}',
-        deviceId: deviceId);
+    _log.info(
+      LogSource.web,
+      'Halaman web ditutup: ${Uri.parse(url).host}',
+      deviceId: deviceId,
+    );
   }
 
   /// Auto-show: langsung di Program + output fullscreen (pola StageSync).
   void _autoShow(String sourceId) {
     ref.read(contentStageActionsProvider).showInProgram(sourceId);
-    final output = ref.read(outputManagerProvider);
-    if (!output.active) {
-      ref.read(outputManagerProvider.notifier).enable();
-    }
+    ref.read(outputManagerProvider.notifier).autoEnable();
   }
 
   static String _messageFor(ErrorCode code) => switch (code) {
-        ErrorCode.limitReached => 'maksimal $maxActive halaman web aktif',
-        _ => 'url tidak valid',
-      };
+    ErrorCode.limitReached => 'maksimal $maxActive halaman web aktif',
+    _ => 'url tidak valid',
+  };
 }
 
 final webServiceProvider = Provider<WebService>((ref) {

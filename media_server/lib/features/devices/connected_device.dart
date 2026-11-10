@@ -17,12 +17,12 @@ class ActiveStream {
   final bool hasAudio;
 
   String get label => switch (kind) {
-        StreamKind.screen => 'Layar',
-        StreamKind.camera => 'Kamera',
-        StreamKind.mic => 'Mic',
-      };
+    StreamKind.screen => 'Layar',
+    StreamKind.camera => 'Kamera',
+  };
 
-  String get resolution => width != null && height != null ? '${width}x$height' : '—';
+  String get resolution =>
+      width != null && height != null ? '${width}x$height' : '—';
 }
 
 class ConnectedDevice {
@@ -116,31 +116,30 @@ class ConnectedDevice {
     String? candidateType,
     List<ActiveStream>? activeStreams,
     StageStatus? stageStatus,
-  }) =>
-      ConnectedDevice(
-        deviceId: deviceId,
-        name: name ?? this.name,
-        model: model ?? this.model,
-        osVersion: osVersion ?? this.osVersion,
-        appVersion: appVersion ?? this.appVersion,
-        ip: ip ?? this.ip,
-        role: role ?? this.role,
-        connectedAt: connectedAt ?? this.connectedAt,
-        lastSeen: lastSeen ?? this.lastSeen,
-        online: online ?? this.online,
-        capabilities: capabilities ?? this.capabilities,
-        wsPingMs: clearWsPing ? null : (wsPingMs ?? this.wsPingMs),
-        pingHistory: pingHistory ?? this.pingHistory,
-        missedPings: missedPings ?? this.missedPings,
-        lastPingT: clearLastPing ? null : (lastPingT ?? this.lastPingT),
-        rtcRttMs: rtcRttMs ?? this.rtcRttMs,
-        packetLoss: packetLoss ?? this.packetLoss,
-        bitrateKbps: bitrateKbps ?? this.bitrateKbps,
-        fps: fps ?? this.fps,
-        resolution: resolution ?? this.resolution,
-        transport: transport ?? this.transport,
-        candidateType: candidateType ?? this.candidateType,
-        activeStreams: activeStreams ?? this.activeStreams,
-        stageStatus: stageStatus ?? this.stageStatus,
-      );
+  }) => ConnectedDevice(
+    deviceId: deviceId,
+    name: name ?? this.name,
+    model: model ?? this.model,
+    osVersion: osVersion ?? this.osVersion,
+    appVersion: appVersion ?? this.appVersion,
+    ip: ip ?? this.ip,
+    role: role ?? this.role,
+    connectedAt: connectedAt ?? this.connectedAt,
+    lastSeen: lastSeen ?? this.lastSeen,
+    online: online ?? this.online,
+    capabilities: capabilities ?? this.capabilities,
+    wsPingMs: clearWsPing ? null : (wsPingMs ?? this.wsPingMs),
+    pingHistory: pingHistory ?? this.pingHistory,
+    missedPings: missedPings ?? this.missedPings,
+    lastPingT: clearLastPing ? null : (lastPingT ?? this.lastPingT),
+    rtcRttMs: rtcRttMs ?? this.rtcRttMs,
+    packetLoss: packetLoss ?? this.packetLoss,
+    bitrateKbps: bitrateKbps ?? this.bitrateKbps,
+    fps: fps ?? this.fps,
+    resolution: resolution ?? this.resolution,
+    transport: transport ?? this.transport,
+    candidateType: candidateType ?? this.candidateType,
+    activeStreams: activeStreams ?? this.activeStreams,
+    stageStatus: stageStatus ?? this.stageStatus,
+  );
 }

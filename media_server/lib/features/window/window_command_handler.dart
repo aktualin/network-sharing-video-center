@@ -9,6 +9,7 @@ import '../../core/logger/app_logger.dart';
 import '../../core/network/signaling_hub.dart';
 import '../../core/network/ws_connection.dart';
 import '../../core/protocol/protocol.dart';
+import '../output/output_manager.dart';
 
 /// Menangani `window_command` dari HP (operator):
 /// - `minimize` → minimisasi jendela server
@@ -37,6 +38,11 @@ class WindowCommandHandler {
         await windowManager.minimize();
         _log.info(LogSource.signaling, 'window minimize dari ${conn.deviceId}');
       case WindowCommand.restore:
+        // Kalau sedang dalam mode output fullscreen, restore dulu supaya
+        // operator melihat dashboard, bukan kanvas program yang kosong.
+        if (ref.read(outputManagerProvider).active) {
+          await ref.read(outputManagerProvider.notifier).disable();
+        }
         await windowManager.restore();
         await windowManager.focus();
         _log.info(LogSource.signaling, 'window restore dari ${conn.deviceId}');

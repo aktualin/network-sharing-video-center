@@ -40,9 +40,19 @@ class YoutubeService {
 
   Future<void> _onOpen(WsConnection conn, SignalMessage msg) async {
     final videoId = msg.str('videoId')!;
-    final result = open(videoId, title: msg.str('title'), deviceId: conn.deviceId);
+    final result = open(
+      videoId,
+      title: msg.str('title'),
+      deviceId: conn.deviceId,
+    );
     if (result != null) {
-      conn.send(SignalMessage.error(code: result, message: _messageFor(result), replyTo: msg.id));
+      conn.send(
+        SignalMessage.error(
+          code: result,
+          message: _messageFor(result),
+          replyTo: msg.id,
+        ),
+      );
     }
   }
 
@@ -53,7 +63,9 @@ class YoutubeService {
   /// Daftarkan video lalu langsung tampilkan di Program (auto-show, tanpa
   /// approval operator). Null kalau berhasil, atau kode error.
   ErrorCode? open(String videoId, {String? title, String? deviceId}) {
-    if (!SignalMessage.youtubeIdPattern.hasMatch(videoId)) return ErrorCode.badMessage;
+    if (!SignalMessage.youtubeIdPattern.hasMatch(videoId)) {
+      return ErrorCode.badMessage;
+    }
     final id = SourceId.youtube(videoId);
     final registry = ref.read(contentRegistryProvider.notifier);
     if (ref.read(contentRegistryProvider).containsKey(id)) {
@@ -61,12 +73,19 @@ class YoutubeService {
       return null;
     }
     if (activeCount >= maxActive) {
-      _log.warn(LogSource.youtube, 'youtube_open ditolak: sudah $maxActive aktif',
-          deviceId: deviceId);
+      _log.warn(
+        LogSource.youtube,
+        'youtube_open ditolak: sudah $maxActive aktif',
+        deviceId: deviceId,
+      );
       return ErrorCode.limitReached;
     }
     registry.addYoutube(videoId: videoId, title: title ?? 'YouTube $videoId');
-    _log.info(LogSource.youtube, 'YouTube dibuka: $videoId', deviceId: deviceId);
+    _log.info(
+      LogSource.youtube,
+      'YouTube dibuka: $videoId',
+      deviceId: deviceId,
+    );
     _autoShow(id);
     return null;
   }
@@ -74,9 +93,7 @@ class YoutubeService {
   /// Auto-show: langsung di Program + output fullscreen (pola StageSync).
   void _autoShow(String sourceId) {
     ref.read(contentStageActionsProvider).showInProgram(sourceId);
-    if (!ref.read(outputManagerProvider).active) {
-      ref.read(outputManagerProvider.notifier).enable();
-    }
+    ref.read(outputManagerProvider.notifier).autoEnable();
   }
 
   /// Tutup video: kosongkan slot yang memakainya lalu hapus dari registry.
@@ -84,13 +101,17 @@ class YoutubeService {
     final id = SourceId.youtube(videoId);
     if (!ref.read(contentRegistryProvider).containsKey(id)) return;
     ref.read(contentStageActionsProvider).stopSource(id);
-    _log.info(LogSource.youtube, 'YouTube ditutup: $videoId', deviceId: deviceId);
+    _log.info(
+      LogSource.youtube,
+      'YouTube ditutup: $videoId',
+      deviceId: deviceId,
+    );
   }
 
   static String _messageFor(ErrorCode code) => switch (code) {
-        ErrorCode.limitReached => 'maksimal $maxActive video YouTube aktif',
-        _ => 'videoId tidak valid',
-      };
+    ErrorCode.limitReached => 'maksimal $maxActive video YouTube aktif',
+    _ => 'videoId tidak valid',
+  };
 }
 
 final youtubeServiceProvider = Provider<YoutubeService>((ref) {

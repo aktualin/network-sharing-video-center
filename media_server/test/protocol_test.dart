@@ -32,34 +32,73 @@ void main() {
     });
 
     test('token bukan string ditolak dengan BAD_MESSAGE', () {
-      final json = {'v': 1, 'type': 'ping', 'id': 'x', 'token': 5, 'payload': {'t': 1}};
+      final json = {
+        'v': 1,
+        'type': 'ping',
+        'id': 'x',
+        'token': 5,
+        'payload': {'t': 1},
+      };
       expect(
         () => SignalMessage.fromJson(json),
-        throwsA(isA<ProtocolException>().having((e) => e.code, 'code', ErrorCode.badMessage)),
+        throwsA(
+          isA<ProtocolException>().having(
+            (e) => e.code,
+            'code',
+            ErrorCode.badMessage,
+          ),
+        ),
       );
     });
 
     test('versi tidak didukung ditolak', () {
-      final json = {'v': 2, 'type': 'ping', 'id': 'x', 'payload': {'t': 1}};
+      final json = {
+        'v': 2,
+        'type': 'ping',
+        'id': 'x',
+        'payload': {'t': 1},
+      };
       expect(
         () => SignalMessage.fromJson(json),
-        throwsA(isA<ProtocolException>()
-            .having((e) => e.code, 'code', ErrorCode.unsupportedVersion)),
+        throwsA(
+          isA<ProtocolException>().having(
+            (e) => e.code,
+            'code',
+            ErrorCode.unsupportedVersion,
+          ),
+        ),
       );
     });
 
     test('field hilang ditolak dengan BAD_MESSAGE', () {
       for (final json in [
-        {'type': 'ping', 'id': 'x', 'payload': {'t': 1}},
-        {'v': 1, 'id': 'x', 'payload': {'t': 1}},
-        {'v': 1, 'type': 'ping', 'payload': {'t': 1}},
+        {
+          'type': 'ping',
+          'id': 'x',
+          'payload': {'t': 1},
+        },
+        {
+          'v': 1,
+          'id': 'x',
+          'payload': {'t': 1},
+        },
+        {
+          'v': 1,
+          'type': 'ping',
+          'payload': {'t': 1},
+        },
         {'v': 1, 'type': 'ping', 'id': 'x'},
         {'v': 1, 'type': 'ping', 'id': 'x', 'payload': 'bukan objek'},
       ]) {
         expect(
           () => SignalMessage.fromJson(Map<String, dynamic>.from(json)),
-          throwsA(isA<ProtocolException>()
-              .having((e) => e.code, 'code', ErrorCode.badMessage)),
+          throwsA(
+            isA<ProtocolException>().having(
+              (e) => e.code,
+              'code',
+              ErrorCode.badMessage,
+            ),
+          ),
           reason: jsonEncode(json),
         );
       }
@@ -67,14 +106,21 @@ void main() {
 
     test('type tidak dikenal ditolak', () {
       expect(
-        () => SignalMessage.decode('{"v":1,"type":"nope","id":"x","payload":{}}'),
+        () =>
+            SignalMessage.decode('{"v":1,"type":"nope","id":"x","payload":{}}'),
         throwsA(isA<ProtocolException>()),
       );
     });
 
     test('JSON rusak ditolak', () {
-      expect(() => SignalMessage.decode('{oops'), throwsA(isA<ProtocolException>()));
-      expect(() => SignalMessage.decode('[1,2]'), throwsA(isA<ProtocolException>()));
+      expect(
+        () => SignalMessage.decode('{oops'),
+        throwsA(isA<ProtocolException>()),
+      );
+      expect(
+        () => SignalMessage.decode('[1,2]'),
+        throwsA(isA<ProtocolException>()),
+      );
     });
 
     test('id unik antar pesan', () {
@@ -123,37 +169,83 @@ void main() {
     });
 
     test('hello PIN bukan 4 digit ditolak', () {
-      final json = SignalMessage.hello(pin: '12', deviceId: 'abcdefgh', name: 'A').toJson();
-      expect(() => SignalMessage.fromJson(json), throwsA(isA<ProtocolException>()));
+      final json = SignalMessage.hello(
+        pin: '12',
+        deviceId: 'abcdefgh',
+        name: 'A',
+      ).toJson();
+      expect(
+        () => SignalMessage.fromJson(json),
+        throwsA(isA<ProtocolException>()),
+      );
     });
 
     test('hello tanpa PIN (pin kosong) valid - hanya pairing memory', () {
-      final json = SignalMessage.hello(pin: '', deviceId: 'abcdefgh', name: 'A').toJson();
+      final json = SignalMessage.hello(
+        pin: '',
+        deviceId: 'abcdefgh',
+        name: 'A',
+      ).toJson();
       expect(() => SignalMessage.fromJson(json), returnsNormally);
       expect(SignalMessage.fromJson(json).str('pin'), '');
     });
 
     test('hello deviceId terlalu pendek ditolak', () {
-      final json = SignalMessage.hello(pin: '1234', deviceId: 'abc', name: 'A').toJson();
-      expect(() => SignalMessage.fromJson(json), throwsA(isA<ProtocolException>()));
+      final json = SignalMessage.hello(
+        pin: '1234',
+        deviceId: 'abc',
+        name: 'A',
+      ).toJson();
+      expect(
+        () => SignalMessage.fromJson(json),
+        throwsA(isA<ProtocolException>()),
+      );
     });
 
     test('stream_started kind tidak valid ditolak', () {
       final json = {
-        'v': 1, 'type': 'stream_started', 'id': 'x',
+        'v': 1,
+        'type': 'stream_started',
+        'id': 'x',
         'payload': {'streamId': 's1', 'kind': 'hologram'},
       };
-      expect(() => SignalMessage.fromJson(json), throwsA(isA<ProtocolException>()));
+      expect(
+        () => SignalMessage.fromJson(json),
+        throwsA(isA<ProtocolException>()),
+      );
+    });
+
+    test('stream_started kind mic ditolak (berbagi mic dihapus)', () {
+      final json = {
+        'v': 1,
+        'type': 'stream_started',
+        'id': 'x',
+        'payload': {'streamId': 's1', 'kind': 'mic'},
+      };
+      expect(
+        () => SignalMessage.fromJson(json),
+        throwsA(isA<ProtocolException>()),
+      );
+    });
+
+    test('StreamKind hanya screen dan camera', () {
+      expect(StreamKind.values.map((k) => k.name), ['screen', 'camera']);
+      expect(StreamKind.fromWire('screen'), StreamKind.screen);
+      expect(StreamKind.fromWire('camera'), StreamKind.camera);
+      expect(StreamKind.fromWire('mic'), isNull);
     });
 
     test('youtube videoId format', () {
       expect(
         () => SignalMessage.decode(
-            SignalMessage.youtubeOpen(videoId: 'dQw4w9WgXcQ').encode()),
+          SignalMessage.youtubeOpen(videoId: 'dQw4w9WgXcQ').encode(),
+        ),
         returnsNormally,
       );
       expect(
-        () => SignalMessage.decode(SignalMessage.youtubeOpen(videoId: 'short').encode()),
+        () => SignalMessage.decode(
+          SignalMessage.youtubeOpen(videoId: 'short').encode(),
+        ),
         throwsA(isA<ProtocolException>()),
       );
     });
@@ -161,21 +253,32 @@ void main() {
     test('web url format', () {
       expect(
         () => SignalMessage.decode(
-            SignalMessage.webOpen(url: 'https://example.com/a').encode()),
+          SignalMessage.webOpen(url: 'https://example.com/a').encode(),
+        ),
         returnsNormally,
       );
       // Skema selain http(s) ditolak.
       final bad = {
-        'v': 1, 'type': 'web_open', 'id': 'x',
+        'v': 1,
+        'type': 'web_open',
+        'id': 'x',
         'payload': {'url': 'ftp://example.com/a'},
       };
-      expect(() => SignalMessage.fromJson(bad), throwsA(isA<ProtocolException>()));
+      expect(
+        () => SignalMessage.fromJson(bad),
+        throwsA(isA<ProtocolException>()),
+      );
       // Bukan URL sama sekali ditolak.
       final junk = {
-        'v': 1, 'type': 'web_open', 'id': 'x',
+        'v': 1,
+        'type': 'web_open',
+        'id': 'x',
         'payload': {'url': 'bukan url'},
       };
-      expect(() => SignalMessage.fromJson(junk), throwsA(isA<ProtocolException>()));
+      expect(
+        () => SignalMessage.fromJson(junk),
+        throwsA(isA<ProtocolException>()),
+      );
     });
 
     test('show_request sourceId web valid', () {
@@ -186,13 +289,23 @@ void main() {
     });
 
     test('pong wajib t int', () {
-      final json = {'v': 1, 'type': 'pong', 'id': 'x', 'payload': {'t': 'abc'}};
-      expect(() => SignalMessage.fromJson(json), throwsA(isA<ProtocolException>()));
+      final json = {
+        'v': 1,
+        'type': 'pong',
+        'id': 'x',
+        'payload': {'t': 'abc'},
+      };
+      expect(
+        () => SignalMessage.fromJson(json),
+        throwsA(isA<ProtocolException>()),
+      );
     });
 
     test('field tak dikenal diabaikan', () {
       final json = {
-        'v': 1, 'type': 'ping', 'id': 'x',
+        'v': 1,
+        'type': 'ping',
+        'id': 'x',
         'payload': {'t': 1, 'extraFutureField': 'ok'},
       };
       expect(SignalMessage.fromJson(json).payload['extraFutureField'], 'ok');
@@ -204,18 +317,39 @@ void main() {
       final all = <SignalMessage>[
         SignalMessage.hello(pin: '0000', deviceId: 'deviceid-1', name: 'n'),
         SignalMessage.helloAck(
-            sessionToken: 'tokentoken', role: Role.operator, serverName: 's', config: {}),
+          sessionToken: 'tokentoken',
+          role: Role.operator,
+          serverName: 's',
+          config: {},
+        ),
         SignalMessage.offer(streamId: 's', sdp: 'v=0'),
         SignalMessage.answer(streamId: 's', sdp: 'v=0'),
-        SignalMessage.ice(streamId: 's', candidate: 'candidate:1', sdpMid: '0', sdpMLineIndex: 0),
-        SignalMessage.streamStarted(streamId: 's', kind: StreamKind.screen, width: 1, height: 1),
+        SignalMessage.ice(
+          streamId: 's',
+          candidate: 'candidate:1',
+          sdpMid: '0',
+          sdpMLineIndex: 0,
+        ),
+        SignalMessage.streamStarted(
+          streamId: 's',
+          kind: StreamKind.screen,
+          width: 1,
+          height: 1,
+        ),
         SignalMessage.streamStop(streamId: 's'),
         SignalMessage.ping(),
         SignalMessage.pong(t: 1, replyTo: 'x'),
         SignalMessage.stats({'rttMs': 1}),
-        SignalMessage.configUpdate(transportMode: TransportMode.auto, iceServers: []),
+        SignalMessage.configUpdate(
+          transportMode: TransportMode.auto,
+          iceServers: [],
+        ),
         SignalMessage.qualityRequest(
-            streamId: 's', profile: QualityProfile.low, maxBitrateKbps: 600, maxFps: 20),
+          streamId: 's',
+          profile: QualityProfile.low,
+          maxBitrateKbps: 600,
+          maxFps: 20,
+        ),
         SignalMessage.stageState(status: StageStatus.onAir, slots: []),
         SignalMessage.showRequest(),
         SignalMessage.showResponse(replyTo: 'x', approved: false),
@@ -228,9 +362,19 @@ void main() {
         SignalMessage.youtubeClose(videoId: 'dQw4w9WgXcQ'),
         SignalMessage.webOpen(url: 'https://example.com/page'),
         SignalMessage.webClose(url: 'https://example.com/page'),
-        SignalMessage.fileUploaded(fileId: 'f', name: 'a.mp4', size: 1, type: ContentType.file),
+        SignalMessage.fileUploaded(
+          fileId: 'f',
+          name: 'a.mp4',
+          size: 1,
+          type: ContentType.file,
+        ),
         SignalMessage.kick(),
-        SignalMessage.serverInfo(os: 'windows', name: 'Studio', macAddress: 'aa:bb:cc', version: '1.0'),
+        SignalMessage.serverInfo(
+          os: 'windows',
+          name: 'Studio',
+          macAddress: 'aa:bb:cc',
+          version: '1.0',
+        ),
         SignalMessage.windowCommand(command: WindowCommand.minimize),
         SignalMessage.windowState(state: WindowState.minimized),
         SignalMessage.resolutionRequest(preset: ResolutionPreset.p720),
@@ -240,7 +384,11 @@ void main() {
         SignalMessage.error(code: ErrorCode.forbidden, message: 'no'),
       ];
       for (final m in all) {
-        expect(() => SignalMessage.decode(m.encode()), returnsNormally, reason: m.type.wire);
+        expect(
+          () => SignalMessage.decode(m.encode()),
+          returnsNormally,
+          reason: m.type.wire,
+        );
       }
       // Pastikan setiap MessageType tercakup.
       final covered = all.map((m) => m.type).toSet();
@@ -249,7 +397,11 @@ void main() {
 
     test('error membawa replyTo dan extra', () {
       final m = SignalMessage.error(
-          code: ErrorCode.authFailed, message: 'x', replyTo: 'r1', extra: {'retryAfterSec': 300});
+        code: ErrorCode.authFailed,
+        message: 'x',
+        replyTo: 'r1',
+        extra: {'retryAfterSec': 300},
+      );
       expect(m.payload['replyTo'], 'r1');
       expect(m.payload['retryAfterSec'], 300);
       expect(m.payload['code'], 'AUTH_FAILED');
@@ -258,9 +410,20 @@ void main() {
 
   group('helper', () {
     test('akses payload bertipe', () {
-      final m = SignalMessage(type: MessageType.stats, payload: {
-        'a': 'x', 'b': 2, 'c': 2.7, 'd': true, 'e': {'k': 1}, 'f': [{'i': 1}, 'junk'],
-      });
+      final m = SignalMessage(
+        type: MessageType.stats,
+        payload: {
+          'a': 'x',
+          'b': 2,
+          'c': 2.7,
+          'd': true,
+          'e': {'k': 1},
+          'f': [
+            {'i': 1},
+            'junk',
+          ],
+        },
+      );
       expect(m.str('a'), 'x');
       expect(m.str('b'), isNull);
       expect(m.integer('b'), 2);

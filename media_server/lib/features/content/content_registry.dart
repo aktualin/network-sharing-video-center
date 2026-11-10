@@ -39,20 +39,19 @@ class SharedContent {
     bool? isLive,
     bool? signalLost,
     String? thumbnailUrl,
-  }) =>
-      SharedContent(
-        id: id,
-        type: type,
-        title: title ?? this.title,
-        startedAt: startedAt,
-        deviceId: deviceId,
-        streamId: streamId,
-        isLive: isLive ?? this.isLive,
-        signalLost: signalLost ?? this.signalLost,
-        size: size,
-        thumbnailUrl: thumbnailUrl ?? this.thumbnailUrl,
-        url: url,
-      );
+  }) => SharedContent(
+    id: id,
+    type: type,
+    title: title ?? this.title,
+    startedAt: startedAt,
+    deviceId: deviceId,
+    streamId: streamId,
+    isLive: isLive ?? this.isLive,
+    signalLost: signalLost ?? this.signalLost,
+    size: size,
+    thumbnailUrl: thumbnailUrl ?? this.thumbnailUrl,
+    url: url,
+  );
 }
 
 /// Petakan jenis stream ke tipe konten yang ditampilkan di stage.
@@ -60,8 +59,6 @@ ContentType contentTypeOf(StreamKind kind) {
   switch (kind) {
     case StreamKind.screen:
       return ContentType.screen;
-    case StreamKind.mic:
-      return ContentType.mic;
     case StreamKind.camera:
       return ContentType.camera;
   }
@@ -171,7 +168,9 @@ class ContentRegistry extends Notifier<Map<String, SharedContent>> {
 }
 
 final contentRegistryProvider =
-    NotifierProvider<ContentRegistry, Map<String, SharedContent>>(ContentRegistry.new);
+    NotifierProvider<ContentRegistry, Map<String, SharedContent>>(
+      ContentRegistry.new,
+    );
 
 /// Konten live saja.
 final liveContentProvider = Provider<List<SharedContent>>((ref) {

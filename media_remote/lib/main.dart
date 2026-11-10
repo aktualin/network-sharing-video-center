@@ -5,8 +5,8 @@ import 'core/database/session_migration.dart';
 import 'features/signaling/connection_manager.dart';
 import 'features/signaling/connection_state.dart';
 import 'features/webrtc/talkback_receiver.dart';
-import 'ui/screens/dashboard_screen.dart';
 import 'ui/screens/discovery_screen.dart';
+import 'ui/screens/main_nav_screen.dart';
 import 'ui/theme/app_theme.dart';
 
 void main() {
@@ -40,13 +40,15 @@ class AppGate extends ConsumerWidget {
     ref.watch(talkbackReceiverProvider);
 
     final mgr = ref.watch(connectionManagerProvider);
-    final showHome = mgr.connections.values.any((s) =>
-        s.phase == ConnectionPhase.connected ||
-        s.phase == ConnectionPhase.reconnecting);
+    final showHome = mgr.connections.values.any(
+      (s) =>
+          s.phase == ConnectionPhase.connected ||
+          s.phase == ConnectionPhase.reconnecting,
+    );
 
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 200),
-      child: showHome ? const DashboardScreen() : const DiscoveryScreen(),
+      child: showHome ? const MainNavScreen() : const DiscoveryScreen(),
     );
   }
 }

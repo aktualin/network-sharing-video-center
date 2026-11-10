@@ -34,16 +34,15 @@ class UploadTask {
     UploadStatus? status,
     String? error,
     String? fileId,
-  }) =>
-      UploadTask(
-        id: id,
-        name: name,
-        size: size,
-        sent: sent ?? this.sent,
-        status: status ?? this.status,
-        error: error ?? this.error,
-        fileId: fileId ?? this.fileId,
-      );
+  }) => UploadTask(
+    id: id,
+    name: name,
+    size: size,
+    sent: sent ?? this.sent,
+    status: status ?? this.status,
+    error: error ?? this.error,
+    fileId: fileId ?? this.fileId,
+  );
 }
 
 enum UploadStatus { running, done, failed, cancelled }
@@ -57,23 +56,30 @@ class UploadQueue extends Notifier<List<UploadTask>> {
 
   void update(String id, UploadTask Function(UploadTask) fn) {
     state = [
-      for (final t in state) if (t.id == id) fn(t) else t,
+      for (final t in state)
+        if (t.id == id) fn(t) else t,
     ];
   }
 
   void remove(String id) => state = state.where((t) => t.id != id).toList();
 }
 
-final uploadQueueProvider =
-    NotifierProvider<UploadQueue, List<UploadTask>>(UploadQueue.new);
+final uploadQueueProvider = NotifierProvider<UploadQueue, List<UploadTask>>(
+  UploadQueue.new,
+);
 
 /// File yang di-broadcast server lewat `file_uploaded`.
+///
+/// Tiap server menyimpan salinannya sendiri dengan `fileId` sendiri, jadi
+/// satu berkas fisik bisa punya beberapa `fileId` — satu per PC. Karena itu
+/// [serverId] ikut disimpan agar permintaan tampil dikirim ke PC yang tepat.
 class RemoteFile {
   const RemoteFile({
     required this.fileId,
     required this.name,
     required this.size,
     required this.type,
+    this.serverId,
     this.uploaderDeviceId,
   });
 
@@ -81,17 +87,25 @@ class RemoteFile {
   final String name;
   final int size;
   final ContentType type;
+
+  /// PC yang menyimpan berkas ini (`host:port`). Null untuk data lama.
+  final String? serverId;
+
   final String? uploaderDeviceId;
 
   String get sourceId => 'file:$fileId';
 
-  factory RemoteFile.fromPayload(Map<String, dynamic> payload) => RemoteFile(
-        fileId: payload['fileId'] as String? ?? '',
-        name: payload['name'] as String? ?? 'file',
-        size: (payload['size'] as num?)?.toInt() ?? 0,
-        type: ContentType.fromWire(payload['type'] as String?) ?? ContentType.file,
-        uploaderDeviceId: payload['uploaderDeviceId'] as String?,
-      );
+  factory RemoteFile.fromPayload(
+    Map<String, dynamic> payload, {
+    String? serverId,
+  }) => RemoteFile(
+    fileId: payload['fileId'] as String? ?? '',
+    name: payload['name'] as String? ?? 'file',
+    size: (payload['size'] as num?)?.toInt() ?? 0,
+    type: ContentType.fromWire(payload['type'] as String?) ?? ContentType.file,
+    serverId: serverId,
+    uploaderDeviceId: payload['uploaderDeviceId'] as String?,
+  );
 }
 
 /// Daftar file yang diketahui remote (dari broadcast server).
@@ -99,18 +113,16 @@ class RemoteFiles extends Notifier<List<RemoteFile>> {
   @override
   List<RemoteFile> build() => const [];
 
-  void apply(SignalMessage msg) {
-    final f = RemoteFile.fromPayload(msg.payload);
+  void apply(SignalMessage msg, {String? serverId}) {
+    final f = RemoteFile.fromPayload(msg.payload, serverId: serverId);
     if (f.fileId.isEmpty) return;
-    state = [
-      f,
-      ...state.where((e) => e.fileId != f.fileId),
-    ];
+    state = [f, ...state.where((e) => e.fileId != f.fileId)];
   }
 }
 
-final remoteFilesProvider =
-    NotifierProvider<RemoteFiles, List<RemoteFile>>(RemoteFiles.new);
+final remoteFilesProvider = NotifierProvider<RemoteFiles, List<RemoteFile>>(
+  RemoteFiles.new,
+);
 
 /// Layanan upload file dari HP ke server via HTTP Bearer token.
 class UploadService {
@@ -151,11 +163,13 @@ class UploadService {
       return failed;
     }
 
-    final dio = Dio(BaseOptions(
-      connectTimeout: const Duration(seconds: 15),
-      receiveTimeout: const Duration(minutes: 30),
-      sendTimeout: const Duration(minutes: 30),
-    ));
+    final dio = Dio(
+      BaseOptions(
+        connectTimeout: const Duration(seconds: 15),
+        receiveTimeout: const Duration(minutes: 30),
+        sendTimeout: const Duration(minutes: 30),
+      ),
+    );
 
     String? firstFileId;
     final errors = <String>[];
@@ -176,8 +190,9 @@ class UploadService {
           ),
           onSendProgress: firstFileId == null
               ? (sent, total) {
-                  ref.read(uploadQueueProvider.notifier).update(
-                      id, (t) => t.copyWith(sent: sent));
+                  ref
+                      .read(uploadQueueProvider.notifier)
+                      .update(id, (t) => t.copyWith(sent: sent));
                   onProgress?.call(sent, total);
                 }
               : null,
@@ -185,8 +200,10 @@ class UploadService {
 
         final data = res.data ?? const <String, dynamic>{};
         firstFileId ??= data['fileId'] as String?;
-        _log.info(LogSource.upload,
-            'upload ke ${conn.host}:${conn.port} selesai: $fileName');
+        _log.info(
+          LogSource.upload,
+          'upload ke ${conn.host}:${conn.port} selesai: $fileName',
+        );
       } on DioException catch (e) {
         final message = switch (e.response?.statusCode) {
           401 => 'Token tidak valid',
@@ -196,12 +213,16 @@ class UploadService {
           _ => 'Gagal upload: ${e.message ?? e.type.name}',
         };
         errors.add('${conn.host}:${conn.port}: $message');
-        _log.error(LogSource.upload,
-            'upload ke ${conn.host}:${conn.port} gagal: $message');
+        _log.error(
+          LogSource.upload,
+          'upload ke ${conn.host}:${conn.port} gagal: $message',
+        );
       } catch (e) {
         errors.add('${conn.host}:${conn.port}: $e');
-        _log.error(LogSource.upload,
-            'upload ke ${conn.host}:${conn.port} gagal: $e');
+        _log.error(
+          LogSource.upload,
+          'upload ke ${conn.host}:${conn.port} gagal: $e',
+        );
       }
     }
 
@@ -213,8 +234,10 @@ class UploadService {
       );
       ref.read(uploadQueueProvider.notifier).update(id, (_) => done);
       if (errors.isNotEmpty) {
-        _log.warn(LogSource.upload,
-            'upload sebagian gagal: ${errors.join('; ')}');
+        _log.warn(
+          LogSource.upload,
+          'upload sebagian gagal: ${errors.join('; ')}',
+        );
       }
       return done;
     }
@@ -228,4 +251,6 @@ class UploadService {
   }
 }
 
-final uploadServiceProvider = Provider<UploadService>((ref) => UploadService(ref));
+final uploadServiceProvider = Provider<UploadService>(
+  (ref) => UploadService(ref),
+);
