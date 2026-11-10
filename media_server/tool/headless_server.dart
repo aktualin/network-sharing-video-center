@@ -21,6 +21,8 @@ Future<void> main(List<String> args) async {
   final port = _intArg(args, '--port') ?? 45678;
   final name = _stringArg(args, '--name') ?? 'NSVC Headless';
   final dataDir = _stringArg(args, '--data-dir');
+  // PIN tetap untuk pengujian; tidak dicetak ke stdout.
+  final pin = _stringArg(args, '--pin');
 
   final container = ProviderContainer(
     overrides: [
@@ -41,9 +43,11 @@ Future<void> main(List<String> args) async {
         (c) => c.copyWith(serverName: name, port: port),
       );
 
-  // Generate PIN dan jalankan seluruh layanan server.
-  final pin = container.read(pinProvider);
+  // Jalankan seluruh layanan server, lalu tetapkan PIN tetap bila diminta.
   await container.read(serverRuntimeProvider).start();
+  if (pin != null && RegExp(r'^\d{4}$').hasMatch(pin)) {
+    container.read(pinProvider.notifier).set(pin);
+  }
 
   final activePort = container.read(serverServiceProvider).boundPort ?? port;
   final lan = container.read(lanAddressProvider).value ?? 'localhost';
@@ -52,7 +56,6 @@ Future<void> main(List<String> args) async {
     ..writeln('NSVC headless server siap')
     ..writeln('  nama    : $name')
     ..writeln('  alamat  : $lan:$activePort')
-    ..writeln('  PIN     : $pin')
     ..writeln('  mDNS    : _mediaserver._tcp');
 
   // Tunggu Ctrl+C.

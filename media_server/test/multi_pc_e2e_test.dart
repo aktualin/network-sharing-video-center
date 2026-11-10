@@ -3,11 +3,13 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_remote/core/config/session_store.dart';
+import 'package:media_remote/core/protocol/protocol.dart';
 import 'package:media_remote/features/signaling/connection_manager.dart';
 import 'package:media_remote/features/signaling/connection_state.dart';
 import 'package:media_server/core/network/server_service.dart';
 import 'package:media_server/features/devices/device_registry.dart';
 import 'package:media_server/features/pairing/pin_controller.dart';
+import 'package:media_server/features/webrtc/resolution_requests.dart';
 
 import 'helpers.dart';
 
@@ -38,6 +40,9 @@ void main() {
       await serverB.read(serverServiceProvider).start(0);
       serverA.read(pinProvider.notifier).set('1234');
       serverB.read(pinProvider.notifier).set('1234');
+      // Daftarkan handler resolution_request (normalnya lewat ServerRuntime).
+      serverA.read(resolutionRequestsProvider);
+      serverB.read(resolutionRequestsProvider);
 
       remote = ProviderContainer(
         overrides: [
@@ -113,6 +118,30 @@ void main() {
       expect(regA.keys.first, regB.keys.first);
       expect(regA.values.first.online, true);
       expect(regB.values.first.online, true);
+    });
+
+    test('broadcast dari HP diterima SEMUA server (fondasi share ke semua)',
+        () async {
+      final mgr = remote.read(connectionManagerProvider.notifier);
+      await mgr.connect(host: '127.0.0.1', port: portOf(serverA), pin: '1234');
+      await mgr.connect(host: '127.0.0.1', port: portOf(serverB), pin: '1234');
+      await waitFor(() =>
+          serverA.read(deviceRegistryProvider).values.any((d) => d.online) &&
+          serverB.read(deviceRegistryProvider).values.any((d) => d.online));
+
+      // Satu pesan broadcast — seperti saat HP mulai share — harus sampai ke
+      // kedua server. Pakai resolution_request karena tercatat per perangkat.
+      mgr.broadcast(SignalMessage.resolutionRequest(preset: ResolutionPreset.p480));
+
+      await waitFor(() =>
+          serverA.read(resolutionRequestsProvider).requests.isNotEmpty &&
+          serverB.read(resolutionRequestsProvider).requests.isNotEmpty);
+
+      // Kedua server menerima & memproses pesan yang sama.
+      expect(serverA.read(resolutionRequestsProvider).requests.values.first,
+          ResolutionPreset.p480);
+      expect(serverB.read(resolutionRequestsProvider).requests.values.first,
+          ResolutionPreset.p480);
     });
 
     test('putus satu server tidak mengganggu yang lain', () async {
