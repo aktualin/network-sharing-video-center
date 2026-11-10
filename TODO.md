@@ -175,3 +175,89 @@ User menempelkan daftar keputusan tanpa jawaban; diterapkan opsi yang mengikuti 
 - [x] **Test baru** `media_server/test/server_port_test.dart` — default bukan port umum & di luar rentang ephemeral; port terpakai → server pindah ke port berikutnya dan status melaporkan port yang benar.
 - [x] Docs diselaraskan: `CLAUDE.md` (+ aturan port), `README.md`, `docs/01,02,03,04,05,09,12`.
 - [x] **Verifikasi ulang di emulator dengan port 45678** — input alamat **tanpa port** (`10.0.2.2`) otomatis jadi `10.0.2.2:45678`; pairing PIN sukses; Minta Tampil, Share Kamera (+preview, ganti, stop), Mikrofon, Kirim File, YouTube, Share Screen (`types=0x00000020`, capture aktif) semua jalan tanpa force close. Test: server 165, remote 68 lulus; analyze bersih.
+
+---
+
+# NSVC v2 — multi-PC, UI baru, kontrol penuh dari HP
+
+Permintaan user 10 Nov 2026 (12 poin). Rencana lengkap: `/Users/dandiramdani/.claude/plans/pasted-content-id-c4d2-plan-md-jolly-rivest.md`. Estimasi total: 9–12 sesi.
+
+## Keputusan v2 (disepakati sebelum eksekusi)
+
+| Topik | Keputusan |
+|---|---|
+| Poin 1 — multi-PC | **Serentak**, 1 HP → 8+ PC |
+| Beban encoder | Semua PC terima kualitas sama |
+| Poin 2 — model desktop | HP bisa minimize/restore jendela server; sending dijeda saat minimize |
+| Poin 5 — platform server | Fokus Windows dulu, macOS ditunda |
+| Poin 6 — UI Android | Preview besar + action bar bawah (gaya Zoom) |
+| Poin 9 — operator | Approval dihapus, Studio bisa dipakai HP mana saja |
+| Poin 12 — audio 2 arah | Tombol khusus, default OFF |
+| Poin 12 — back button | Diblokir + info "Tekan Stop dulu" |
+| Poin 3/4 — PC tersimpan | Tidak auto-connect; tampil tanpa PIN ulang, sambung saat diketuk |
+| Poin 11 — resolusi | Auto + 480p/720p/1080p |
+| Cara kerja | Bertahap per kelompok; tiap tahap bisa dijalankan & diuji |
+
+## Risiko utama
+
+1. **8 encoder paralel di HP** — batas fisik libwebrtc; resolusi diturunkan adaptif, batas asli diukur di B11.3.
+2. **Belum ada PC Windows/Xcode** — tiap tahap diverifikasi dengan test + emulator; verifikasi video sungguhan menunggu PC.
+3. **Protokol v2 memutus kompatibilitas** — APK & server lama tidak bisa saling bicara setelah ini; harus di-update bersamaan.
+
+## Tahap v2
+
+### Tahap 0 — Fondasi: shared protocol & SQLite (1 sesi) ✅
+- [x] **0A** paket `shared/` (`nsvc_shared`) — `protocol.dart`, `ice_filter.dart`, `rtc_stats.dart`, `sdp_utils.dart`, `log_redactor.dart`, `pairing_qr.dart` jadi satu sumber kebenaran. File lama di kedua app jadi re-export shim.
+- [x] **0B** SQLite `nsvc.db` di `media_remote` + tabel `saved_servers` + `ServerDao` (upsert/list/delete/markConnected/clearToken). Test: 5 lulus dengan `sqflite_common_ffi` in-memory.
+- [x] **0C** Tipe pesan baru: `server_info`, `window_command`, `window_state`, `resolution_request`, `talkback_offer/answer/ice` + enum `WindowCommand`/`WindowState`/`ResolutionPreset`. `docs/03-protocol.md` + `CLAUDE.md` diperbarui.
+- [x] Verifikasi: analyze bersih di 3 paket (shared/server/remote); server 165 test, remote 73 test (68 lama + 5 DAO baru).
+- Commit `f84e042`.
+
+### Tahap 1 — Fondasi Multi-PC di Android (2–3 sesi)
+- [ ] **1A** `ConnectionManager` menggantikan `SignalingClient` — `Map<serverId, ServerConnection>`, tiap koneksi punya `_channel`/`_token`/handler sendiri.
+- [ ] **1B** `PeerSession` menggantikan singleton `RtcSender` — satu `RTCPeerConnection` per server, satu `MediaStream` di-`addTrack` ke semua PC. Resolusi adaptif dari jumlah PC.
+- [ ] **1C** Daftar PC tersimpan di SQLite — DiscoveryScreen tampilkan "Tersimpan" (dari DB) + "Ditemukan" (mDNS), sambung tanpa PIN bila token masih valid.
+- [ ] **1D** `session_store` dibungkus baca dari SQLite (backward compat).
+- Verifikasi: test unit (3 koneksi simultan, broadcast stream), emulator (connect-disconnect-reconnect tanpa PIN).
+
+### Tahap 2 — UI Android Baru (2 sesi)
+- [ ] **2A** Layout baru 3 layar: `DiscoveryScreen` (full-screen, saved + mDNS), `DashboardScreen` (menggantikan `HomeScreen` — idle besar/sharing preview), `ServerListSheet` (bottom sheet daftar PC).
+- [ ] **2B** `PopScope` + lifecycle — back diblokir saat share dengan snackbar "Tekan Stop dulu".
+- [ ] **2C** `wakelock_plus` + `MediaForegroundService` (perluasan dari `ScreenCaptureService`) untuk camera/mic — layar mati tetap jalan.
+- [ ] **2D** `AppConfig.autoApproveShowRequest` dipaksa `true`, UI toggle dihapus (poin 9).
+- Verifikasi: emulator — swipe discovery → dashboard → share → STOP → back.
+
+### Tahap 3 — UI Server Windows + QR (1–2 sesi)
+- [ ] **3A** Layar utama server: latar gelap, QR besar di tengah (≥300×300), teks IP:port + PIN besar di bawah, daftar HP.
+- [ ] **3B** `server_info` saat `hello_ack` (OS, name, MAC via `getmac`/`ifconfig`, best-effort).
+- [ ] **3C** Handler `window_command` di server (minimize/restore via `window_manager`), tombol di `ServerListSheet` HP.
+- [ ] **3D** Port unik per PC — sudah ada (45678 + fallback +20); tinggal pastikan QR berisi port aktual.
+- Verifikasi: build server di macOS (dev; menunggu Xcode) atau Windows.
+
+### Tahap 4 — Resolusi, Audio 2 Arah & Lifecycle (2 sesi)
+- [ ] **4A** Kontrol resolusi di `DashboardScreen` — Auto/480p/720p/1080p via `resolution_request` broadcast; `MediaStreamTrack.applyConstraints` + hilangkan hardcode 1280×720 di 3 tempat (`startCamera`:132-140, `startScreen`:198-205, `switchCamera`:482-489).
+- [ ] **4B** Audio 2 arah (talkback) — HP: tombol default OFF, `onTrack` + `Helper.setSpeakerphoneOn` route audio; server: capture mic + `talkback_offer`. File baru: `talkback_receiver.dart` (remote), `talkback_sender.dart` (server).
+- [ ] **4C** Layar mati tetap jalan — `WidgetsBindingObserver`: `paused`→jangan stop, `detached`→disconnect; wakelock aktif saat share.
+- [ ] **4D** Volume HP silent saat share video (platform channel), server putar; toggle "Audio di HP juga" opsional.
+- Verifikasi: emulator — ganti resolusi, `adb shell input keyevent KEYCODE_POWER` → stream tetap jalan.
+
+### Tahap 5 — Polish & Integrasi (1 sesi)
+- [ ] **5A** Test end-to-end multi-PC: emulator → 2 headless server → stream ke keduanya; reconnect per server.
+- [ ] **5B** Update `docs/01-requirements.md` (hapus "multi-server di luar scope"), `docs/11-roadmap.md`, `CLAUDE.md` (sudah sebagian).
+- [ ] **5C** Test baru: `connection_manager_test`, `peer_session_test`, `resolution_test`, `talkback_test`; update test lama yang pakai `signalingClientProvider`.
+
+## Dependensi v2 yang akan ditambahkan
+
+| Paket | Tujuan | App | Status |
+|---|---|---|---|
+| `sqflite` + `path` | Database PC tersimpan | remote | ✅ Tahap 0 |
+| `sqflite_common_ffi` | Test in-memory | remote (dev) | ✅ Tahap 0 |
+| `wakelock_plus` | Layar tetap nyala | remote | ⏳ Tahap 2 |
+
+**Tidak ada dependensi internet atau cloud.** Semua tetap di LAN.
+
+## Catatan v2
+
+- Server GUI desktop masih belum bisa dijalankan di mesin ini (Xcode belum terpasang). Verifikasi end-to-end video menunggu PC Windows atau Xcode penuh.
+- Flakiness pre-existing di `server_port_test.dart` saat `flutter test` paralel — lulus 100% dengan `-j 1`. Bukan regresi dari Tahap 0.
+- Setelah Tahap 1 selesai, protokol tidak backward compatible. APK & server harus di-update bersamaan.
