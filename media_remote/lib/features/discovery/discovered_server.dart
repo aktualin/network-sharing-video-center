@@ -2,6 +2,12 @@ import 'dart:convert';
 
 import 'package:nsd/nsd.dart' as nsd;
 
+/// Port default NSVC Server — harus sama dengan `kDefaultPort` di media_server.
+///
+/// Bukan port umum (8080/8000/3000) agar tidak bentrok dengan aplikasi lain
+/// di PC. Dipakai bila user mengetik alamat tanpa port.
+const int kDefaultPort = 45678;
+
 /// Satu server yang ditemukan lewat mDNS atau input manual.
 class DiscoveredServer {
   const DiscoveredServer({
@@ -48,8 +54,8 @@ class DiscoveredServer {
     );
   }
 
-  /// Parse alamat manual "192.168.1.10" atau "192.168.1.10:8080".
-  static DiscoveredServer? fromManual(String input, {int defaultPort = 8080}) {
+  /// Parse alamat manual "192.168.1.10" atau "192.168.1.10:45678".
+  static DiscoveredServer? fromManual(String input, {int defaultPort = kDefaultPort}) {
     final text = input.trim();
     if (text.isEmpty) return null;
 

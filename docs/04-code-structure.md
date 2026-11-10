@@ -12,7 +12,7 @@ lib/
 │   │   ├── protocol.dart             SignalMessage, MessageType, enum (identik dengan remote)
 │   │   └── payloads.dart             typed payload helpers
 │   ├── network/
-│   │   ├── server_service.dart       shelf server :8080, /health /ws /api
+│   │   ├── server_service.dart       shelf server :45678, /health /ws /api
 │   │   ├── ws_connection.dart        satu koneksi WS: send/receive/close
 │   │   └── signaling_hub.dart        auth, router pesan per type, otorisasi role
 │   ├── config/

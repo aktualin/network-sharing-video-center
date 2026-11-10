@@ -1,6 +1,7 @@
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/config/app_config.dart';
 import '../../core/config/config_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/widgets.dart';
@@ -53,12 +54,39 @@ class SettingsPage extends ConsumerWidget {
         const SectionHeader('Server'),
         HoverCard(
           padding: const EdgeInsets.all(AppSpacing.l),
-          child: InfoLabel(
-            label: 'Nama server (ditampilkan di HP)',
-            child: TextBox(
-              controller: TextEditingController(text: cfg.serverName),
-              onSubmitted: (v) => ctl.mutate((x) => x.copyWith(serverName: v.trim())),
-            ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              InfoLabel(
+                label: 'Nama server (ditampilkan di HP)',
+                child: TextBox(
+                  controller: TextEditingController(text: cfg.serverName),
+                  onSubmitted: (v) => ctl.mutate((x) => x.copyWith(serverName: v.trim())),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.m),
+              InfoLabel(
+                label: 'Port (server akan dimulai ulang)',
+                child: TextBox(
+                  controller: TextEditingController(text: '${cfg.port}'),
+                  placeholder: '$kDefaultPort',
+                  onSubmitted: (v) {
+                    final p = int.tryParse(v.trim());
+                    // 1024–65535: di bawah 1024 butuh hak admin di banyak OS.
+                    if (p == null || p < 1024 || p > 65535) return;
+                    ctl.mutate((x) => x.copyWith(port: p));
+                  },
+                ),
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              Text(
+                'Default $kDefaultPort. Hindari port umum (8080, 8000, 3000) agar '
+                'tidak bentrok dengan aplikasi lain. Bila port terpakai, server '
+                'otomatis memakai port bebas berikutnya dan HP tetap menemukannya '
+                'lewat mDNS atau QR.',
+                style: const TextStyle(color: AppColors.textSecondary, fontSize: 11),
+              ),
+            ],
           ),
         ),
         const SizedBox(height: AppSpacing.xl),

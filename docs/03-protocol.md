@@ -1,6 +1,6 @@
 # 03 — Protokol Pesan
 
-Transport: WebSocket teks JSON di `ws://<ip>:8080/ws`. Satu koneksi per perangkat.
+Transport: WebSocket teks JSON di `ws://<ip>:45678/ws`. Satu koneksi per perangkat.
 
 ## Amplop
 

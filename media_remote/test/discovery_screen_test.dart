@@ -66,7 +66,7 @@ void main() {
 
     final field = find.byType(TextField);
     expect(field, findsOneWidget);
-    expect(find.text('192.168.1.10:8080'), findsOneWidget); // hint
+    expect(find.text('192.168.1.10:$kDefaultPort'), findsOneWidget); // hint
 
     final button = tester.widget<FilledButton>(
         find.ancestor(of: find.text('Hubungkan'), matching: find.byType(FilledButton)));

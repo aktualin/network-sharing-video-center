@@ -10,8 +10,8 @@ void main() {
       final s = DiscoveredServer.fromManual('192.168.1.10');
       expect(s, isNotNull);
       expect(s!.host, '192.168.1.10');
-      expect(s.port, 8080);
-      expect(s.wsUrl, 'ws://192.168.1.10:8080/ws');
+      expect(s.port, kDefaultPort);
+      expect(s.wsUrl, 'ws://192.168.1.10:$kDefaultPort/ws');
     });
 
     test('fromManual menerima host:port', () {

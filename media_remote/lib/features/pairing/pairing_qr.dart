@@ -1,7 +1,7 @@
 // File ini identik di media_server dan media_remote. Ubah keduanya bersamaan.
 
 /// Isi QR pairing: cadangan saat mDNS gagal (CLAUDE.md: QR berisi IP, port,
-/// PIN). Format: `nsvc://pair?host=192.168.1.10&port=8080&pin=1234&name=…`.
+/// PIN). Format: `nsvc://pair?host=192.168.1.10&port=45678&pin=1234&name=…`.
 class PairingQr {
   const PairingQr({required this.host, required this.port, required this.pin, this.name});
 

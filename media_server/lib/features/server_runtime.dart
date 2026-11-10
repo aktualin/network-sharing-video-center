@@ -48,8 +48,11 @@ class ServerRuntime {
     } catch (_) {
       // status error sudah dicatat ServerService
     }
-    await ref.read(mdnsProvider.notifier).start(serverName: cfg.serverName, port: cfg.port);
-    ref.read(activityFeedProvider.notifier).add('Server dimulai di port ${cfg.port}', ActivityKind.system);
+    // Umumkan port yang BENAR-BENAR dipakai: bisa berbeda dari cfg.port bila
+    // port pilihan sedang dipakai dan ServerService memilih port berikutnya.
+    final activePort = ref.read(serverServiceProvider).boundPort ?? cfg.port;
+    await ref.read(mdnsProvider.notifier).start(serverName: cfg.serverName, port: activePort);
+    ref.read(activityFeedProvider.notifier).add('Server dimulai di port $activePort', ActivityKind.system);
 
     // Restart bila port / nama berubah.
     var lastPort = cfg.port;
@@ -62,7 +65,8 @@ class ServerRuntime {
         try {
           await ref.read(serverServiceProvider).start(next.port);
         } catch (_) {}
-        await ref.read(mdnsProvider.notifier).start(serverName: next.serverName, port: next.port);
+        final port = ref.read(serverServiceProvider).boundPort ?? next.port;
+        await ref.read(mdnsProvider.notifier).start(serverName: next.serverName, port: port);
       }
     });
   }

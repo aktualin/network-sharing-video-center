@@ -13,7 +13,7 @@ Network Sharing Video Center (NSVC): `media_server` (Flutter desktop, Windows ta
 ## Functional Requirements
 
 ### Discovery
-- **FR-01** Server mem-broadcast layanan mDNS `_mediaserver._tcp` port 8080 dengan TXT `ver=1`, `name=<hostname>`.
+- **FR-01** Server mem-broadcast layanan mDNS `_mediaserver._tcp` port 45678 dengan TXT `ver=1`, `name=<hostname>`. Port bisa diubah user; bila port terpakai server memakai port bebas berikutnya (maks 20) dan mengumumkan port yang benar-benar dipakai. Port umum (8080/8000/3000) dihindari agar tidak bentrok dengan aplikasi lain di PC.
 - **FR-02** Remote menemukan semua server di LAN dan menampilkannya sebagai daftar live.
 - **FR-03** Remote menyediakan input IP:port manual (fallback bila mDNS gagal, mis. emulator).
 - **FR-04** Remote auto-connect bila hanya 1 server ditemukan dan server itu pernah dipairing.
@@ -82,7 +82,7 @@ Network Sharing Video Center (NSVC): `media_server` (Flutter desktop, Windows ta
 ### Rilis
 - **FR-100** Build Android release `--split-per-abi` dengan signing.
 - **FR-101** Build Windows via GitHub Actions, artifact zip berisi semua DLL.
-- **FR-102** Installer Inno Setup menambah aturan firewall TCP 8080 + UDP, dihapus saat uninstall.
+- **FR-102** Installer Inno Setup menambah aturan firewall TCP 45678-45697 + UDP, dihapus saat uninstall.
 - **FR-103** Log terpusat (2000 baris memori + file harian) dengan halaman Log, filter, ekspor.
 
 ## Non-Functional Requirements
@@ -104,8 +104,8 @@ Network Sharing Video Center (NSVC): `media_server` (Flutter desktop, Windows ta
 - Android minSdk 24 (default Flutter 3.47, diputuskan 10 Nov 2026; sebelumnya 23); share layar membutuhkan Android 10+ dan foreground service tipe `mediaProjection` (Android 14+ wajib).
 - Audio sistem Android saat share layar tidak didukung `flutter_webrtc` secara stabil → hanya mic di v1.
 - macOS dipakai untuk pengujian; acrylic tidak tersedia → fallback solid. Wallpaper hanya simulasi.
-- Windows membutuhkan Visual Studio Build Tools (Desktop C++) untuk build lokal; firewall harus mengizinkan TCP 8080 dan UDP.
-- Emulator Android tidak menerima mDNS dari host → gunakan IP manual `10.0.2.2:8080`.
+- Windows membutuhkan Visual Studio Build Tools (Desktop C++) untuk build lokal; firewall harus mengizinkan TCP 45678-45697 dan UDP.
+- Emulator Android tidak menerima mDNS dari host → gunakan IP manual `10.0.2.2:45678`.
 - YouTube hanya lewat embed resmi (webview); tidak ada download/ekstraksi stream.
 
 ## Di Luar Scope v1

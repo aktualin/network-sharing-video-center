@@ -11,7 +11,7 @@ flowchart TB
   end
 
   subgraph Core
-    ServerService[ServerService shelf :8080 /health /ws /api]
+    ServerService[ServerService shelf :45678 /health /ws /api]
     SignalingHub[SignalingHub router pesan + auth role]
     ConfigStore[ConfigStore JSON]
     Logger[Logger memori + file]
@@ -89,10 +89,10 @@ sequenceDiagram
   participant R as Remote
   participant M as mDNS
   participant S as Server
-  S->>M: register _mediaserver._tcp :8080 TXT ver=1
+  S->>M: register _mediaserver._tcp :45678 TXT ver=1
   R->>M: discover _mediaserver._tcp
-  M-->>R: MediaServer-PC (192.168.1.10:8080)
-  R->>S: WS connect ws://192.168.1.10:8080/ws
+  M-->>R: MediaServer-PC (192.168.1.10:45678)
+  R->>S: WS connect ws://192.168.1.10:45678/ws
   R->>S: hello {pin, deviceId, name, model, caps}
   alt PIN salah / diblokir
     S-->>R: error {code: AUTH_FAILED}

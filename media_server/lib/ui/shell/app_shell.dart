@@ -198,6 +198,8 @@ class _PinCard extends ConsumerWidget {
     final pin = ref.watch(pinProvider);
     final ip = ref.watch(lanAddressProvider).value ?? '…';
     final cfg = ref.watch(configValueProvider);
+    // Port aktif bisa berbeda dari cfg.port bila port pilihan sedang dipakai.
+    final port = ref.watch(serverStatusProvider.select((s) => s.port));
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
       child: Container(
@@ -216,13 +218,13 @@ class _PinCard extends ConsumerWidget {
               style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, letterSpacing: 2),
             ),
             const SizedBox(height: 2),
-            Text('$ip:${cfg.port}', style: const TextStyle(color: AppColors.textSecondary, fontSize: 11)),
+            Text('$ip:$port', style: const TextStyle(color: AppColors.textSecondary, fontSize: 11)),
             const SizedBox(height: 4),
             HyperlinkButton(
               // Alamat LAN belum terbaca → QR belum bisa dibuat.
               onPressed: ip == '…' ? null : () => _showQr(context, PairingQr(
                 host: ip,
-                port: cfg.port,
+                port: port,
                 pin: pin,
                 name: cfg.serverName,
               )),

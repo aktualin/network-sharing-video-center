@@ -95,7 +95,7 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
   void _submitManual() {
     final server = DiscoveredServer.fromManual(_manualController.text);
     if (server == null) {
-      _showSnack('Alamat tidak valid. Contoh: 192.168.1.10 atau 192.168.1.10:8080');
+      _showSnack('Alamat tidak valid. Contoh: 192.168.1.10 atau 192.168.1.10:45678');
       return;
     }
     ref.read(manualServerProvider.notifier).set(server);
@@ -185,7 +185,7 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
                     style: const TextStyle(color: AppColors.text),
                     keyboardType: TextInputType.url,
                     decoration: const InputDecoration(
-                      hintText: '192.168.1.10:8080',
+                      hintText: '192.168.1.10:45678',
                       hintStyle: TextStyle(color: AppColors.textSecondary),
                     ),
                     onSubmitted: (_) => _submitManual(),

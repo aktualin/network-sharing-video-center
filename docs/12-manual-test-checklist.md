@@ -12,7 +12,7 @@ Isi kolom **Hasil** dengan ✅ / ❌ / ⚠️ dan catatan singkat. Simpan log se
 - [ ] Server: build terbaru (`flutter run -d macos` atau zip Windows dari CI).
 - [ ] HP: APK terbaru (`flutter build apk --release`), data seluler **mati**.
 - [ ] Router: catat merek/model, Wi-Fi 2.4/5 GHz, AP isolation aktif/tidak.
-- [ ] Catat IP server, port 8080, PIN dari sidebar.
+- [ ] Catat IP server, port 45678, PIN dari sidebar.
 - [ ] Performa: jalankan pencatat sebelum tiap konfigurasi:
   - Windows: `powershell -ExecutionPolicy Bypass -File tools\perf_snapshot.ps1 -Label I3 -Seconds 120`
   - macOS: `PID=<pid media_server> tools/perf_snapshot.sh I1 120`
@@ -21,7 +21,7 @@ Isi kolom **Hasil** dengan ✅ / ❌ / ⚠️ dan catatan singkat. Simpan log se
 
 ### I1 — Emulator + server macOS
 
-1. Emulator Android API 34, buka remote → **Masukkan alamat manual** `10.0.2.2:8080`, PIN.
+1. Emulator Android API 34, buka remote → **Masukkan alamat manual** `10.0.2.2:45678`, PIN.
 2. Kamera → tampil di halaman Konten & Perangkat (kolom Transport terisi, mis. `UDP host`).
 3. Mikrofon → VU meter bergerak.
 4. Stage: seret sumber ke Preview → **TAKE** (dan tombol Spasi) → Program.

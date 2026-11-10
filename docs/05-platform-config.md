@@ -42,15 +42,15 @@
 
 ### Lain
 - Xcode penuh wajib (bukan hanya Command Line Tools) untuk build macOS.
-- Firewall macOS akan meminta izin "Allow incoming connections" saat pertama bind 8080.
+- Firewall macOS akan meminta izin "Allow incoming connections" saat pertama bind 45678.
 
 ## Windows (`media_server`)
 
 - [ ] Visual Studio 2022 Build Tools dengan workload **Desktop development with C++**.
 - [ ] `windows/runner/main.cpp`: tidak perlu diubah; `window_manager` menangani title bar.
-- [ ] Firewall: inbound TCP 8080 dan UDP semua port untuk `media_server.exe`. Diterapkan oleh installer (B12.3) atau manual:
+- [ ] Firewall: inbound TCP 45678-45697 (default + fallback) dan UDP semua port untuk `media_server.exe`. Diterapkan oleh installer (B12.3) atau manual:
   ```powershell
-  netsh advfirewall firewall add rule name="NSVC TCP" dir=in action=allow protocol=TCP localport=8080 program="%ProgramFiles%\NSVC\media_server.exe"
+  netsh advfirewall firewall add rule name="NSVC TCP" dir=in action=allow protocol=TCP localport=45678-45697 program="%ProgramFiles%\NSVC\media_server.exe"
   netsh advfirewall firewall add rule name="NSVC UDP" dir=in action=allow protocol=UDP program="%ProgramFiles%\NSVC\media_server.exe"
   ```
 - [ ] `webview_windows` membutuhkan WebView2 Runtime (sudah ada di Windows 10 20H2+/11; installer bisa menyertakan bootstrapper).
@@ -58,7 +58,7 @@
 - [ ] Acrylic: `flutter_acrylic` `WindowEffect.acrylic` Win10 1803+; `mica` Win11 22000+; deteksi lewat `Platform.operatingSystemVersion`.
 
 ## Emulator Android
-- mDNS host tidak terlihat → gunakan IP manual `10.0.2.2:8080`.
+- mDNS host tidak terlihat → gunakan IP manual `10.0.2.2:45678`.
 - Kamera emulator virtual OK; `getDisplayMedia` berfungsi di API 29+ image.
 
 ## TURN (opsional, B10.5)

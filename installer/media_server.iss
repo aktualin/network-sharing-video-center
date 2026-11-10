@@ -84,8 +84,9 @@ Filename: "{tmp}\vc_redist.x64.exe"; Parameters: "/install /quiet /norestart"; S
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""{#FwHttp}"""; Flags: runhidden waituntilterminated
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""{#FwMdns}"""; Flags: runhidden waituntilterminated
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""{#FwWebRtc}"""; Flags: runhidden waituntilterminated
-; 1. HTTP + WebSocket signaling (/ws) on TCP 8080.
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""{#FwHttp}"" dir=in action=allow protocol=TCP localport=8080 profile=private,domain"; StatusMsg: "Configuring Windows Firewall..."; Flags: runhidden waituntilterminated
+; 1. HTTP + WebSocket signaling (/ws). Default port is 45678; the server falls
+;    back to the next free port (up to 45697) when one is busy, so open the range.
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""{#FwHttp}"" dir=in action=allow protocol=TCP localport=45678-45697 profile=private,domain"; StatusMsg: "Configuring Windows Firewall..."; Flags: runhidden waituntilterminated
 ; 2. mDNS (_mediaserver._tcp) on UDP 5353.
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""{#FwMdns}"" dir=in action=allow protocol=UDP localport=5353 profile=private,domain"; Flags: runhidden waituntilterminated
 ; 3. WebRTC media uses ephemeral ports, so allow the program itself (UDP and TCP).

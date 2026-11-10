@@ -38,7 +38,7 @@ Animasi: hover 100 ms, page `EntrancePageTransition` 200 ms, Take fade 300 ms, b
 │ │                   │                                           │ │
 │ ├─────────────      │                                           │ │
 │ │ PIN 4821          │                                           │ │
-│ │ 192.168.1.10:8080 │                                           │ │
+│ │ 192.168.1.10:45678 │                                           │ │
 │ └─ ⚙ Pengaturan     └───────────────────────────────────────────┘ │
 └───────────────────────────────────────────────────────────────────┘
 ```
@@ -51,7 +51,7 @@ Animasi: hover 100 ms, page `EntrancePageTransition` 200 ms, Take fade 300 ms, b
 │    4      ││      5       ││   23 ms    ││   UDP     ││  2 HP  │
 └───────────┘└──────────────┘└────────────┘└───────────┘└────────┘
 ┌ Server ─────────────────────┐ ┌ Program sekarang ───────────────┐
-│ IP 192.168.1.10  Port 8080   │ │ [ mini StageCanvas 16:9 ]       │
+│ IP 192.168.1.10  Port 45678   │ │ [ mini StageCanvas 16:9 ]       │
 │ mDNS ● aktif                 │ │ grid2x2 · 3 sumber              │
 │ PIN  4 8 2 1   [↻]           │ │ [Buka Stage] [Output fullscreen]│
 └──────────────────────────────┘ └─────────────────────────────────┘

@@ -9,7 +9,7 @@ konten, dan HP yang diberi peran operator juga bisa mengatur Stage.
 ```
  HP Android (media_remote) ─┐
  HP Android (media_remote) ─┼── Wi-Fi LAN ──> PC server (media_server) ──HDMI──> TV / monitor
- HP Android (media_remote) ─┘   WS :8080          Preview → TAKE → Program
+ HP Android (media_remote) ─┘   WS :45678          Preview → TAKE → Program
                                 WebRTC media
 ```
 
@@ -83,7 +83,7 @@ internet, klien iOS/web.
 - Pakai installer `NSVC-Server-Setup-<versi>.exe` (lihat
   [`installer/README.md`](installer/README.md)) atau ekstrak zip build Windows
   dari GitHub Actions lalu jalankan `media_server.exe`.
-- Installer menambahkan aturan firewall (TCP 8080, UDP 5353, dan aturan program
+- Installer menambahkan aturan firewall (TCP 45678-45697, UDP 5353, dan aturan program
   untuk media WebRTC). Kalau memakai zip, izinkan saat Windows Firewall
   bertanya, untuk jaringan **Private**.
 - YouTube butuh WebView2 Runtime (sudah ada di Windows 10 20H2+ dan Windows 11)
@@ -106,7 +106,7 @@ internet, klien iOS/web.
 2. Kalau server tidak muncul, tekan **Pindai QR dari server** lalu arahkan
    kamera ke QR dari tombol **Tampilkan QR** di kartu PIN sidebar server (QR
    berisi IP, port, dan PIN, jadi langsung tersambung). Atau pakai **input
-   alamat manual** `IP:8080` (IP dari Beranda server).
+   alamat manual** `IP:45678` (IP dari Beranda server).
 3. Masukkan PIN 4 digit (tidak perlu bila lewat QR).
 4. Di Home, pilih **Share Screen**, **Share Kamera**, **Mikrofon**,
    **Kirim File**, atau **YouTube**, lalu tekan **Minta Tampil**. Operator
@@ -122,15 +122,15 @@ server.
 
 - Di satu LAN, aplikasi berjalan penuh **tanpa internet, tanpa STUN, dan tanpa
   TURN** (koneksi host langsung). Satu-satunya pengecualian adalah YouTube.
-- Port: HTTP + WebSocket `/ws` di **TCP 8080**, mDNS di **UDP 5353**, media
+- Port: HTTP + WebSocket `/ws` di **TCP 45678**, mDNS di **UDP 5353**, media
   WebRTC lewat port UDP dinamis.
 
 | Gejala | Penyebab umum | Solusi |
 |---|---|---|
-| Server tidak muncul di daftar | Router dengan AP/Client Isolation, firewall memblokir UDP 5353, atau Wi-Fi tamu | Input alamat manual `IP:8080`; matikan isolation; izinkan firewall |
+| Server tidak muncul di daftar | Router dengan AP/Client Isolation, firewall memblokir UDP 5353, atau Wi-Fi tamu | Input alamat manual `IP:45678`; matikan isolation; izinkan firewall |
 | Tersambung tapi video tidak tampil | Firewall memblokir UDP untuk `media_server.exe`, atau isolation | Izinkan aplikasi di firewall (installer sudah melakukannya); coba mode TCP only + TURN |
 | HP sering putus / ke data seluler | Wi-Fi tanpa internet | Matikan data seluler atau pilih "Tetap terhubung" |
-| Emulator Android tidak melihat server | Emulator tidak menerima mDNS dari host | Input manual `10.0.2.2:8080` |
+| Emulator Android tidak melihat server | Emulator tidak menerima mDNS dari host | Input manual `10.0.2.2:45678` |
 | PIN ditolak terus | Salah 5× | Tunggu lockout 5 menit |
 | Relay only gagal | TURN belum dipasang | Pasang coturn, lihat di bawah |
 

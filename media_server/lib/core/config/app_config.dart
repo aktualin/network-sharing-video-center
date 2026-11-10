@@ -1,5 +1,18 @@
 import '../protocol/protocol.dart';
 
+/// Port HTTP + WebSocket default.
+///
+/// Sengaja **bukan** port umum (8080/8000/3000/5000) supaya tidak bentrok
+/// dengan aplikasi lain di PC yang sama. Dipilih di rentang 32768–49151:
+/// di bawah rentang ephemeral Windows/macOS (49152–65535) sehingga tidak
+/// pernah direbut OS untuk koneksi keluar, sekaligus jauh dari relay TURN
+/// (49160–49200) dan mDNS (5353). Bisa diubah di Pengaturan; bila port
+/// terpakai, `ServerService` otomatis mencari port bebas berikutnya.
+const int kDefaultPort = 45678;
+
+/// Batas pencarian port bebas saat port pilihan sedang dipakai.
+const int kPortProbeLimit = 20;
+
 class IceServerConfig {
   const IceServerConfig({required this.urls, this.username, this.credential});
 
@@ -57,7 +70,7 @@ const defaultProfiles = <QualityProfile, QualityProfileSpec>{
 class AppConfig {
   const AppConfig({
     this.serverName = '',
-    this.port = 8080,
+    this.port = kDefaultPort,
     this.accentColor = 0xFF0078D4,
     this.transportMode = TransportMode.auto,
     // Default LAN-only: tanpa STUN/TURN eksternal. Host candidate cukup

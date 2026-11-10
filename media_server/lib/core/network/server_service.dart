@@ -9,6 +9,7 @@ import 'package:shelf_web_socket/shelf_web_socket.dart';
 
 import '../../features/devices/device_registry.dart';
 import '../../features/upload/upload_service.dart';
+import '../config/app_config.dart';
 import '../logger/app_logger.dart';
 import 'signaling_hub.dart';
 
@@ -16,7 +17,7 @@ const appVersion = '1.0.0';
 
 /// Status server untuk UI.
 class ServerStatus {
-  const ServerStatus({this.running = false, this.port = 8080, this.error});
+  const ServerStatus({this.running = false, this.port = kDefaultPort, this.error});
   final bool running;
   final int port;
   final String? error;
@@ -91,17 +92,42 @@ class ServerService {
         .addMiddleware(_logErrors())
         .addHandler(router.call);
 
-    try {
-      _server = await shelf_io.serve(handler, InternetAddress.anyIPv4, port, shared: true);
-      _server!.idleTimeout = const Duration(seconds: 30);
-      ref.read(serverStatusProvider.notifier).set(ServerStatus(running: true, port: port));
-      _log.info(LogSource.server, 'server aktif di 0.0.0.0:$port');
-    } catch (e) {
-      ref.read(serverStatusProvider.notifier)
-          .set(ServerStatus(running: false, port: port, error: e.toString()));
-      _log.error(LogSource.server, 'gagal bind port $port: $e');
-      rethrow;
+    // Port 0 = biarkan OS memilih (dipakai test). Selain itu, bila port pilihan
+    // sedang dipakai aplikasi lain atau instance server kedua di PC yang sama,
+    // coba port berikutnya. Port yang benar-benar dipakai diumumkan lewat mDNS
+    // dan QR, jadi HP tetap menemukan server yang tepat.
+    final lastPort = port == 0 ? 0 : port + kPortProbeLimit - 1;
+    Object? lastError;
+    for (var p = port; p <= lastPort; p++) {
+      try {
+        // shared: false — tiap instance wajib memiliki portnya sendiri, supaya
+        // port yang sudah dipakai benar-benar terdeteksi (bukan ikut berbagi).
+        _server = await shelf_io.serve(handler, InternetAddress.anyIPv4, p);
+        _server!.idleTimeout = const Duration(seconds: 30);
+        final bound = _server!.port;
+        ref.read(serverStatusProvider.notifier).set(ServerStatus(running: true, port: bound));
+        if (p != port) {
+          _log.warn(LogSource.server, 'port $port dipakai, server aktif di 0.0.0.0:$bound');
+        } else {
+          _log.info(LogSource.server, 'server aktif di 0.0.0.0:$bound');
+        }
+        return;
+      } on SocketException catch (e) {
+        lastError = e;
+        _log.warn(LogSource.server, 'port $p dipakai, mencoba berikutnya');
+      } catch (e) {
+        ref.read(serverStatusProvider.notifier)
+            .set(ServerStatus(running: false, port: port, error: e.toString()));
+        _log.error(LogSource.server, 'gagal bind port $p: $e');
+        rethrow;
+      }
     }
+
+    final msg = 'tidak ada port bebas di rentang $port–$lastPort';
+    ref.read(serverStatusProvider.notifier)
+        .set(ServerStatus(running: false, port: port, error: msg));
+    _log.error(LogSource.server, '$msg: $lastError');
+    throw SocketException(msg);
   }
 
   Future<void> stop() async {
