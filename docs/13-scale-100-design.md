@@ -28,22 +28,23 @@ Arsitektur sekarang (v2) adalah mesh: setiap HP yang berbagi membuat satu
   memanggil `pc.addTrack(track, stream)` untuk track yang **sama**.
 
 Karena `addTrack` per PC, libwebrtc menjalankan **encoder video terpisah per
-PC**. Konsekuensinya:
+PC**. Konsekuensinya (bitrate per PC = 1,5–3,5 Mbps untuk `medium`–`high`,
+`media_server/lib/core/config/app_config.dart:64-68`):
 
-| Jumlah PC tujuan | Encoder aktif di HP | Bitrate uplink HP (720p, `medium` = 1500 kbps) |
-|---|---|---|
-| 2 | 2 | ~3 Mbps |
-| 8 | 8 | ~12 Mbps (serta 8× CPU encode) |
-| 100 | 100 | ~150 Mbps (dan 100× CPU encode) |
+| Jumlah PC tujuan | Encoder aktif di HP | Uplink HP (1,5–3,5 Mbps/PC) | Resolusi capture (`auto`) |
+|---|---|---|---|
+| 2 | 2 | 3–7 Mbps | 1280×720 |
+| 8 | 8 | 12–28 Mbps | 640×480 |
+| 100 | 100 | **150–350 Mbps** | 640×480 |
 
-Angka dari `media_server/lib/core/config/app_config.dart:64-68`
-(`defaultProfiles`: low 600 kbps, medium 1500 kbps, high 3500 kbps) dan
-`media_remote/lib/features/webrtc/capture_sizing.dart:7-20` (resolusi `auto`
-turun ke 480p di ≥5 PC).
+Resolusi `auto` turun sesuai jumlah PC tujuan
+(`media_remote/lib/features/webrtc/capture_sizing.dart:7-20`): 720p untuk ≤2
+PC, 960×540 untuk 3–4, 480p untuk ≥5.
 
 Pada 100 PC, HP harus menjalankan 100 encoder hardware secara paralel dan
-mengirim 150–350 Mbps. Encoder HP adalah batas **fisik**, bukan masalah kode:
-`TODO.md:413` sudah mencatat ini untuk 8 PC, dan angkanya linier.
+mengirim 150–350 Mbps (batas atasnya `high` 3,5 Mbps × 100 = 350 Mbps).
+Encoder HP adalah batas **fisik**, bukan masalah kode: `TODO.md:413` sudah
+mencatat ini untuk 8 PC, dan angkanya linier.
 
 ### 1.2 Upload N kali
 
@@ -145,11 +146,19 @@ flowchart TB
 - Fan-out default: **20** node anak per node relay (rentang yang diizinkan
   16–25).
 - Kedalaman maksimum: **3 hop** untuk 100 PC.
-- Bentuk tree untuk 100 PC (fan-out 20):
-  - tier 0: 1 hub
-  - tier 1: `ceil(99 / 20)` = **5 sub-relay**
-  - tier 2: **99–100 leaf** (4 sub-relay berisi 20 leaf, 1 berisi 19–20)
-  - total node: **106 PC** (1 + 5 + 100)
+
+Dua cara membaca "100 PC", keduanya dicatat supaya tidak ambigu:
+
+| Makna | Bentuk tree | Total node | Kedalaman |
+|---|---|---|---|
+| **100 PC sebagai leaf** (100 PC yang *menampilkan* video) | 1 hub + 5 sub-relay + 100 leaf | **106** | 3 |
+| **100 PC total** (termasuk hub & sub-relay) | 1 hub + 5 sub-relay + 94 leaf | **100** | 3 |
+
+Perhitungan untuk 100 leaf (fan-out 20): tier 1 = `ceil(100 / 20)` = **5
+sub-relay**; tier 2 = 100 leaf (4 sub-relay berisi 20 leaf, 1 berisi 20).
+Tiap node relay tidak boleh punya > `fanOutMax` anak — dijamin `topology_builder`
+(Stage 3).
+
 - Node leaf: hanya decode, tidak encode, tidak punya PC ke HP.
 
 ### 3.3 Peran node
@@ -233,6 +242,36 @@ BW_in    = b
 | Sub-relay (tier 1) | 20 | 6 % + 25 % = **31 %** | 6 % + 20×25 % = **506 %** | 1,5 Mbps | 30 Mbps |
 | Leaf | 0 | 6 % = **6 %** | 6 % = **6 %** | 1,5 Mbps | — |
 
+### 4.3b Matriks resolusi × bitrate × fan-out
+
+Resolusi yang dipakai `auto` di HP (lihat §1.1): 720p (≤2 PC), 540p (3–4),
+480p (≥5). Bitrate diambil dari `defaultProfiles` sebagai analog
+(`medium` = 720p, `low` = 480p; 540p interpolasi antara keduanya).
+
+**CPU node relay** (Skenario B = encode per child, worst case; Skenario A
+satu encode per node):
+
+| Resolusi | b (kbps) | Encode SW | Encode HW | CPU_A (F=20) | CPU_B (F=20) | BW_out (F=20) |
+|---|---|---|---|---|---|---|
+| 480p20 | 600 | ~8 % | ~1 % | 2 + 8 = **10 %** | 2 + 20×8 = **162 %** | 12 Mbps |
+| 540p30 | 1000 | ~15 % | ~2 % | 4 + 15 = **19 %** | 4 + 20×15 = **304 %** | 20 Mbps |
+| 720p30 | 1500 | ~25 % | ~3 % | 6 + 25 = **31 %** | 6 + 20×25 = **506 %** | 30 Mbps |
+
+**Decode leaf** (tier 2): 480p ~2 % · 540p ~4 % · 720p ~6 % dari satu inti.
+
+**Bacaan penting dari matriks:**
+
+- Di **480p** (resolusi `auto` pada ≥5 PC tujuan — dan ini yang dipakai di
+  skenario 100 PC!), Skenario B dengan fan-out 20 = 162 % dari satu inti →
+  **tidak layak tanpa encoder hardware**, dan dengan HW (162 % → 2 + 20×1 =
+  **22 %**) **layak**.
+- Artinya: **gpu tidak boleh jadi bottleneck fan-out**, dan skenario yang
+  harus dikejar di Stage 2 adalah **Skenario A** (1 encode per node),
+  karena kalau Skenario B terbukti, fan-out efektif turun ke ~8–12 dan
+  kedalaman naik ke 4 — yang mengikatkan latensi p95.
+- Bandwidth per link (12–30 Mbps) selalu di bawah 1 Gbps, jadi **link bukan
+  bottleneck**; CPU adalah.
+
 **Bacaan:**
 
 - Skenario B pada fan-out 20 **tidak layak** tanpa encoder hardware
@@ -250,10 +289,13 @@ Dengan encoder hardware (Skenario B, HW):
 | Hub | 5 | 6 % + 5×3 % = **21 %** |
 | Sub-relay | 20 | 6 % + 20×3 % = **66 %** |
 
-### 4.4 Latensi per hop
+### 4.4 Latensi per tier
+
+Definisi: **tier** = jumlah node relay yang dilalui. Tier 1 = HP → hub → leaf.
+Total hop jaringan = tier + 1 (HP→tier0, tier0→tier1, …, tierN→leaf).
 
 ```
-latensi_total = encode_HP + hop × (decode + encode + jaringan) + decode_leaf
+latensi_total = encode_HP + Σ_tier (decode + encode + jaringan) + decode_leaf
 ```
 
 | Komponen | Estimasi (LAN kabel gigabit) |
@@ -264,29 +306,33 @@ latensi_total = encode_HP + hop × (decode + encode + jaringan) + decode_leaf
 | Jaringan per hop | 1–5 ms |
 | Decode di leaf | 3–8 ms |
 
-| Kedalaman | Estimasi p50 | Estimasi p95 | Target v3 |
-|---|---|---|---|
-| 1 hop (HP → hub → leaf, tanpa sub-relay) | 40–80 ms | 80–140 ms | — |
-| 2 hop (+ 1 sub-relay) | 70–130 ms | 140–220 ms | — |
-| 3 hop (kedalaman maks) | 100–180 ms | 200–320 ms | **p95 < 500 ms** |
+| Tier ( kedalaman tree ) | Jalur | Estimasi p50 | Estimasi p95 | Target v3 |
+|---|---|---|---|---|
+| 1 | HP → hub → leaf | 40–80 ms | 80–140 ms | — |
+| 2 | HP → hub → sub-relay → leaf | 70–130 ms | 140–220 ms | — |
+| 3 | HP → hub → sub-relay → sub-relay → leaf | 100–180 ms | 200–320 ms | **p95 < 500 ms** |
 
-Target p95 < 500 ms tetap tercapai pada kedalaman 3 menurut estimasi ini —
+Target p95 < 500 ms tetap tercapai pada tier 3 menurut estimasi ini —
 **dengan margin**. Margin ini hilang kalau ternyata per-child encode (Skenario
-B) memaksa fan-out turun dan kedalaman naik ke 4–5.
+B) memaksa fan-out turun dan tier naik ke 4–5.
 
-### 4.5 Total bandwidth LAN (100 leaf, b = 1500 kbps)
+### 4.5 Total bandwidth LAN (100 leaf)
+
+Resolusi `auto` pada 100 PC tujuan = **480p** (`low`, b = 600 kbps) —
+lihat §1.1. Jumlah edge media untuk 100 leaf:
 
 ```
-BW_total = (jumlah edge × b) = 104 edge × 1,5 Mbps ≈ 156 Mbps agregat
+edge = 1 (HP→hub) + 5 (hub→sub-relay) + 100 (sub-relay→leaf) = 106
+BW_total_agregat = 106 × 0,6 Mbps ≈ 64 Mbps
 ```
 
-Tercatat di banyak link sekaligus (link berbeda), jadi **bukan** 156 Mbps di
-satu kabel — tiap node punya uplink ~1,5 Mbps dan downlink ~F×b. Yang perlu
-dijaga: link hub → sub-relay membawa 20 × 1,5 = **30 Mbps** (masih jauh di
-bawah 1 Gbps).
+Tercatat di banyak link sekaligus (link berbeda), jadi **bukan** 64 Mbps di
+satu kabel — tiap node punya uplink ~0,6 Mbps dan downlink ~F×b. Yang perlu
+dijaga: link sub-relay → leaf membawa 20 × 0,6 = **12 Mbps** (dalam skenario
+720p: 30 Mbps) — masih jauh di bawah 1 Gbps.
 
-Kalau tree diperdalam (fan-out 8, kedalaman 4): total edge ≈ 112, BW per link
-turun ke 8 × 1,5 = 12 Mbps, latensi naik ~1 hop. Trade-off yang harus
+Kalau tree diperdalam (fan-out 8, tier 4): total edge ≈ 112, BW per link
+turun ke 8 × 0,6 = 4,8 Mbps, latensi naik 1 tier. Trade-off yang harus
 diukur, bukan ditebak.
 
 ---
@@ -320,7 +366,7 @@ dan **paralel**, dan bisa di-resume saat jaringan putus.
 | `TODO.md:413` | "8 encoder paralel di HP — batas fisik" | **Di-supersede** oleh encode-tunggal-ke-hub. Batas fisik HP tetap ada, tapi hanya 1 encoder. |
 | `TODO.md:415` | "Perubahan protokol memutus kompatibilitas" | Berlaku. Stage 1 menaikkan `protocolVersion` 1 → 2; **APK & server harus update bersamaan**. |
 | `docs/03-protocol.md:118` | "Satu RTCPeerConnection per device" | Berubah menjadi "per **link** (HP→hub, hub→child)". |
-| `docs/11-roadmap.md` bagian "Roadmap v2" | v2 multi-PC 8+ | Ditambah bagian "Roadmap v3 — Skala 100" (di bawah). |
+| `docs/11-roadmap.md` bagian "Roadmap v2" | v2 multi-PC 8+ | Ditambah bagian "Roadmap v3 — Skala 100" di `docs/11-roadmap.md`. |
 | `docs/02-architecture.md:23` | `PeerManager[PeerManager deviceId→RTCPeerConnection]` | Ditambah `RelayManager` (Stage 2). |
 | `docs/06-streaming-quality.md` | Budget 25 Mbps, `maxStreams` 9 | `maxStreams` tetap = batas **sumber** yang masuk ke satu server. Batas **leaf** per hub = config baru `maxRelayLeaves` (default 8, Stage 2) — bukan resource yang sama. |
 
@@ -381,3 +427,19 @@ fix-and-rerun terbatas. **Jangan turunkan target diam-diam.**
 | 5 | Upload berantai | checksum + resume + pull berantai |
 | 6 | UI 100 PC + rate limit + observability | list builder, batch connect, panel topologi |
 | 7 | Load test & chaos test | `docs/14-scale-load-test-results.md` |
+
+---
+
+## 10. Checklist Stage 0 (pemetaan ke rencana)
+
+| Butir rencana | Terisi di | Status |
+|---|---|---|
+| 1. Masalah: mesh N-encoder, angka upload, 2 GB × 100 | §1.1, §1.2 | ✅ |
+| 2. Keputusan arsitektur (tabel A/B/C) + koreksi "hub tetap re-encode" | §2.1, §2.2 | ✅ |
+| 3. Diagram topologi (mermaid), fan-out 20 (16–25), kedalaman ≤ 3 | §3.1, §3.2 | ✅ |
+| 4. Tabel estimasi CPU/bandwidth (resolusi × bitrate × fan-out) + latensi per hop | §4.1–§4.5 | ✅ |
+| 5. Model peran `none\|hub\|subRelay\|leaf` + siapa pegang signaling | §3.3, §3.4 | ✅ |
+| 6. Daftar yang di-supersede + Roadmap v3 | §6, `docs/11-roadmap.md`, `TODO.md` | ✅ |
+| 7. Risiko terbuka | §7 | ✅ |
+| **Juga:** bagian "NSVC v3" di `TODO.md` | `TODO.md` §"NSVC v3 — Skala 100 PC" | ✅ |
+| **Lulus bila:** rumus estimasi jelas, tidak ada kode berubah | §4 (semua rumus ditulis eksplisit); commit `92bc4db` hanya berisi `docs/` + `TODO.md` | ✅ |
