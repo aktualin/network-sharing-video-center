@@ -293,6 +293,85 @@ Permintaan user 10 Nov 2026 (12 poin). Rencana lengkap: `/Users/dandiramdani/.cl
 
 
 
+## Audit kesiapan Windows (11 Nov 2026)
+
+Permintaan user: pastikan semua fitur `media_server` jalan di Windows. Mesin
+dev ini macOS tanpa Xcode (GUI belum pernah benar-benar dijalankan sama
+sekali, bukan cuma "belum di Windows"), jadi tidak mungkin uji langsung di
+sesi ini — dilakukan audit statis + perbaikan dokumen basi sebagai gantinya.
+
+- [X] `flutter analyze` + `flutter test` di `media_server` dijalankan ulang:
+  **212 lulus, 0 gagal, analyze bersih.** `AGENTS.md`/`CLAUDE.md` masih
+  mencatat "198 pass, 4 fail" dengan 2 bug (overflow `_OutputToggle`,
+  `ref.read` setelah dispose di `OutputManager`) — kedua bug itu **sudah
+  diperbaiki** sejak sesi "11 Nov 2026" sebelumnya tapi dokumen belum
+  diperbarui. Diperbaiki di sesi ini.
+- [X] Audit kode jalur Windows-spesifik yang belum pernah tereksekusi sama
+  sekali (tidak ada PC Windows/Xcode) — **tidak ditemukan bug baru**, semua
+  sudah benar:
+  - Wallpaper FFI (`wallpaper_service.dart`) — signature `SystemParametersInfoW`,
+    konstanta flag, alokasi/pembebasan memori native sudah benar.
+  - YouTube webview pool (`youtube_player_pool.dart`) — siklus hidup
+    `WebviewController` (acquire/release/dispose), batas satu webview per
+    sumber sudah benar.
+  - Talkback sender (`talkback_sender.dart`) — guard `Platform.isWindows`,
+    cleanup mic/PC saat stop sudah benar.
+  - Identitas server/MAC (`server_identity.dart`) — parsing `getmac` sudah
+    menangani pemisah `:` maupun `-` lewat regex `[:-]`.
+  - Efek jendela (`main.dart`) — fallback mica→acrylic→solid per efek
+    dengan try/catch sudah benar (hasil "Fase E — Windows hardening"
+    sebelumnya).
+  - Output fullscreen multi-monitor (`output_manager.dart`) — fix
+    `late final _logger` sudah menutup seluruh pemanggilan setelah dispose
+    di jalur yang relevan.
+  - Installer Inno Setup & CI Windows job (`.github/workflows/build.yml`) —
+    rentang port firewall, penamaan artifact, langkah build→zip→ISCC
+    konsisten satu sama lain.
+  - Skip test wallpaper di Windows (`youtube_wallpaper_test.dart:87`) —
+    logika `skip: Platform.isWindows ? ... : false` tidak kebalik (yang
+    di-skip justru di Windows, agar wallpaper asli tidak ikut berubah saat CI).
+- **Masih menunggu PC Windows fisik** (tidak bisa diverifikasi dari sini):
+  render GUI nyata, wallpaper benar-benar berubah, iframe YouTube benar-benar
+  main, `flutter build windows --release` + instalasi Inno Setup benar-benar
+  jalan, multi-monitor nyata. Lihat `docs/12-manual-test-checklist.md`
+  (bagian W) untuk daftar langkah saat PC Windows tersedia. `flutter build
+  windows` tidak bisa dijalankan dari macOS sama sekali (MSVC toolchain
+  hanya jalan di Windows, tidak ada cross-compile) — coba lewat GitHub
+  Actions (`gh` di mesin ini cuma izin READ ke repo) atau PC Windows asli.
+
+## Build rilis (11 Nov 2026)
+
+- [X] **Xcode penuh kini terpasang** (26.6) — catatan lama "Xcode belum
+  terpasang" di atas sudah tidak berlaku. `flutter doctor` bersih untuk
+  Xcode/macOS.
+- [X] **APK Android rilis** — keystore baru dibuat (`~/.nsvc/nsvc-release.jks`,
+  alias `nsvc-release`), `media_remote/android/key.properties` diisi,
+  `flutter build apk --release` sukses. `apksigner --print-certs`
+  mengonfirmasi ditandatangani keystore asli (bukan debug key). Disalin ke
+  `releases/NSVC-Remote-android-release.apk` (103 MB).
+  - `media_remote/android/key.properties.example` hilang dari disk entah
+    kenapa saat proses `cp` manual oleh user — perlu dipulihkan dari git
+    kapan-kapan (`git checkout HEAD -- media_remote/android/key.properties.example`),
+    tidak memengaruhi build.
+- [X] **`media_server` build macOS release (BARU, pertama kali berhasil)** —
+  `flutter build macos --release` sukses (133.5 MB `.app`), di-zip ke
+  `releases/NSVC-Server-macos-arm64.zip` (50.4 MB). **Smoke test visual
+  berhasil**: dijalankan langsung dari binary (bukan lewat `open`, yang
+  sempat menghasilkan 0 window — kemungkinan isu LaunchServices/timing,
+  belum didiagnosis lebih jauh karena tidak blocking), screenshot
+  mengonfirmasi halaman Beranda render sempurna: QR pairing, stat card (HP
+  online, stream aktif, ping, transport, ON AIR), grafik bandwidth, panel
+  "Sambungkan HP"/"HP Terhubung"/"Program sekarang". Ini verifikasi GUI
+  pertama yang pernah berhasil di proyek ini (sebelumnya selalu terhalang
+  Xcode belum terpasang).
+- [!] **`media_server` build Windows — tidak bisa dari mesin ini.**
+  `flutter build windows --release` wajib MSVC toolchain yang hanya jalan di
+  Windows; tidak ada cross-compile. Opsi: PC Windows fisik, atau GitHub
+  Actions (workflow `build.yml` job `windows` sudah ada, tapi akun `gh` di
+  mesin ini cuma izin READ ke `aktualin/network-sharing-video-center` —
+  butuh akun dengan izin write/admin untuk trigger `workflow_dispatch` atau
+  push).
+
 TODO NOW 10 NOV 09:13
 
 (base) dandiramdani@Dandis-MacBook-Air ~ % cat /Users/dandiramdani/.claude/plans/pasted-content-id-c4d2-plan-md-jolly-rivest.md

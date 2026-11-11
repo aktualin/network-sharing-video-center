@@ -44,3 +44,5 @@ installer/redist/
 graphify-out
 docs
 node_modules
+# Binari rilis hasil build lokal
+releases/

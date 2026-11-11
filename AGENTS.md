@@ -44,20 +44,17 @@ flutter test test/protocol_test.dart -j 1              # -j 1 avoids port-test f
 ### Current test state at HEAD — read this before assuming green
 
 - `media_remote`: **160 pass, 0 fail.**
-- `media_server`: **198 pass, 4 fail.** These are pre-existing, not caused by you:
-  - `test/stage_page_test.dart` — "TAKE memindahkan preview ke program"
-  - `test/widgets_test.dart` — "StagePage: tombol Spasi menjalankan TAKE"
-    - Cause: `RenderFlex overflowed by 59 pixels` from the `Row` in
-      `media_server/lib/ui/pages/stage_page.dart:244` (`_OutputToggle`).
-  - `test/youtube_wallpaper_test.dart` — "YouTube open mendaftarkan yt:<id>, maksimal 2 aktif"
-    and "YouTube close menghapus dari registry dan mengosongkan slot"
-    - Cause: `OutputManager.enable()` calls `ref.read` after the provider was
-      disposed (`media_server/lib/features/output/output_manager.dart:69`,
-      reached via `YoutubeService._autoShow`).
+- `media_server`: **212 pass, 0 fail** (verified 2026-11-11). The four
+  failures previously documented here — the `_OutputToggle` Row overflow in
+  `stage_page.dart:244` and the `ref.read`-after-dispose in
+  `output_manager.dart:69` reached via `YoutubeService._autoShow` — were
+  fixed in the "Sesi 11 Nov 2026" pass (see `TODO.md`): the Row is now
+  wrapped in a horizontally-scrolling `SingleChildScrollView`, and
+  `OutputManager` caches its logger in a `late final` field set during
+  `build()` instead of calling `ref.read` again later.
 
-Do not "fix" these by editing tests, and do not report the suite as green.
 If your change touches `output_manager.dart`, `youtube_service.dart`, or
-`stage_page.dart`, re-check whether these four still fail and why.
+`stage_page.dart`, re-run the suite and don't assume it's still green.
 
 ### Other useful commands
 

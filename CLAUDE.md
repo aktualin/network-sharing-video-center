@@ -23,11 +23,9 @@ cd shared      && flutter pub get && flutter analyze   # no test/ dir here
 Commands do **not** work at the repo root.
 
 **Test state at HEAD:** `media_remote` 160 pass / 0 fail. `media_server`
-198 pass / **4 fail** (pre-existing): two Stage/TAKE tests overflow a `Row` at
-`media_server/lib/ui/pages/stage_page.dart:244`, and two YouTube tests hit
-`OutputManager.enable()` reading a disposed `ref`
-(`media_server/lib/features/output/output_manager.dart:69`). See `AGENTS.md`
-for details — do not report the suite as green.
+212 pass / 0 fail (verified 2026-11-11; the Row-overflow and
+disposed-`ref` bugs this used to note here were fixed in "Sesi 11 Nov
+2026" — see `AGENTS.md` / `TODO.md`).
 
 **Specs live in `docs/`** (source of truth; read before coding, update in the
 same change). Progress and decisions live in `TODO.md`. Build prompts are in
