@@ -1,0 +1,39 @@
+{
+  "startedAt": "2026-11-12T00:42:18.141458",
+  "machine": "macOS Version 26.5.1 (Build 25F80) · 8 CPU · 8192 MB RAM",
+  "options": {
+    "clients": 100,
+    "nodes": 8,
+    "mode": "tree",
+    "killNodes": 3,
+    "outageSeconds": 0,
+    "measureSeconds": 10
+  },
+  "tree": {
+    "nodes": 8,
+    "treeFormedMs": 5,
+    "hubChildren": 5,
+    "forwardedAssignments": 13,
+    "droppedForwards": 0,
+    "killedNodes": 3,
+    "recoveryAfterKillMs": 329,
+    "cpuRss": {
+      "tree": {
+        "hub": "70.3",
+        "node-3": "70.6",
+        "node-4": "76.4",
+        "node-5": "77.7",
+        "node-6": "77.8",
+        "node-7": "82.7"
+      },
+      "tree::cpu": {
+        "hub": "0.0",
+        "node-3": "0.0",
+        "node-4": "0.0",
+        "node-5": "0.0",
+        "node-6": "0.0",
+        "node-7": "0.0"
+      }
+    }
+  }
+}

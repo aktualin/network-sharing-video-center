@@ -1,0 +1,15 @@
+fase,metrik,nilai
+signaling,clients,100
+signaling,connectRampMs,106
+signaling,latencyMs,"{""p50"":1,""p95"":3,""p99"":6,""max"":6}"
+signaling,samples,799
+signaling,fileUploadFanOutMs,1518
+signaling,fileUploadReceived,100
+signaling,fileUploadSpreadMs,1502
+signaling,fileUploadAllReceived,true
+signaling,fileUploadStatus,200
+signaling,fileUploadError,null
+signaling,stageSnapshotFanOutMs,0
+signaling,outageClients,10
+signaling,outageRecoveryMs,7
+signaling,cpuRss,"{""koneksi"":{""hub"":""96.1""},""koneksi::cpu"":{""hub"":""0.0""},""beban"":{""hub"":""96.3""},""beban::cpu"":{""hub"":""8.2""}}"

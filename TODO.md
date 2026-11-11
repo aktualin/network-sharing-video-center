@@ -972,7 +972,7 @@ forwarding), bukan ditolak selamanya.
 - [x] Stage 4 — Failover hub < 3 s (`hub_election`, `hub_failover`) — implementasi ✅ (2026-11-11), **failover fisik TIDAK TERUJI**
 - [x] Stage 5 — Upload berantai (checksum + `Range` + pull token) — implementasi ✅ (2026-11-11), uji beban lokal 2–9 proses ✅ (lihat `tool/scale_probe.dart`), **DoD fisik (500 MB → 100 PC, resume, wall-clock LAN) TIDAK TERUJI**
 - [x] Stage 6 — UI 100 PC + rate limiting + observability (`BroadcastLimiter` + `BroadcastDispatcher`, ping bergilir, batch connect, halaman Topologi) — implementasi ✅ (2026-11-11), **beban 100 PC nyata TIDAK TERUJI**
-- [ ] Stage 7 — Load test & chaos test → `docs/14-scale-load-test-results.md`
+- [x] Stage 7 — Load test & chaos test (`tool/load_test_runner.dart`) — signalling & chaos dijalankan di satu mesin ✅ (2026-11-12), **syarat media/100 PC fisik TIDAK TERUJI** → `docs/14-scale-load-test-results.md`
 
 ### Stage 1 — Protokol v2 (selesai 2026-11-11)
 
@@ -1442,6 +1442,87 @@ Kode selesai, uji otomatis hijau, **beban 100 PC nyata TIDAK TERUJI**.
 | Statistik edge pada link WebRTC nyata | `parseStats`/`deltaBetween` diuji terpisah; `getStats()` pada link relay asli belum |
 | CPU server 100 PC + ping bergilir + topologi 2 s | belum ada profil pada 100 node |
 
+### Stage 7 — Load test & chaos test (implementasi 2026-11-12)
+
+Tujuan: menguji sistem pada skala 100 dan memastikan ia pulih dari kegagalan
+tanpa restart aplikasi. Hasil lengkap ada di
+`docs/14-scale-load-test-results.md`; artefak mentah di `docs/scale-load-test/`.
+
+**Perkakas baru**
+
+- `media_server/tool/load_test_runner.dart` (1 319 baris, hanya `dart:io`):
+  - fase `signaling` — 1 hub headless + N klien WS in-process: ramp
+    koneksi, latensi signaling p50/p95/p99, fan-out `file_uploaded` (lewat
+    antrean ber-rate limit Stage 6) dan `stage_snapshot`, chaos Wi-Fi
+    (10 % klien memutus socket 10 detik), CPU/RSS hub;
+  - fase `tree` — 1 hub + M node headless + "HP palsu" (satu deviceId untuk
+    semua server, seperti remote Android): pembentukan tree, penugasan yang
+    diteruskan, chaos kill sebagian node → waktu tree diperbarui;
+  - fase `failover` — hub utama + backup (`relayBackupHubId`): heartbeat
+    watchdog 1,5 s → `hub_failover` → backup dipromosikan; diukur dari kill
+    sampai promosi;
+  - preflight port (gagal cepat kalau port dipakai) + pembersihan semua
+    proses server saat keluar; keluaran JSON + CSV.
+- `media_server/tool/load_test_config.dart` — logika murni runner dipisah
+  agar bisa diuji tanpa I/O: parser opsi (`LoadTestOptions.parse`, error →
+  `FormatException`), rencana chaos (`ChaosPlan`: node yang dibunuh &
+  klien yang memutus socket tersebar rata), dan percentile latensi.
+- `media_server/test/load_test_config_test.dart` — 21 unit test untuk
+  modul di atas.
+- `docs/14-scale-load-test-results.md` (baru) + `docs/scale-load-test/` (JSON/CSV mentah).
+
+**Bukti otomatis**
+
+- `media_server` **406 test lulus** (385 lama + 21 baru `load_test_config_test`),
+  `media_remote` **278 test lulus**, `flutter analyze` bersih di 3 paket.
+- Logika murni runner (parser opsi, rencana chaos, percentile) dipisah ke
+  `tool/load_test_config.dart` supaya bisa diuji tanpa menjalankan server.
+
+**Angka (release build, macOS 8 CPU / 8 GB, loopback IP LAN)**
+
+| Yang diukur | 20 klien | 50 klien | 100 klien |
+|---|---|---|---|
+| Ramp koneksi | 77 ms | 92 ms | **106 ms** |
+| Latensi signaling p50/p95/p99 | 1/3/6 ms | 1/2/8 ms | **1/3/6 ms** |
+| CPU hub (puncak) | 20,3 % | 8,1 % | **8,2 %** |
+| RSS hub | 85,9 MB | 91,5 MB | 96,3 MB |
+| Fan-out `file_uploaded` (rate limit 50/detik) | 25 ms | 522 ms | **1 518 ms** (100/100 diterima) |
+
+| Uji lain | Hasil |
+|---|---|
+| Tree 1 hub + 4 node | terbentuk 6 ms |
+| Tree 1 hub + 8 node | terbentuk 2 ms (run final) |
+| Kill 2 dari 4 node | tree diperbarui 330 ms |
+| Kill 3 dari 8 node | tree diperbarui 323 ms |
+| Kill hub utama → backup dipromosikan | 1 603 ms (target < 3 s) |
+| "Wi-Fi" putus 10 s pada 10 % klien → reconnect | 4–7 ms |
+
+**Penyimpangan yang disengaja**
+
+1. Skala 100 diuji pada sisi *klien* (100 soket WS ke satu hub). 100 proses
+   server headless tidak muat di mesin 8 GB (±75–95 MB RSS per proses).
+2. "Kill 10 dari 100 node" → disimulasikan "kill 3 dari 8" (proporsi sama,
+   jumlah absolut tidak).
+3. "Wi-Fi putus" = soket WS ditutup, bukan Wi-Fi dimatikan.
+4. Latensi diukur satu arah (jam server & klien sama karena satu mesin).
+5. `config_update` tidak diukur (hanya bisa dipicu dari UI server).
+6. Tidak ada media yang mengalir — semua angka adalah angka *signaling*.
+
+**TIDAK TERUJI (jangan diklaim lulus):**
+
+| Butir | Alasan |
+|---|---|
+| 100 PC fisik | tidak ada perangkat; 100 soket WS in-process saja |
+| Media nyata / encode / decode | headless server tidak menjalankan encoder |
+| p95 latensi glass-to-glass | tidak ada jalur media yang diukur |
+| CPU HP (Android) | tidak ada HP di run ini |
+| CPU hub saat streaming 100 PC | hanya beban signalling yang diukur |
+| Fan-out tree 100 node | hanya 4–8 node |
+| Wi-Fi vs kabel | seluruh trafik loopback |
+| mDNS 100 PC | klien uji memakai IP |
+| Router mati (bukan proses server) | simulasi kill proses |
+| Upload 500 MB ke 100 PC | lihat Stage 5 (TIDAK TERUJI) |
+
 ## Yang di-supersede oleh v3
 
 | Lokasi | Isi lama | Status baru |
@@ -1470,11 +1551,14 @@ default **20** sejak Stage 3; 8 di Stage 2).
 
 ## Target (angka, diverifikasi di Stage 7 — jangan turunkan diam-diam)
 
-| Metrik | Target |
-|---|---|
-| 100 PC semua tampil | < 10 s |
-| p95 latensi glass-to-glass | < 500 ms |
-| CPU HP sustained | < 60 % |
-| CPU hub | laporkan angka nyata (unknown terbesar) |
-| Failover hub | < 3 s |
+Target **tidak** diturunkan. Angka hasil uji beban ada di
+`docs/14-scale-load-test-results.md`.
+
+| Metrik | Target | Angka terukur (Stage 7) | Status |
+|---|---|---|---|
+| 100 PC semua tampil | < 10 s | ramp 100 klien 106 ms (signaling saja) | teruji sebagian |
+| p95 latensi glass-to-glass | < 500 ms | tidak ada jalur media yang diukur (p95 signaling 3 ms) | **belum terukur** |
+| CPU HP sustained | < 60 % | tidak ada HP Android dalam run | **belum terukur** |
+| CPU hub | laporkan angka nyata | 8,2 % (100 klien, signaling saja) | teruji sebagian |
+| Failover hub | < 3 s | 1 603 ms (kill proses lokal → promosi backup) | teruji sebagian |
 

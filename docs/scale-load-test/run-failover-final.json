@@ -1,0 +1,18 @@
+{
+  "startedAt": "2026-11-12T00:52:28.077849",
+  "machine": "macOS Version 26.5.1 (Build 25F80) · 8 CPU · 8192 MB RAM",
+  "options": {
+    "clients": 100,
+    "nodes": 0,
+    "mode": "failover",
+    "killNodes": 0,
+    "outageSeconds": 0,
+    "measureSeconds": 10
+  },
+  "failover": {
+    "backupId": "192.168.2.1:47200",
+    "failoverRequestMs": 1601,
+    "backupPromotedMs": 1603,
+    "promoted": true
+  }
+}

@@ -409,13 +409,13 @@ hasil Stage 7.
 
 Diisi di Stage 7 → `docs/14-scale-load-test-results.md`.
 
-| Metrik | Target | Status |
+| Metrik | Target | Status (lihat `docs/14-scale-load-test-results.md`) |
 |---|---|---|
-| 100 PC semua tampil | < 10 s | belum diukur |
-| p95 latensi glass-to-glass | < 500 ms | belum diukur |
-| CPU HP sustained | < 60 % | belum diukur |
-| CPU hub | laporkan angka nyata (unknown terbesar) | belum diukur |
-| Failover hub | < 3 s | belum diukur |
+| 100 PC semua tampil | < 10 s | ramp 100 klien **106 ms** — tapi hanya jalur signaling, media tidak diukur (**teruji sebagian**) |
+| p95 latensi glass-to-glass | < 500 ms | **belum terukur** — tidak ada jalur media dalam uji beban (p95 signaling 3 ms) |
+| CPU HP sustained | < 60 % | **belum terukur** — tidak ada HP Android dalam uji beban |
+| CPU hub | laporkan angka nyata (unknown terbesar) | **8,2 %** puncak pada 100 klien (signaling saja; beban encode tidak diukur) |
+| Failover hub | < 3 s | **1 603 ms** (proses lokal kill + promosi backup) — **teruji sebagian** |
 
 Bila ada yang gagal: tulis angka asli + tandai **GAGAL** di tabel, lalu
 fix-and-rerun terbatas. **Jangan turunkan target diam-diam.**
@@ -433,7 +433,7 @@ fix-and-rerun terbatas. **Jangan turunkan target diam-diam.**
 | 4 | Failover hub < 3 s | `hub_election` + `hub_failover` |
 | 5 | Upload berantai | checksum + resume + pull berantai |
 | 6 | UI 100 PC + rate limit + observability | list builder, batch connect, panel topologi |
-| 7 | Load test & chaos test | `docs/14-scale-load-test-results.md` |
+| 7 | Load test & chaos test | `docs/14-scale-load-test-results.md` + `media_server/tool/load_test_runner.dart` |
 
 ---
 
@@ -1051,3 +1051,27 @@ Total: `media_server` **385 lulus**, `media_remote` **278 lulus** (semua hijau,
 | Halaman Topologi di UI desktop | widget + analyze bersih; belum dijalankan/dipihat di aplikasi desktop |
 | Statistik edge pada link WebRTC nyata | `parseStats`/`deltaBetween` sudah ada diuji terpisah, tetapi `getStats()` pada link relay sungguhan belum dijalankan |
 | CPU server dengan 100 PC + ping bergilir + topologi 2 s | belum ada profil pada 100 node |
+
+
+---
+
+## 16. Hasil awal Stage 7 (implementasi)
+
+Status: **syarat signalling & chaos dijalankan; syarat media TIDAK TERUJI**.
+Rincian lengkap (termasuk semua batasan) ada di
+`docs/14-scale-load-test-results.md`. Ringkasan:
+
+| Yang diukur | Angka |
+|---|---|
+| Ramp 100 klien WS ke 1 hub | 106 ms |
+| Latensi signaling p50/p95/p99 | 1 ms / 3 ms / 6 ms |
+| CPU & RSS hub pada 100 klien | 8,2 % / 96,3 MB |
+| Fan-out `file_uploaded` ke 100 klien (rate limit 50/detik) | 1 518 ms, 100/100 diterima |
+| Pembentukan tree (1 hub + 4 / 8 node) | 6 ms / 2 ms |
+| Tree diperbarui setelah 2–3 node dibunuh | 330 ms / 323 ms |
+| Failover: kill hub → backup dipromosikan | 1 603 ms (target < 3 s) |
+| Reconnect setelah "Wi-Fi" putus 10 s (10 % klien) | 4–7 ms |
+
+Perkakas baru: `media_server/tool/load_test_runner.dart` (fase `signaling`,
+`tree`, `failover`; preflight port + pembersihan proses otomatis; keluaran
+JSON + CSV). Artefak run mentah: `docs/scale-load-test/`.

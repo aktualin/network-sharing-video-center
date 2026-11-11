@@ -1,0 +1,73 @@
+{
+  "startedAt": "2026-11-12T00:40:34.547548",
+  "machine": "macOS Version 26.5.1 (Build 25F80) · 8 CPU · 8192 MB RAM",
+  "options": {
+    "clients": 100,
+    "nodes": 4,
+    "mode": "all",
+    "killNodes": 2,
+    "outageSeconds": 10,
+    "measureSeconds": 10
+  },
+  "signaling": {
+    "clients": 100,
+    "connectRampMs": 112,
+    "latencyMs": {
+      "p50": 1,
+      "p95": 9,
+      "p99": 23,
+      "max": 24
+    },
+    "samples": 1050,
+    "fileUploadFanOutMs": 1526,
+    "fileUploadReceived": 100,
+    "fileUploadSpreadMs": 1501,
+    "fileUploadAllReceived": true,
+    "fileUploadStatus": 200,
+    "fileUploadError": null,
+    "stageSnapshotFanOutMs": 0,
+    "outageClients": 10,
+    "outageRecoveryMs": 8,
+    "cpuRss": {
+      "koneksi": {
+        "hub": "95.5"
+      },
+      "koneksi::cpu": {
+        "hub": "0.0"
+      },
+      "beban": {
+        "hub": "95.5"
+      },
+      "beban::cpu": {
+        "hub": "11.4"
+      }
+    }
+  },
+  "tree": {
+    "nodes": 4,
+    "treeFormedMs": 6,
+    "hubChildren": 2,
+    "forwardedAssignments": 6,
+    "droppedForwards": 0,
+    "killedNodes": 2,
+    "recoveryAfterKillMs": 330,
+    "cpuRss": {
+      "tree": {
+        "hub": "69.0",
+        "node-2": "70.2",
+        "node-3": "78.0"
+      },
+      "tree::cpu": {
+        "hub": "0.0",
+        "node-2": "0.0",
+        "node-3": "0.0"
+      }
+    }
+  },
+  "failover": {
+    "backupId": null,
+    "failoverRequestMs": 1602,
+    "backupPromotedMs": 1603,
+    "promoted": true
+  }
+}

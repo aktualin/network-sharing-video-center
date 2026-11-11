@@ -1,0 +1,46 @@
+{
+  "startedAt": "2026-11-12T00:51:54.459541",
+  "machine": "macOS Version 26.5.1 (Build 25F80) · 8 CPU · 8192 MB RAM",
+  "options": {
+    "clients": 100,
+    "nodes": 0,
+    "mode": "signaling",
+    "killNodes": 0,
+    "outageSeconds": 10,
+    "measureSeconds": 5
+  },
+  "signaling": {
+    "clients": 100,
+    "connectRampMs": 106,
+    "latencyMs": {
+      "p50": 1,
+      "p95": 3,
+      "p99": 6,
+      "max": 6
+    },
+    "samples": 799,
+    "fileUploadFanOutMs": 1518,
+    "fileUploadReceived": 100,
+    "fileUploadSpreadMs": 1502,
+    "fileUploadAllReceived": true,
+    "fileUploadStatus": 200,
+    "fileUploadError": null,
+    "stageSnapshotFanOutMs": 0,
+    "outageClients": 10,
+    "outageRecoveryMs": 7,
+    "cpuRss": {
+      "koneksi": {
+        "hub": "96.1"
+      },
+      "koneksi::cpu": {
+        "hub": "0.0"
+      },
+      "beban": {
+        "hub": "96.3"
+      },
+      "beban::cpu": {
+        "hub": "8.2"
+      }
+    }
+  }
+}
