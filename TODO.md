@@ -396,7 +396,7 @@ Pengguna meminta 12 perubahan yang intinya membalik asumsi itu: satu HP mengirim
 
 | Topik                     | Keputusan                                                                                                                   |
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Poin 1 — multi-PC        | **Serentak**: HP terhubung & mengirim stream ke 8+ PC pada waktu bersamaan                                            |
+| Poin 1 — multi-PC        | **Serentak**: HP terhubung & mengirim stream ke 8+ PC pada waktu bersamaan — **v3: di-supersede** oleh model hub/relay (lihat "NSVC v3" di bawah; 100 PC lewat 1 encoder) |
 | Beban encoder             | **Semua PC terima kualitas sama** (satu setelan resolusi dipakai untuk semua)                                         |
 | Poin 2 — "model desktop" | **Kontrol jendela server dari HP**: HP bisa minimize/restore jendela server; yang sedang dikirim dijeda saat minimize |
 | Poin 5 — platform server | **Fokus Windows dulu**; macOS dijadwalkan terpisah (Xcode belum terpasang, disk 18 GB)                                |
@@ -410,7 +410,7 @@ Pengguna meminta 12 perubahan yang intinya membalik asumsi itu: satu HP mengirim
 
 ## Risiko utama yang harus disepakati di muka
 
-1. **8 encoder paralel di HP.** Tiap `RTCPeerConnection` punya encoder sendiri di libwebrtc; 8 PC = 8 encode. Ini batas fisik, bukan soal kode. Rencana ini menurunkan resolusi default saat jumlah PC bertambah dan **mengukur batas nyatanya**, bukan menjanjikan 8 × 1080p.
+1. **8 encoder paralel di HP.** Tiap `RTCPeerConnection` punya encoder sendiri di libwebrtc; 8 PC = 8 encode. Ini batas fisik, bukan soal kode. Rencana ini menurunkan resolusi default saat jumlah PC bertambah dan **mengukur batas nyatanya**, bukan menjanjikan 8 × 1080p. — **v3: di-supersede.** Pada v3 HP hanya menjalankan 1 encoder (ke hub); lihat bagian "NSVC v3" di bawah.
 2. **Belum ada PC Windows/Xcode untuk verifikasi.** Video tetap belum pernah sampai ke stage. Tahap-tahap di bawah diverifikasi lewat test + emulator; verifikasi video sungguhan menunggu PC Windows.
 3. **Perubahan protokol memutus kompatibilitas.** APK & server lama tidak bisa saling bicara setelah ini. Keduanya harus diperbarui bersamaan.
 
@@ -936,3 +936,76 @@ Dokumen diperbarui: `docs/01` (FR-134..137), `docs/03` (`playAt`), `docs/04` (fi
 - `control` dari HP role `source` ditolak server (forbidden) — tile tetap tampil untuk semua HP;
   bila mengganggu, sembunyikan tombol playback untuk non-operator.
 - `ServersScreen`/`SettingsScreen` belum punya test layout overflow lanjutan (sudah ada smoke test).
+
+---
+
+# NSVC v3 — Skala 100 PC (LAN only)
+
+Branch: `feat/scale-100-pc`. Rencana lengkap: `.claude/plans/scale-100-pc.md`.
+Dokumen desain: [`docs/13-scale-100-design.md`](docs/13-scale-100-design.md).
+Hasil load/chaos test: `docs/14-scale-load-test-results.md` (Stage 7).
+
+## Keputusan
+
+| Topik | Keputusan |
+|---|---|
+| Opsi A — hub/relay PC, re-encode app-level (Flutter/Dart) | **Dipakai** |
+| Opsi B — SFU native (LiveKit/mediasoup/ion-sfu) | **Ditunda** — revisit setelah Stage 7 |
+| Opsi C — RTP multicast LAN (IGMP) | **Ditolak** sebagai jalur utama |
+| Fan-out default | 20 anak per node (rentang 16–25) |
+| Kedalaman maks 100 PC | 3 hop (1 hub + 5 sub-relay + 99–100 leaf) |
+| Pemilihan hub (Stage 2) | Manual via toggle UI server; auto-election (Stage 4) pakai backup yang di-pin manual |
+
+**Koreksi penting:** `flutter_webrtc ^1.6.3` tidak punya primitive forwarding
+RTP — tidak ada Insertable Streams / `RTCRtpScriptTransform` / akses
+`RtpSender` level paket. `addTrack(remoteTrack)` ke PC kedua **selalu** lewat
+encoder lagi. Jadi hub **tetap re-encode**; yang tercapai adalah HP encode 1×,
+bukan zero-copy. Opsi B tetap layak sebagai stage lanjutan (ganti mesin
+forwarding), bukan ditolak selamanya.
+
+## Status stage
+
+- [ ] Stage 0 — Dokumen desain + perbandingan ✅ (2026-11-11)
+- [ ] Stage 1 — Protokol v2 (`protocolVersion` 1 → 2, `RelayRole`, pesan relay/topology)
+- [ ] Stage 2 — Hub tunggal, 1 HP → 8 PC (`RelayManager` + `hub_selector`)
+- [ ] Stage 3 — Tree bertingkat 1 → 100 (`topology_builder`)
+- [ ] Stage 4 — Failover hub < 3 s (`hub_election`, `hub_failover`)
+- [ ] Stage 5 — Upload berantai (checksum + resume)
+- [ ] Stage 6 — UI 100 PC + rate limiting + observability
+- [ ] Stage 7 — Load test & chaos test → `docs/14-scale-load-test-results.md`
+
+## Yang di-supersede oleh v3
+
+| Lokasi | Isi lama | Status baru |
+|---|---|---|
+| `TODO.md` "Poin 1 — multi-PC" | 8+ PC serentak, kualitas sama | Di-supersede: 100 PC lewat hub; kualitas tetap seragam, encode di node relay |
+| `TODO.md` "Risiko utama" #1 | 8 encoder paralel di HP | Di-supersede: HP 1 encoder (ke hub) |
+| `TODO.md` "Risiko utama" #3 | Perubahan protokol memutus kompatibilitas | Berlaku — Stage 1 bump versi, APK & server update bersamaan |
+| `docs/03-protocol.md` | "Satu RTCPeerConnection per device" | Berubah jadi "per **link** (HP→hub, hub→child)" |
+| `docs/11-roadmap.md` Roadmap v2 | v2 multi-PC 8+ | Ditambah "Roadmap v3 — Skala 100" |
+
+Batas `maxStreams` (9, sumber stream yang masuk ke satu server) **tetap
+berlaku** dan berbeda resource dari `maxRelayLeaves` (leaf per hub, default 8,
+Stage 2).
+
+## Risiko terbuka (jangan disembunyikan)
+
+1. Hub tetap re-encode — bukan zero-copy.
+2. Hub = titik kontensi CPU; failover hanya memindahkan titik kontensi.
+3. Fan-out 16–25 diasumsikan PC kabel; Wi-Fi mungkin perlu tree lebih dalam.
+4. mDNS Android dengan 100 server belum terbukti.
+5. Bump protokol memutus semua APK/server lama sekaligus.
+6. Election dinamis ditunda — backup hub manual bukan solusi final.
+7. `addTrack` per child di hub mungkin tetap encoder per child di libwebrtc.
+   Kalau terbukti, fan-out turun & kedalaman naik — dicek di Stage 2.
+
+## Target (angka, diverifikasi di Stage 7 — jangan turunkan diam-diam)
+
+| Metrik | Target |
+|---|---|
+| 100 PC semua tampil | < 10 s |
+| p95 latensi glass-to-glass | < 500 ms |
+| CPU HP sustained | < 60 % |
+| CPU hub | laporkan angka nyata (unknown terbesar) |
+| Failover hub | < 3 s |
+

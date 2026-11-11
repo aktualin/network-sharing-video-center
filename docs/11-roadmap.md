@@ -40,6 +40,40 @@ PC (kantor, rumah, studio) sekaligus, dan stream yang sama dikirim ke semuanya.
 - Peer session — satu HP boleh menyambung ke banyak PC; daftar PC tersimpan
   dipindah dari SharedPreferences ke SQLite.
 
+## Roadmap v3 — Skala 100 PC (2026-11)
+
+v2 menyelesaikan "1 HP → banyak PC" dengan mesh: HP membuat satu
+`RTCPeerConnection` **per PC**, jadi N encoder di HP. Untuk 100 PC itu mustahil
+(encoder HP + ~150–350 Mbps uplink). v3 menyisipkan **hub/relay**: HP encode
+**1×** ke hub, hub decode 1× dan fan-out ke subtree.
+
+Desain lengkap: [`13-scale-100-design.md`](13-scale-100-design.md).
+Rencana eksekusi: `.claude/plans/scale-100-pc.md` (branch `feat/scale-100-pc`).
+
+| Tahap | Tujuan | Definition of Done | Risiko |
+|---|---|---|---|
+| **V3.0** | Dokumen desain | `docs/13` ada: perbandingan opsi, topologi, estimasi CPU/bandwidth/latensi, daftar yang di-supersede | Angka masih estimasi |
+| **V3.1** | Protokol v2 | `protocolVersion = 2`; `RelayRole{none,hub,subRelay,leaf}`; `topology_update`, `relay_offer/answer/ice`, `hub_failover`, `hub_elect`, `hub_heartbeat`; error `HUB_UNREACHABLE`, `TOPOLOGY_CONFLICT` | Bump versi memutus APK/server lama — ship bersamaan |
+| **V3.2** | Hub tunggal, 1 HP → 8 PC | `RelayManager` di server, `hub_selector` di remote; HP buka 1 `PeerSession`; config `maxRelayLeaves` (default 8); toggle "Jadikan Hub" di UI Jaringan | `addTrack` per child mungkin tetap 1 encoder/child → fan-out diturunkan |
+| **V3.3** | Tree 1 → 100 | `topology_builder` (pure logic, deterministik) + unit test 1/8/20/21/50/100 PC; fan-out ≤ 25; kedalaman ≤ 3 | CPU sub-relay saat fan-out 20 |
+| **V3.4** | Failover hub < 3 s | `hub_heartbeat` 500 ms; 2–3 heartbeat hilang → pilih backup; `hub_failover` + re-parent | Election dinamis ditunda (backup di-pin manual) |
+| **V3.5** | Upload berantai | Upload HP 1× ke hub; SHA-256 streaming; node pull dari parent; resume `Range:`; verifikasi checksum | Total trafik LAN tetap ±200 GB, tapi tersebar & paralel |
+| **V3.6** | UI 100 PC + observability | `ListView.builder` + search + multi-select "Hubungkan semua"; rate limit broadcast 50/s; panel topologi (bitrate/loss per edge) | mDNS Android 100 server belum terbukti |
+| **V3.7** | Load & chaos test | `docs/14`: N = 20/50/100; latensi p95; CPU HP & hub; failover; chaos (kill hub / putus Wi-Fi 10 s / kill 10 node) | Angka gagal ditulis apa adanya, target tidak diturunkan diam-diam |
+
+### Target v3 (angka, wajib dilaporkan apa adanya)
+
+100 PC tampil < 10 s · p95 latensi < 500 ms · CPU HP < 60 % · failover < 3 s ·
+CPU hub = laporkan angka nyata (unknown terbesar).
+
+### Catatan penting
+
+Hub **tetap re-encode**. `flutter_webrtc` tidak menyediakan forwarding RTP
+(tanpa Insertable Streams / `RTCRtpScriptTransform` / akses `RtpSender`
+level paket), jadi `addTrack(remoteTrack)` ke PC kedua selalu lewat encoder
+lagi. Opsi SFU native (LiveKit/mediasoup/ion-sfu) **ditunda**, bukan
+ditolak — secara struktur itu "ganti mesin forwarding" di stage lanjutan.
+
 ## Urutan Kritis
 
 M0 → M1 → M2 → M3 → M5 → M6 → M8 → M9. M4 dan M7 dapat disisipkan paralel setelah M3.
