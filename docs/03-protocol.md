@@ -191,8 +191,16 @@ Untuk berkas upload atau YouTube (B9.6), kirim `sourceId` alih-alih `streamId`:
 ### `control` (R→S, operator)
 ```json
 { "sourceId": "file:abc123", "action": "seek", "value": 42.5 }
+{ "sourceId": "file:abc123", "action": "playAt", "value": 1731000000 }
 ```
-`action` ∈ `play`, `pause`, `stop`, `seek` (detik), `volume` (0–1.5), `loop` (bool), `mute` (bool).
+`action` ∈ `play`, `pause`, `stop`, `seek` (detik), `volume` (0–1.5), `loop` (bool), `mute` (bool), `playAt` (detik Unix).
+
+`playAt` dipakai untuk **playback serempak antar PC**: pengirim menetapkan
+waktu absolut (detik Unix) saat posisi 0 harus tampil; tiap server menghitung
+selisih terhadap jam lokalnya lalu melompat ke posisi yang sesuai — PC yang
+menerima pesan lebih lambat tetap menampilkan bingkai yang sama pada saat yang
+sama. `control` hanya berlaku untuk sumber berkas (`file:<id>`) yang sedang
+diputar di server itu; pesan untuk sumber lain diabaikan dengan log peringatan.
 
 ### `stage_command` (R→S, operator)
 ```json

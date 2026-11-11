@@ -3,22 +3,23 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/protocol/protocol.dart';
 import '../../features/signaling/connection_manager.dart';
+import '../../features/settings/remote_settings.dart';
 import '../../features/webrtc/capture_sizing.dart';
-import '../../features/webrtc/peer_session_manager.dart';
 import '../theme/app_theme.dart';
 
 /// Tab **Pengaturan**: kualitas kiriman, audio, dan tindakan koneksi.
 ///
 /// Pilihan di sini berlaku untuk pengiriman berikutnya (dan langsung
-/// diterapkan ke stream yang sedang berjalan bila memungkinkan).
+/// diterapkan ke stream yang sedang berjalan bila memungkinkan), serta
+/// **disimpan** — pilihan tetap berlaku setelah aplikasi ditutup.
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final peer = ref.watch(peerSessionManagerProvider);
+    final settings = ref.watch(settingsControllerProvider);
     final mgr = ref.watch(connectionManagerProvider);
-    final notifier = ref.read(peerSessionManagerProvider.notifier);
+    final controller = ref.read(settingsControllerProvider.notifier);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Pengaturan')),
@@ -38,8 +39,8 @@ class SettingsScreen extends ConsumerWidget {
               for (final preset in ResolutionPreset.values)
                 ChoiceChip(
                   label: Text(_presetLabel(preset)),
-                  selected: peer.resolutionPreset == preset,
-                  onSelected: (_) => notifier.setResolutionPreset(preset),
+                  selected: settings.resolutionPreset == preset,
+                  onSelected: (_) => controller.setResolutionPreset(preset),
                 ),
             ],
           ),
@@ -55,8 +56,8 @@ class SettingsScreen extends ConsumerWidget {
               for (final scale in CaptureScale.values)
                 ChoiceChip(
                   label: Text(scale.label),
-                  selected: peer.captureScale == scale,
-                  onSelected: (_) => notifier.setCaptureScale(scale),
+                  selected: settings.captureScale == scale,
+                  onSelected: (_) => controller.setCaptureScale(scale),
                 ),
             ],
           ),
@@ -75,8 +76,8 @@ class SettingsScreen extends ConsumerWidget {
               'Sertakan audio mikrofon pada share layar/kamera.',
               style: TextStyle(fontSize: 12),
             ),
-            value: peer.micEnabled,
-            onChanged: (v) => notifier.setMicEnabled(v),
+            value: settings.micEnabled,
+            onChanged: (v) => controller.setMicEnabled(v),
           ),
           const Text(
             'Talkback (suara dari PC ke HP) diatur dari sisi server dan tetap '

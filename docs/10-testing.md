@@ -18,6 +18,9 @@ Langkah eksekusi dan lembar hasil uji manual: [`12-manual-test-checklist.md`](12
 | Upload | `test/upload_service_test.dart` | sanitasi nama (`../`, spasi, unicode); tolak ekstensi; tolak > 2 GB; 401 tanpa token; 403 DELETE non-operator; **upload langsung auto-show di Program** |
 | Layout | `test/layout_test.dart` | semua rect dalam 0–1; grid3x3 9 slot; z-order pip |
 | OutputManager | `test/output_manager_test.dart` | `enable()` ditolak saat Program kosong; `autoEnable()` dilewati bila hanya 1 monitor; `programHasContent` mengikuti stage |
+| StageController (aditif) | `test/stage_controller_test.dart` | `showAdditive`: sumber baru di depan tanpa menendang yang lama; idempoten; layout menyesuaikan jumlah sumber |
+| MediaSync (remote) | `media_remote/test/media_sync_test.dart` | berkas sama di beberapa PC jadi satu kelompok (kunci nama+ukuran+pengirim); `fileIdByServer` per PC |
+| Daftar PC & Pengaturan (remote) | `media_remote/test/servers_settings_test.dart` | tile PC (status/transport/ping/OPERATOR, tombol minimize/restore/putus); ServerListSheet identik dengan tab; pengaturan tersimpan, dimuat ulang, dan diterapkan ke PeerSessionManager |
 
 ## Widget Test
 

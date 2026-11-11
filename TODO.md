@@ -775,3 +775,85 @@ Akar masalah dan perbaikan:
 
 Dokumen diperbarui: `docs/01` (aktor & FR-20, batasan mic), `docs/03` (enum, `hello`, catatan v2),
 `docs/09` (MainNav 5 tab), `docs/10` (test & checklist rilis), `docs/12` (checklist Windows/audio/black screen/nav).
+
+---
+
+## Sesi berikutnya — sisa gap dari review (selesai)
+
+Yang dikerjakan setelah daftar "yang belum" disepakati:
+
+### 1. Kontrol playback berkas antar-PC (sinkronisasi)
+
+- Handler `control` akhirnya diimplementasikan: `media_server/lib/features/player/media_control_service.dart`
+  (pesan `control` memang sudah ada di protokol & docs, tapi tidak pernah ada handlernya).
+  Aksi: `play`, `pause`, `stop`, `seek`, `volume`, `mute`, `loop`, **`playAt`**.
+- `playAt` = playback **serempak**: pengirim memberi waktu absolut (detik Unix) saat posisi 0
+  harus tampil; tiap server menghitung selisih terhadap jam lokalnya lalu seek — PC yang menerima
+  pesan lebih telat tetap menampilkan bingkai yang sama. Dinyatakan di `docs/03-protocol.md`.
+- `SlotPlayerPool` ditambah `play/pause/stop/seek/setSourceMuted/setSourceLoop` (loop = `PlaylistMode.single`).
+- Remote: `media_remote/lib/features/media/media_sync_service.dart` — `RemoteFileGroups`
+  (mengelompokkan berkas per **nama+ukuran+pengirim**; satu berkas di N PC = satu kelompok dengan
+  `fileId` per server) + `MediaSyncService.sendToGroup/playAtGroup`.
+- UI tab Media → File: tile **dikelompokkan** (`_RemoteFileGroupTile`) — sebelumnya satu berkas
+  tampil N kali (satu per PC). Tombol: "Minta tampil" (semua PC), "Putar serempak", Jeda, Ulang.
+
+### 2. Auto-show tidak lagi menendang tayang live
+
+- `StageController.showAdditive(sourceId)` baru: sumber baru masuk slot pertama, sumber lama
+  tetap tampil, layout menyesuaikan (1→single, 2→side_by_side, dst). Idempoten untuk sumber sama.
+- `ContentStageActions.showAdditive` dipakai auto-show **upload, YouTube, dan Web** — operator yang
+  sedang menyiarkan kamera HP tidak kehilangan tayangnya karena ada berkas/link baru masuk.
+- Auto-show live stream (FR-132, `autoShowSources`) tetap mengganti penuh — perlu keputusan produk
+  bila ingin diubah juga.
+
+### 3. Pengaturan persisten + wiring mikrofon (bug nyata ditemukan)
+
+- Baru: `media_remote/lib/features/settings/` — `settings_model.dart` (`RemoteSettings`),
+  `remote_settings.dart` (`SettingsStore` via `SessionStore`, `SettingsController`).
+- Tab Pengaturan dan selector resolusi/skala di tab Bagikan kini keduanya membaca/menulis
+  `settingsControllerProvider` (sebelumnya selector Bagikan menulis state runtime saja — hilang saat app ditutup).
+- **Bug yang ditemukan & diperbaiki:** `startScreen({withMic = false})` dan `startCamera({withMic = true})`
+  hardcode — switch "Mikrofon saat berbagi" tidak pernah berpengaruh. Sekarang default `withMic`
+  diambil dari state (`state.micEnabled`), dan `setMicEnabled` **selalu** mencatat maksud user
+  (sebelumnya early-return tanpa track aktif, jadi pilihan tidak tersimpan untuk share berikutnya).
+  Preset resolusi juga mengirim `resolution_request` ke server via `setResolution`.
+- `SessionStore` dapat API umum `getString/setString/getBool/setBool` untuk keperluan pengaturan.
+
+### 4. Dedupe Daftar PC vs ServerListSheet
+
+- Widget bersama baru: `media_remote/lib/ui/widgets/connected_servers_list.dart` (`ConnectedServersList`)
+  — tile PC (status, transport, ping, badge OPERATOR, minimize/restore window, putus) + state kosong.
+- `ServersScreen` (tab) dan `ServerListSheet` (sheet) sekarang hanya kerangka; isi daftar satu sumber,
+  jadi tidak bisa beda tingkah laku. Sheet punya tile minimize/restore yang sebelumnya hilang di tab.
+- Tombol "X PC Terhubung" yang redundan di `_SharingView` dihapus (kartu "N PC" di idle view +
+  tab Daftar PC sudah cukup).
+
+### 5. Test baru
+
+| File | Isi |
+|---|---|
+| `media_server/test/stage_controller_test.dart` (+3) | `showAdditive` tanpa menendang, layout auto, idempoten |
+| `media_remote/test/media_sync_test.dart` (baru, 4) | grouping berkas: satu kelompok multi-PC, nama sama ukuran beda terpisah, pengirim beda terpisah, kosong |
+| `media_remote/test/servers_settings_test.dart` (baru, 8) | tile PC + aksi per server; ServerListSheet identik dengan tab; pengaturan tersimpan/dimuat/diterapkan (resolusi, skala 50%, mic) |
+| `media_remote/test/peer_session_test.dart` (1 diubah) | `setMicEnabled` tanpa stream **tetap mencatat** maksud user (perilaku baru) |
+
+### Status test
+
+| Paket | Sebelum sesi | Sesudah sesi |
+|---|---|---|
+| `media_remote` | 163 lulus | **175 lulus, 0 gagal** |
+| `media_server` | 209 lulus | **212 lulus, 0 gagal** |
+| `flutter analyze` (shared/server/remote) | bersih | **bersih** |
+
+Dokumen diperbarui: `docs/01` (FR-134..137), `docs/03` (`playAt`), `docs/04` (file baru remote+server),
+`docs/09` (Media grouped + kontrol sinkron, Pengaturan persisten), `docs/10` (test matrix),
+`docs/12` (A6–A9, N7–N9).
+
+### Sisa (perlu keputusan/verifikasi, tidak bisa dari macOS ini)
+
+- Verifikasi manual `docs/12` W/A/S/N di Windows + HP asli; CI Windows/Android butuh push.
+- Sync playback presisi: selisih jam antar PC bisa detik-an bila NTP tidak jalan; `playAt` tidak mengkompensasi
+  latency jaringan (±puluhan ms di LAN — cukup untuk audio/video non-kritikal).
+- `control` dari HP role `source` ditolak server (forbidden) — tile tetap tampil untuk semua HP;
+  bila mengganggu, sembunyikan tombol playback untuk non-operator.
+- `ServersScreen`/`SettingsScreen` belum punya test layout overflow lanjutan (sudah ada smoke test).

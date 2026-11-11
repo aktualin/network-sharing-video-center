@@ -179,11 +179,11 @@ Setelah tersambung, aplikasi memakai satu kerangka dengan **lima tab**:
 
 | Tab | Isi |
 |---|---|
-| **Daftar PC** | Semua PC tersambung: status per PC, transport aktif, role, tombol putus, tombol Tambah (→ Discovery) |
+| **Daftar PC** | Semua PC tersambung: status per PC, transport aktif, role, tombol putus, tombol Tambah (→ Discovery). Isi daftar = widget [ConnectedServersList] yang sama dipakai ServerListSheet, jadi keduanya tidak bisa beda tingkah laku |
 | **Bagikan** | Share layar/kamera, pilihan resolusi & skala, banner stage, status permintaan tampil, tombol Stop |
 | **Kontrol Studio** | Operator stage: layout, TAKE, sumber, scene |
-| **Media** | Sub-tab **File** (upload) dan **YouTube & Web** (kirim link) |
-| **Pengaturan** | Resolusi/skala default, mikrofon saat berbagi, putuskan semua PC, info versi |
+| **Media** | Sub-tab **File** (upload) dan **YouTube & Web** (kirim link). Daftar berkas **dikelompokkan** per berkas fisik (satu berkas di N PC = satu tile "N PC") dan punya kontrol playback sinkron: **Putar serempak** (`playAt`), Jeda, Ulang — dikirim ke semua PC dengan `fileId` masing-masing |
+| **Pengaturan** | Resolusi/skala default, mikrofon saat berbagi, putuskan semua PC, info versi. **Pilihan tersimpan** (shared_preferences) dan otomatis diterapkan ke share berikutnya; preset resolusi juga mengirim `resolution_request` ke server |
 
 Tab awal adalah **Bagikan** supaya aksi share langsung terlihat. Bottom
 navigation **tetap tampil saat sedang berbagi** agar operator bisa pindah ke

@@ -85,10 +85,10 @@ class RtcSender extends Notifier<RtcSenderState> {
   /// Stream lokal untuk preview di HP.
   MediaStream? get localStream => _mgr.localStream;
 
-  Future<bool> startCamera({bool front = true, bool withMic = true}) =>
+  Future<bool> startCamera({bool front = true, bool? withMic}) =>
       _mgr.startCamera(front: front, withMic: withMic);
 
-  Future<bool> startScreen({bool withMic = false}) =>
+  Future<bool> startScreen({bool? withMic}) =>
       _mgr.startScreen(withMic: withMic);
 
   Future<void> stop() => _mgr.stop();

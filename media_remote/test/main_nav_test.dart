@@ -1,12 +1,22 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:media_remote/core/config/session_store.dart';
 import 'package:media_remote/ui/screens/main_nav_screen.dart';
 
 void main() {
   Future<void> pump(WidgetTester tester) async {
     await tester.pumpWidget(
-      const ProviderScope(child: MaterialApp(home: MainNavScreen())),
+      ProviderScope(
+        overrides: [
+          // Tab Pengaturan memuat preferensi tersimpan saat build — pakai
+          // backend memori agar test tidak menyentuh shared_preferences.
+          sessionStoreProvider.overrideWithValue(
+            SessionStore(MemorySessionBackend()),
+          ),
+        ],
+        child: const MaterialApp(home: MainNavScreen()),
+      ),
     );
     await tester.pump();
   }

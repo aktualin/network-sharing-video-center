@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 import '../../core/logger/app_logger.dart';
 import '../../core/protocol/protocol.dart';
 import '../screen/screen_capture_service.dart';
+import '../settings/settings_model.dart';
 import '../signaling/connection_manager.dart';
 import '../signaling/connection_state.dart';
 import '../signaling/server_connection.dart';
@@ -110,8 +111,14 @@ class PeerSessionManager extends Notifier<PeerSessionManagerState> {
   // Mulai / stop
   // -------------------------------------------------------------------------
 
-  Future<bool> startCamera({bool front = true, bool withMic = true}) async {
-    final granted = await _requestPermissions(camera: true, mic: withMic);
+  /// Mulai share kamera.
+  ///
+  /// [withMic] default mengikuti pengaturan tersimpan ([RemoteSettings].
+  /// `micEnabled` di [PeerSessionManagerState.micEnabled]) — tab Pengaturan
+  /// adalah sumber kebenaran, bukan hardcode.
+  Future<bool> startCamera({bool front = true, bool? withMic}) async {
+    final useMic = withMic ?? state.micEnabled;
+    final granted = await _requestPermissions(camera: true, mic: useMic);
     if (!granted) {
       state = state.copyWith(error: 'Izin kamera/mikrofon ditolak');
       return false;
@@ -119,10 +126,7 @@ class PeerSessionManager extends Notifier<PeerSessionManagerState> {
 
     // Foreground service dulu supaya kamera tetap aktif saat HP di background
     // (Android 14+ butuh tipe `camera`).
-    await _startForegroundService(
-      mode: MediaShareMode.camera,
-      withMic: withMic,
-    );
+    await _startForegroundService(mode: MediaShareMode.camera, withMic: useMic);
 
     final preset = state.resolutionPreset;
     final count = ref.read(connectionManagerProvider).connectedCount;
@@ -130,7 +134,7 @@ class PeerSessionManager extends Notifier<PeerSessionManagerState> {
     final h = adaptiveHeight(count, preset);
 
     final constraints = <String, dynamic>{
-      'audio': withMic,
+      'audio': useMic,
       'video': videoConstraints(
         width: w,
         height: h,
@@ -144,7 +148,7 @@ class PeerSessionManager extends Notifier<PeerSessionManagerState> {
         stream,
         kind: StreamKind.camera,
         cameraFront: front,
-        micEnabled: withMic,
+        micEnabled: useMic,
       );
     } catch (e) {
       _log.error(LogSource.webrtc, 'gagal membuka kamera: $e');
@@ -167,8 +171,13 @@ class PeerSessionManager extends Notifier<PeerSessionManagerState> {
     }
   }
 
-  Future<bool> startScreen({bool withMic = false}) async {
-    var useMic = withMic;
+  /// Mulai share layar.
+  ///
+  /// [withMic] default mengikuti pengaturan tersimpan
+  /// ([PeerSessionManagerState.micEnabled]) — tab Pengaturan mengatur apakah
+  /// audio mikrofon ikut dipakai, bukan hardcode `false`.
+  Future<bool> startScreen({bool? withMic}) async {
+    var useMic = withMic ?? state.micEnabled;
     if (useMic) {
       final granted = await _requestPermissions(camera: false, mic: true);
       if (!granted) {
@@ -387,14 +396,25 @@ class PeerSessionManager extends Notifier<PeerSessionManagerState> {
   }
 
   Future<void> setMicEnabled(bool enabled) async {
+    // Selalu catat maksud user di state (dipakai share berikutnya), lalu
+    // bila stream aktif, langsung terapkan ke track.
+    state = state.copyWith(micEnabled: enabled);
     final track = _localStream?.getAudioTracks().firstOrNull;
     if (track == null) return;
     track.enabled = enabled;
-    state = state.copyWith(micEnabled: enabled);
   }
 
   void setResolutionPreset(ResolutionPreset preset) {
     state = state.copyWith(resolutionPreset: preset);
+  }
+
+  /// Terapkan seluruh pengaturan (dipakai saat aplikasi dibuka ulang).
+  void applySettings(RemoteSettings settings) {
+    state = state.copyWith(
+      resolutionPreset: settings.resolutionPreset,
+      captureScale: settings.captureScale,
+      micEnabled: settings.micEnabled,
+    );
   }
 
   /// Terapkan constraint resolusi ke video track yang sedang aktif.
@@ -466,6 +486,11 @@ class PeerSessionManager extends Notifier<PeerSessionManagerState> {
       LogSource.webrtc,
       'skala output diubah → ${scale.label} (encoder ${plan.encoderScaleDown.toStringAsFixed(2)})',
     );
+  }
+
+  /// Terapkan skala tanpa logika tambahan (dipakai saat memuat pengaturan).
+  Future<void> applyCaptureScale(CaptureScale scale) async {
+    await setCaptureScale(scale);
   }
 
   /// Pasang faktor downscale di encoder semua PeerSession (semua PC tujuan).

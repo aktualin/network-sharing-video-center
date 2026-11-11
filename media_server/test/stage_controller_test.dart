@@ -62,7 +62,10 @@ void main() {
 
     test('sumber berkurang → layout menyusut (grid2x2 → single)', () {
       stage.autoShowSources(['devA:s1', 'devB:s1', 'devC:s1']);
-      expect(container.read(stageControllerProvider).program.layoutId, 'grid2x2');
+      expect(
+        container.read(stageControllerProvider).program.layoutId,
+        'grid2x2',
+      );
       stage.autoShowSources(['devA:s1']);
       final program = container.read(stageControllerProvider).program;
       expect(program.layoutId, 'single');
@@ -86,9 +89,15 @@ void main() {
   test('assignSlot dan clearSlot bekerja', () {
     stage.setLayout(StageBusId.preview, 'grid2x2');
     stage.assignSlot(StageBusId.preview, 2, 'dev1:s1');
-    expect(container.read(stageControllerProvider).preview.slots[2].sourceId, 'dev1:s1');
+    expect(
+      container.read(stageControllerProvider).preview.slots[2].sourceId,
+      'dev1:s1',
+    );
     stage.clearSlot(StageBusId.preview, 2);
-    expect(container.read(stageControllerProvider).preview.slots[2].sourceId, isNull);
+    expect(
+      container.read(stageControllerProvider).preview.slots[2].sourceId,
+      isNull,
+    );
   });
 
   test('swapSlots menukar isi dua slot', () {
@@ -125,11 +134,38 @@ void main() {
     expect(program.slots[0].sourceId, 'b:1');
   });
 
+  test('showAdditive menaruh sumber baru di slot pertama tanpa menendang yang lama', () {
+    stage.assignSlot(StageBusId.program, 0, 'a:1');
+    stage.showAdditive('file:abc');
+    final program = container.read(stageControllerProvider).program;
+    // Sumber lama masih ada, sumber baru di depan.
+    expect(program.sourceIds, ['file:abc', 'a:1']);
+    // Layout menyesuaikan jumlah sumber (2 → side_by_side).
+    expect(program.layoutId, 'side_by_side');
+  });
+
+  test('showAdditive dengan program kosong memakai layout single', () {
+    stage.showAdditive('file:abc');
+    final program = container.read(stageControllerProvider).program;
+    expect(program.layoutId, 'single');
+    expect(program.slots[0].sourceId, 'file:abc');
+  });
+
+  test('showAdditive idempoten untuk sumber yang sama', () {
+    stage.showAdditive('file:abc');
+    stage.showAdditive('file:abc');
+    final program = container.read(stageControllerProvider).program;
+    expect(program.sourceIds, ['file:abc']);
+  });
+
   test('sendToPreview mengisi slot kosong pertama', () {
     stage.setLayout(StageBusId.preview, 'grid2x2');
     stage.assignSlot(StageBusId.preview, 0, 'a:1');
     stage.sendToPreview('b:1');
-    expect(container.read(stageControllerProvider).preview.slots[1].sourceId, 'b:1');
+    expect(
+      container.read(stageControllerProvider).preview.slots[1].sourceId,
+      'b:1',
+    );
   });
 
   test('sendToPreview menimpa slot 0 bila preview penuh', () {
@@ -149,10 +185,16 @@ void main() {
     expect(container.read(stageControllerProvider).isLost('a:1'), isTrue);
 
     stage.tick(now: DateTime(2026, 1, 1, 12, 0, 5));
-    expect(container.read(stageControllerProvider).preview.slots[0].sourceId, 'a:1');
+    expect(
+      container.read(stageControllerProvider).preview.slots[0].sourceId,
+      'a:1',
+    );
 
     stage.tick(now: DateTime(2026, 1, 1, 12, 0, 20));
-    expect(container.read(stageControllerProvider).preview.slots[0].sourceId, isNull);
+    expect(
+      container.read(stageControllerProvider).preview.slots[0].sourceId,
+      isNull,
+    );
   });
 
   test('sumber yang kembali menghapus flag hilang', () {
@@ -165,13 +207,19 @@ void main() {
     stage.setAutoFill(true);
     stage.setLayout(StageBusId.program, 'grid2x2');
     stage.onSourceAdded('new:1');
-    expect(container.read(stageControllerProvider).program.slots[0].sourceId, 'new:1');
+    expect(
+      container.read(stageControllerProvider).program.slots[0].sourceId,
+      'new:1',
+    );
   });
 
   test('autoFill mati tidak mengisi slot', () {
     stage.setLayout(StageBusId.program, 'grid2x2');
     stage.onSourceAdded('new:1');
-    expect(container.read(stageControllerProvider).program.slots[0].sourceId, isNull);
+    expect(
+      container.read(stageControllerProvider).program.slots[0].sourceId,
+      isNull,
+    );
   });
 
   test('slot yang hilang dipulihkan ke slot yang sama setelah reconnect', () {

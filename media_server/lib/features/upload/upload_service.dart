@@ -108,9 +108,12 @@ class UploadService {
   /// menyimpan salinannya sendiri dengan `fileId` sendiri. Menampilkan berkas
   /// di Program membuat tiap PC memutar salinannya → suara file terdengar di
   /// setiap komputer, bukan hanya di PC tempat operator menekan tombol.
+  ///
+  /// Sumber lama **tidak** ditendang: kalau operator sedang menyiarkan
+  /// kamera HP, berkas masuk slot tambahan dan layout menyesuaikan.
   void _autoShow(String sourceId) {
     try {
-      ref.read(contentStageActionsProvider).showInProgram(sourceId);
+      ref.read(contentStageActionsProvider).showAdditive(sourceId);
       ref.read(outputManagerProvider.notifier).autoEnable();
     } catch (e) {
       _log.warn(LogSource.upload, 'gagal auto-show berkas: $e');

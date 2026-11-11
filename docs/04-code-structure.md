@@ -46,6 +46,7 @@ lib/
 │   ├── network/ice_server_probe.dart  tombol Tes: STUN binding (UDP) / TCP connect
 │   ├── audio/audio_mixer.dart
 │   ├── player/slot_player.dart       media_kit Player per sourceId
+│   ├── player/media_control_service.dart  handler `control` dari HP: play/pause/stop/seek/volume/mute/loop/playAt (v2)
 │   ├── upload/file_store.dart        whitelist ekstensi, sanitasi nama, folder uploads/
 │   ├── upload/upload_service.dart    route HTTP /api/upload, /api/files, UploadRegistry
 │   ├── youtube/youtube_service.dart  handler youtube_open/close, batas 2 aktif
@@ -110,6 +111,7 @@ lib/
 │   │   ├── quality_applier.dart      quality_request → target setParameters
 │   │   └── ice_filter.dart
 │   ├── screen/screen_capture_service.dart   MethodChannel ke Kotlin foreground service
+│   ├── settings/remote_settings.dart  pengaturan persisten (preset/skala/mic) + SettingsController (v2)
 │   ├── stage/stage_status.dart       state dari stage_state
 │   ├── upload/upload_service.dart    dio progress
 │   ├── youtube/youtube_url.dart      parse videoId
@@ -119,14 +121,20 @@ lib/
     ├── screens/
     │   ├── discovery_screen.dart     layar 1: PC tersimpan + mDNS + scan QR
     │   ├── pairing_dialog.dart
-    │   ├── dashboard_screen.dart     layar 2: idle / preview share (menggantikan home_screen)
-    │   ├── upload_screen.dart
-    │   ├── youtube_screen.dart
-    │   └── studio_screen.dart
+    │   ├── dashboard_screen.dart     tab Bagikan (dari MainNavScreen): idle / preview share
+    │   ├── main_nav_screen.dart      kerangka 5 tab + ConnectionBar + PopScope (v2)
+    │   ├── servers_screen.dart       tab Daftar PC (v2)
+    │   ├── media_screen.dart         tab Media: sub-tab File / YouTube & Web (v2)
+    │   ├── settings_screen.dart      tab Pengaturan (v2)
+    │   ├── studio_screen.dart
+    │   ├── upload_screen.dart        isi sub-tab File (embedded dari MediaScreen)
+    │   ├── link_screen.dart          isi sub-tab YouTube & Web (embedded dari MediaScreen)
+    │   └── qr_scan_screen.dart
     └── widgets/
         ├── stage_banner.dart
         ├── connection_bar.dart
         ├── local_preview.dart
+        ├── connected_servers_list.dart  daftar PC bersama: dipakai tab Daftar PC & ServerListSheet (v2)
         └── server_list_sheet.dart    sheet daftar PC + disconnect + window command (v2)
 ```
 

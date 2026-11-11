@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/protocol/protocol.dart';
+import '../../features/media/media_sync_service.dart';
 import '../../features/stage/stage_status.dart';
 import '../../features/upload/upload_service.dart';
 import '../theme/app_theme.dart';
@@ -78,6 +79,21 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
   Widget build(BuildContext context) {
     final queue = ref.watch(uploadQueueProvider);
     final files = ref.watch(remoteFilesProvider);
+    // Kelompok berkas: satu entri UI untuk satu berkas fisik, walau
+    // tersimpan di beberapa PC (tiap PC punya fileId sendiri).
+    final groups = ref.watch(remoteFileGroupsProvider);
+
+    // Kelompok diperbarui setiap kali daftar file berubah.
+    ref.listen<List<RemoteFile>>(remoteFilesProvider, (prev, next) {
+      ref.read(remoteFileGroupsProvider.notifier).rebuild(next);
+    });
+    if (groups.isEmpty && files.isNotEmpty) {
+      // Build pertama (listener belum terpasang).
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        ref.read(remoteFileGroupsProvider.notifier).rebuild(files);
+      });
+    }
 
     final body = ListView(
       padding: const EdgeInsets.all(AppSpacing.lg),
@@ -108,13 +124,13 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
           for (final task in queue) _TaskTile(task: task),
           const SizedBox(height: AppSpacing.lg),
         ],
-        if (files.isNotEmpty) ...[
+        if (groups.isNotEmpty) ...[
           const Text(
             'File di server',
             style: TextStyle(fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: AppSpacing.sm),
-          for (final f in files) _RemoteFileTile(file: f),
+          for (final g in groups) _RemoteFileGroupTile(group: g),
         ],
       ],
     );
@@ -189,47 +205,146 @@ class _TaskTile extends ConsumerWidget {
   }
 }
 
-class _RemoteFileTile extends ConsumerWidget {
-  const _RemoteFileTile({required this.file});
+/// Tile satu berkas fisik, beserta jumlah PC yang menyimpannya.
+///
+/// Satu berkas yang dikirim ke N PC akan tampil **satu kali** di daftar
+/// (bukan N kali) — tiap PC menyimpan salinannya dengan `fileId` sendiri,
+/// sehingga perintah kontrol dikirim ke semua PC memakai `fileId` masing-masing.
+class _RemoteFileGroupTile extends ConsumerWidget {
+  const _RemoteFileGroupTile({required this.group});
 
-  final RemoteFile file;
+  final RemoteFileGroup group;
 
-  /// Kirim permintaan tampil ke PC yang benar.
-  ///
-  /// Berkas hasil upload di-broadcast tiap server dengan `fileId` sendiri,
-  /// jadi `file:<fileId>` hanya dikenal server pembuatnya.
+  /// Minta Operator menampilkan berkas ini di **semua** PC yang menyimpan.
   void _requestShow(BuildContext context, WidgetRef ref) {
     final notifier = ref.read(showRequestProvider.notifier);
-    final serverId = file.serverId;
-    final sent = serverId != null
-        ? notifier.sendTo(serverId, sourceId: file.sourceId, message: file.name)
-        : notifier.send(sourceId: file.sourceId, message: file.name);
+    var sent = 0;
+    for (final entry in group.fileIdByServer.entries) {
+      if (notifier.sendTo(
+        entry.key,
+        sourceId: 'file:${entry.value}',
+        message: group.name,
+      )) {
+        sent++;
+      }
+    }
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          sent
-              ? 'Permintaan tampil dikirim ke operator'
+          sent > 0
+              ? 'Permintaan tampil dikirim ke $sent PC'
               : 'Belum terhubung ke server',
         ),
       ),
     );
   }
 
+  /// Mulai playback serempak di semua PC.
+  ///
+  /// Semua PC diberi waktu mulai absolut yang sama; masing-masing menghitung
+  /// selisih terhadap jam lokalnya lalu melompat ke posisi yang sesuai.
+  void _playSync(BuildContext context, WidgetRef ref) {
+    // Beri waktu 2 detik supaya semua PC sempat menerima perintah.
+    final epoch = DateTime.now().millisecondsSinceEpoch ~/ 1000 + 2;
+    final sent = ref
+        .read(mediaSyncServiceProvider)
+        .playAtGroup(group, epochSeconds: epoch);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          sent > 0
+              ? 'Putar serempak di $sent PC'
+              : 'Tidak ada PC yang menerima perintah',
+        ),
+      ),
+    );
+  }
+
+  /// Jeda playback di semua PC.
+  void _pauseAll(BuildContext context, WidgetRef ref) {
+    final sent = ref
+        .read(mediaSyncServiceProvider)
+        .sendToGroup(group, action: 'pause');
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text('Dijeda di $sent PC')));
+  }
+
+  /// Ulangi dari awal di semua PC.
+  void _restartAll(BuildContext context, WidgetRef ref) {
+    final sent = ref
+        .read(mediaSyncServiceProvider)
+        .sendToGroup(group, action: 'playAt', value: 0);
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text('Diulang dari awal di $sent PC')));
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final isImage = file.type == ContentType.image;
+    final isImage = group.type == ContentType.image;
+    final isPlayable = group.type != ContentType.image;
+    final uploader = group.entries
+        .map((e) => e.uploaderDeviceId)
+        .firstWhere((e) => e != null, orElse: () => null);
+
     return Card(
-      child: ListTile(
-        leading: Icon(isImage ? Icons.image_outlined : Icons.movie_outlined),
-        title: Text(file.name, style: const TextStyle(fontSize: 13)),
-        subtitle: Text(
-          '${_formatSize(file.size)}'
-          '${file.uploaderDeviceId != null ? ' · dari ${file.uploaderDeviceId}' : ''}',
-          style: const TextStyle(fontSize: 11),
-        ),
-        trailing: TextButton(
-          onPressed: () => _requestShow(context, ref),
-          child: const Text('Minta tampil'),
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(isImage ? Icons.image_outlined : Icons.movie_outlined),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        group.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                      Text(
+                        '${_formatSize(group.size)}'
+                        ' · ${group.serverCount} PC'
+                        '${uploader != null ? ' · dari $uploader' : ''}',
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                    ],
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => _requestShow(context, ref),
+                  child: const Text('Minta tampil'),
+                ),
+              ],
+            ),
+            if (isPlayable) ...[
+              const SizedBox(height: AppSpacing.xs),
+              Row(
+                children: [
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.play_arrow, size: 16),
+                    label: const Text('Putar serempak'),
+                    onPressed: () => _playSync(context, ref),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  IconButton(
+                    tooltip: 'Jeda semua PC',
+                    onPressed: () => _pauseAll(context, ref),
+                    icon: const Icon(Icons.pause, size: 18),
+                  ),
+                  IconButton(
+                    tooltip: 'Ulangi dari awal',
+                    onPressed: () => _restartAll(context, ref),
+                    icon: const Icon(Icons.replay, size: 18),
+                  ),
+                ],
+              ),
+            ],
+          ],
         ),
       ),
     );

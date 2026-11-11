@@ -26,7 +26,8 @@ class StageController extends Notifier<StageState> {
   StageBus _bus(StageState s, StageBusId id) =>
       id == StageBusId.preview ? s.preview : s.program;
 
-  StageState _withBus(StageState s, StageBusId id, StageBus bus) => id == StageBusId.preview
+  StageState _withBus(StageState s, StageBusId id, StageBus bus) =>
+      id == StageBusId.preview
       ? s.copyWith(preview: bus)
       : s.copyWith(program: bus);
 
@@ -69,7 +70,9 @@ class StageController extends Notifier<StageState> {
   /// Tukar isi dua slot.
   void swapSlots(StageBusId id, int a, int b) {
     final bus = _bus(state, id);
-    if (a < 0 || b < 0 || a >= bus.slots.length || b >= bus.slots.length) return;
+    if (a < 0 || b < 0 || a >= bus.slots.length || b >= bus.slots.length) {
+      return;
+    }
     final slots = [...bus.slots];
     final tmp = slots[a];
     slots[a] = slots[b].copyWith(index: a);
@@ -112,14 +115,16 @@ class StageController extends Notifier<StageState> {
       program: StageBus(
         layoutId: preview.layoutId,
         slots: preview.slots
-            .map((s) => Slot(
-                  index: s.index,
-                  sourceId: s.sourceId,
-                  fit: s.fit,
-                  muted: s.muted,
-                  showLabel: s.showLabel,
-                  label: s.label,
-                ))
+            .map(
+              (s) => Slot(
+                index: s.index,
+                sourceId: s.sourceId,
+                fit: s.fit,
+                muted: s.muted,
+                showLabel: s.showLabel,
+                label: s.label,
+              ),
+            )
             .toList(),
       ),
     );
@@ -132,6 +137,30 @@ class StageController extends Notifier<StageState> {
         layoutId: 'single',
         slots: [Slot(index: 0, sourceId: sourceId)],
       ),
+    );
+  }
+
+  /// Tampilkan sumber **tanpa menendang** sumber yang sudah di Program.
+  ///
+  /// Dipakai untuk berkas/YouTube/Web: kalau operator sedang menyiarkan
+  /// kamera HP dan ada berkas yang diupload, sumber lama harus tetap tampil.
+  /// Sumber baru ditaruh di slot pertama, sumber lama menyusul, dan layout
+  /// dipilih otomatis sesuai jumlah sumber.
+  void showAdditive(String sourceId) {
+    final existing = state.program.sourceIds
+        .where((id) => id != sourceId)
+        .toList();
+    final ids = [sourceId, ...existing];
+    final layoutId = autoLayoutFor(ids.length);
+    final layout = layoutById(layoutId) ?? builtInLayouts[defaultLayoutId]!;
+    final slots = <Slot>[
+      for (var i = 0; i < layout.slotCount; i++)
+        Slot(index: i, sourceId: i < ids.length ? ids[i] : null),
+    ];
+    state = _withBus(
+      state,
+      StageBusId.program,
+      state.program.copyWith(layoutId: layoutId, slots: slots),
     );
   }
 
@@ -152,7 +181,8 @@ class StageController extends Notifier<StageState> {
 
   void setAutoFill(bool value) => state = state.copyWith(autoFill: value);
 
-  void setLostGraceSec(int value) => state = state.copyWith(lostGraceSec: value);
+  void setLostGraceSec(int value) =>
+      state = state.copyWith(lostGraceSec: value);
 
   // -------------------------------------------------------------------------
   // Keadian sumber
@@ -185,9 +215,11 @@ class StageController extends Notifier<StageState> {
     for (final id in [StageBusId.preview, StageBusId.program]) {
       final bus = _bus(next, id);
       final slots = bus.slots
-          .map((s) => (s.sourceId != null && expired.contains(s.sourceId))
-              ? s.copyWith(clearSource: true)
-              : s)
+          .map(
+            (s) => (s.sourceId != null && expired.contains(s.sourceId))
+                ? s.copyWith(clearSource: true)
+                : s,
+          )
           .toList();
       next = _withBus(next, id, bus.copyWith(slots: slots));
     }
@@ -268,9 +300,7 @@ class StageController extends Notifier<StageState> {
     if (layout == null) return;
     final bus = _bus(state, target);
     final slots = _resize(bus.slots, layout.slotCount);
-    final next = [
-      for (final slot in slots) slot.copyWith(clearSource: true),
-    ];
+    final next = [for (final slot in slots) slot.copyWith(clearSource: true)];
     for (final sceneSlot in scene.slots) {
       if (sceneSlot.index < 0 || sceneSlot.index >= next.length) continue;
       var sourceId = sceneSlot.sourceId;
@@ -290,8 +320,9 @@ class StageController extends Notifier<StageState> {
   }
 }
 
-final stageControllerProvider =
-    NotifierProvider<StageController, StageState>(StageController.new);
+final stageControllerProvider = NotifierProvider<StageController, StageState>(
+  StageController.new,
+);
 
 /// SourceId → deviceId (untuk status on-air per perangkat).
 String? deviceIdOfSource(String sourceId) => SourceId.deviceOf(sourceId);

@@ -105,8 +105,11 @@ class WebService {
   }
 
   /// Auto-show: langsung di Program + output fullscreen (pola StageSync).
+  ///
+  /// Sumber yang sudah di Program tidak ditendang — halaman web masuk slot
+  /// tambahan supaya tayang kamera HP tidak terputus.
   void _autoShow(String sourceId) {
-    ref.read(contentStageActionsProvider).showInProgram(sourceId);
+    ref.read(contentStageActionsProvider).showAdditive(sourceId);
     ref.read(outputManagerProvider.notifier).autoEnable();
   }
 

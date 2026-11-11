@@ -122,13 +122,21 @@ void main() {
       );
     });
 
-    test('setMicEnabled tanpa stream aktif tidak error', () async {
-      final c = _container();
-      addTearDown(c.dispose);
+    test(
+      'setMicEnabled tanpa stream aktif tetap mencatat maksud user',
+      () async {
+        final c = _container();
+        addTearDown(c.dispose);
 
-      await c.read(peerSessionManagerProvider.notifier).setMicEnabled(false);
-      expect(c.read(peerSessionManagerProvider).micEnabled, true);
-    });
+        // Tanpa track aktif tidak boleh error, dan maksud user harus tersimpan
+        // — dipakai sebagai default share berikutnya (startScreen/startCamera).
+        await c.read(peerSessionManagerProvider.notifier).setMicEnabled(false);
+        expect(c.read(peerSessionManagerProvider).micEnabled, false);
+
+        await c.read(peerSessionManagerProvider.notifier).setMicEnabled(true);
+        expect(c.read(peerSessionManagerProvider).micEnabled, true);
+      },
+    );
 
     test(
       'switchCamera tanpa stream kamera aktif mengembalikan false',

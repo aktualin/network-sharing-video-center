@@ -126,6 +126,10 @@ Uji di PC Windows asli (bukan hanya CI) dan HP fisik.
 | A3 | Tab Bagikan di HP selama file diputar | Tidak ada perubahan tak terduga; Stop share tidak menghentikan file | |
 | A4 | Server 1: buka mixer audio → bisukan sumber file | Hanya PC itu yang bisu; PC lain tetap bersuara | |
 | A5 | Hapus file dari PC 1 lalu "Minta tampil" dari HP | Slot PC 1 kosong; PC 2 tetap bisa menampilkan salinannya | |
+| A6 | Kirim file yang sama ke 2 PC lalu lihat tab Media → File | **Satu tile** dengan penanda "2 PC", bukan dua tile duplikat | |
+| A7 | Tekan "Putar serempak" di tile | Kedua PC mulai pada bingkai yang sama (selisih jam PC < ~1 s); pesan "Putar serempak di 2 PC" | |
+| A8 | Tekan Jeda lalu Ulang di tile | Jeda di kedua PC; ulang kembali ke posisi 0 di kedua PC | |
+| A9 | Operator sedang live (kamera HP di Program), lalu kirim file | Program berubah jadi 2 sumber (file + kamera, layout side_by_side); **kamera tidak ditendang** | |
 
 ### S — Black screen (server)
 
@@ -148,6 +152,9 @@ Uji di PC Windows asli (bukan hanya CI) dan HP fisik.
 | N4 | Tekan back di tab lain saat tidak berbagi | Kembali ke tab Bagikan | |
 | N5 | Tab Media → sub-tab File / YouTube & Web | Kedua sub-tab berfungsi (upload & kirim link) | |
 | N6 | Cari tombol Mikrofon | Tidak ada; mikrofon hanya lewat Pengaturan → "Mikrofon saat berbagi" (ikut share layar/kamera) | |
+| N7 | Pilih preset 720p / skala 50% / mikrofon off di Pengaturan, tutup app, buka lagi | Pilihan **tetap tersimpan**; chip terpilih sesuai saat dibuka ulang | |
+| N8 | Matikan mikrofon di Pengaturan, lalu mulai share layar | Share **tanpa** audio mikrofon; nyalakan lagi lalu share → audio ikut | |
+| N9 | Bandingkan isi tab Daftar PC dengan ServerListSheet dari kartu "N PC" | Isi daftar identik (sumber widget sama): status, transport, minimize/restore, putus | |
 
 ## 3. Tabel performa
 

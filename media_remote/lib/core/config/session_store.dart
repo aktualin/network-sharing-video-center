@@ -43,8 +43,7 @@ class PrefsSessionBackend implements SessionBackend {
 
 /// Backend in-memory untuk unit test.
 class MemorySessionBackend implements SessionBackend {
-  MemorySessionBackend([Map<String, Object>? initial])
-      : data = {...?initial};
+  MemorySessionBackend([Map<String, Object>? initial]) : data = {...?initial};
 
   final Map<String, Object> data;
 
@@ -119,7 +118,11 @@ class SessionStore {
   Future<String?> lastPin() => _backend.getString(_kLastPin);
 
   /// Server terakhir + PIN terakhir disimpan agar pairing ulang lebih mudah.
-  Future<void> saveServer({required String host, required int port, String? pin}) async {
+  Future<void> saveServer({
+    required String host,
+    required int port,
+    String? pin,
+  }) async {
     await _backend.setString(_kLastHost, host);
     await _backend.setInt(_kLastPort, port);
     if (pin != null && pin.isNotEmpty) {
@@ -138,11 +141,25 @@ class SessionStore {
   Future<bool> isPaired() async => await _backend.getBool(_kPaired) ?? false;
 
   Future<void> setPaired(bool value) => _backend.setBool(_kPaired, value);
+
+  // -- Penyimpanan umum (mis. pengaturan kiriman) ---------------------------
+
+  /// Baca nilai string apa pun. `null` bila belum pernah disimpan.
+  Future<String?> getString(String key) => _backend.getString(key);
+
+  Future<void> setString(String key, String value) =>
+      _backend.setString(key, value);
+
+  Future<bool?> getBool(String key) => _backend.getBool(key);
+
+  Future<void> setBool(String key, bool value) => _backend.setBool(key, value);
 }
 
-final sessionStoreProvider =
-    Provider<SessionStore>((ref) => SessionStore(PrefsSessionBackend()));
+final sessionStoreProvider = Provider<SessionStore>(
+  (ref) => SessionStore(PrefsSessionBackend()),
+);
 
 /// Device id perangkat ini (dibuat sekali lalu disimpan).
-final deviceIdProvider =
-    FutureProvider<String>((ref) => ref.read(sessionStoreProvider).deviceId());
+final deviceIdProvider = FutureProvider<String>(
+  (ref) => ref.read(sessionStoreProvider).deviceId(),
+);

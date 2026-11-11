@@ -8,6 +8,7 @@ import 'activity/activity_feed.dart';
 import 'devices/device_registry.dart';
 import 'discovery/mdns_broadcaster.dart';
 import 'pairing/pin_controller.dart';
+import 'player/media_control_service.dart';
 import 'stage/stage_commands.dart';
 import 'stage/stage_sync.dart';
 import 'webrtc/peer_manager.dart';
@@ -50,6 +51,8 @@ class ServerRuntime {
     ref.read(wallpaperServiceProvider).attach();
     // Handler window_command dari HP operator (minimize/restore/query).
     ref.read(windowCommandHandlerProvider);
+    // Handler control dari HP operator (play/pause/seek/volume berkas).
+    ref.read(mediaControlServiceProvider).attach();
     // quality_request mengikuti posisi stage, budget, dan kondisi jaringan.
     ref.read(qualityManagerProvider).start();
     // resolution_request dari HP membatasi profil kualitas per perangkat.
@@ -63,8 +66,12 @@ class ServerRuntime {
     // Umumkan port yang BENAR-BENAR dipakai: bisa berbeda dari cfg.port bila
     // port pilihan sedang dipakai dan ServerService memilih port berikutnya.
     final activePort = ref.read(serverServiceProvider).boundPort ?? cfg.port;
-    await ref.read(mdnsProvider.notifier).start(serverName: cfg.serverName, port: activePort);
-    ref.read(activityFeedProvider.notifier).add('Server dimulai di port $activePort', ActivityKind.system);
+    await ref
+        .read(mdnsProvider.notifier)
+        .start(serverName: cfg.serverName, port: activePort);
+    ref
+        .read(activityFeedProvider.notifier)
+        .add('Server dimulai di port $activePort', ActivityKind.system);
 
     // Restart bila port / nama berubah.
     var lastPort = cfg.port;
@@ -73,12 +80,17 @@ class ServerRuntime {
       if (next.port != lastPort || next.serverName != lastName) {
         lastPort = next.port;
         lastName = next.serverName;
-        log.info(LogSource.server, 'konfigurasi berubah → restart server & mDNS');
+        log.info(
+          LogSource.server,
+          'konfigurasi berubah → restart server & mDNS',
+        );
         try {
           await ref.read(serverServiceProvider).start(next.port);
         } catch (_) {}
         final port = ref.read(serverServiceProvider).boundPort ?? next.port;
-        await ref.read(mdnsProvider.notifier).start(serverName: next.serverName, port: port);
+        await ref
+            .read(mdnsProvider.notifier)
+            .start(serverName: next.serverName, port: port);
       }
     });
   }

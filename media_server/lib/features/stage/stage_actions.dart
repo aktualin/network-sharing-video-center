@@ -9,6 +9,14 @@ import 'stage_state.dart';
 /// Aksi stage yang dipakai halaman Konten.
 abstract class ContentStageActions {
   void showInProgram(String sourceId);
+
+  /// Tampilkan sumber **tanpa** menendang sumber lain yang sudah di Program.
+  ///
+  /// Dipakai untuk auto-show berkas/YouTube/Web: operator yang sedang
+  /// menyiarkan kamera HP tidak boleh kehilangan tayangnya hanya karena ada
+  /// berkas yang diupload.
+  void showAdditive(String sourceId);
+
   void sendToPreview(String sourceId);
   void stopSource(String sourceId);
 }
@@ -23,6 +31,11 @@ class _StageActions implements ContentStageActions {
   @override
   void showInProgram(String sourceId) {
     _stage.showSingleNow(sourceId);
+  }
+
+  @override
+  void showAdditive(String sourceId) {
+    _stage.showAdditive(sourceId);
   }
 
   @override

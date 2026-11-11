@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/protocol/protocol.dart';
+import '../../features/settings/remote_settings.dart';
 import '../../features/signaling/connection_manager.dart';
 import '../../features/webrtc/capture_sizing.dart';
-import '../../features/webrtc/peer_session_manager.dart';
 import '../../features/webrtc/rtc_sender.dart';
 import '../../features/webrtc/talkback_receiver.dart';
 import '../../features/stage/stage_status.dart';
@@ -219,15 +219,6 @@ class _SharingView extends ConsumerWidget {
               ),
             ],
           ),
-
-          const SizedBox(height: AppSpacing.sm),
-
-          // Daftar PC
-          OutlinedButton.icon(
-            icon: const Icon(Icons.cast),
-            label: Text('$pcCount PC Terhubung'),
-            onPressed: () => ServerListSheet.show(context),
-          ),
         ],
       ),
     );
@@ -359,7 +350,7 @@ class _ResolutionSelector extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final preset = ref.watch(
-      peerSessionManagerProvider.select((s) => s.resolutionPreset),
+      settingsControllerProvider.select((s) => s.resolutionPreset),
     );
 
     return Row(
@@ -379,8 +370,8 @@ class _ResolutionSelector extends ConsumerWidget {
                 if (!v) return;
                 // setResolution: constraint lokal + resolution_request ke server.
                 ref
-                    .read(peerSessionManagerProvider.notifier)
-                    .setResolution(entry.key);
+                    .read(settingsControllerProvider.notifier)
+                    .setResolutionPreset(entry.key);
               },
             ),
           ),
@@ -397,7 +388,7 @@ class _ScaleSelector extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final scale = ref.watch(
-      peerSessionManagerProvider.select((s) => s.captureScale),
+      settingsControllerProvider.select((s) => s.captureScale),
     );
 
     return Row(
@@ -417,7 +408,7 @@ class _ScaleSelector extends ConsumerWidget {
                 if (!v) return;
                 // setCaptureScale: turunkan ukuran di encoder semua PC tujuan.
                 ref
-                    .read(peerSessionManagerProvider.notifier)
+                    .read(settingsControllerProvider.notifier)
                     .setCaptureScale(s);
               },
             ),

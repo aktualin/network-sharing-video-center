@@ -126,6 +126,80 @@ class SlotPlayerPool extends Notifier<int> {
       }
     }
   }
+
+  /// Lanjutkan playback semua player milik [sourceId].
+  Future<void> play(String sourceId) async {
+    for (final entry in _entries.values) {
+      if (entry.sourceId != sourceId) continue;
+      try {
+        await entry.player.play();
+      } catch (e) {
+        _log.warn(LogSource.player, 'gagal play $sourceId: $e');
+      }
+    }
+  }
+
+  /// Jeda playback semua player milik [sourceId].
+  Future<void> pause(String sourceId) async {
+    for (final entry in _entries.values) {
+      if (entry.sourceId != sourceId) continue;
+      try {
+        await entry.player.pause();
+      } catch (e) {
+        _log.warn(LogSource.player, 'gagal pause $sourceId: $e');
+      }
+    }
+  }
+
+  /// Hentikan playback dan kembali ke awal.
+  Future<void> stop(String sourceId) async {
+    for (final entry in _entries.values) {
+      if (entry.sourceId != sourceId) continue;
+      try {
+        await entry.player.stop();
+      } catch (e) {
+        _log.warn(LogSource.player, 'gagal stop $sourceId: $e');
+      }
+    }
+  }
+
+  /// Lompat ke posisi [seconds] pada semua player milik [sourceId].
+  Future<void> seek(String sourceId, Duration position) async {
+    for (final entry in _entries.values) {
+      if (entry.sourceId != sourceId) continue;
+      try {
+        await entry.player.seek(position);
+      } catch (e) {
+        _log.warn(LogSource.player, 'gagal seek $sourceId: $e');
+      }
+    }
+  }
+
+  /// Bisukan / aktifkan suara [sourceId] (volume 0 atau kembalikan).
+  Future<void> setSourceMuted(String sourceId, bool muted) async {
+    for (final entry in _entries.values) {
+      if (entry.sourceId != sourceId) continue;
+      try {
+        entry.player.setVolume(muted ? 0 : 1);
+      } catch (e) {
+        _log.warn(LogSource.player, 'gagal mute $sourceId: $e');
+      }
+    }
+  }
+
+  /// Aktifkan / matikan pengulangan untuk [sourceId].
+  Future<void> setSourceLoop(String sourceId, bool loop) async {
+    for (final entry in _entries.values) {
+      if (entry.sourceId != sourceId) continue;
+      try {
+        await entry.player.setPlaylistMode(
+          loop ? PlaylistMode.single : PlaylistMode.none,
+        );
+      } catch (e) {
+        _log.warn(LogSource.player, 'gagal set loop $sourceId: $e');
+      }
+    }
+  }
 }
 
 final slotPlayerPoolProvider = NotifierProvider<SlotPlayerPool, int>(
