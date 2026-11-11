@@ -16,13 +16,16 @@ import '../pages/log_page.dart';
 import '../pages/network_page.dart';
 import '../pages/settings_page.dart';
 import '../pages/stage_page.dart';
+import '../pages/topology_page.dart';
 import '../theme/app_theme.dart';
 import '../widgets/stage/output_view.dart';
 import 'title_bar.dart';
 
-enum AppPage { home, devices, stage, network, log, settings }
+enum AppPage { home, devices, stage, network, topology, log, settings }
 
-final selectedPageProvider = NotifierProvider<SelectedPage, AppPage>(SelectedPage.new);
+final selectedPageProvider = NotifierProvider<SelectedPage, AppPage>(
+  SelectedPage.new,
+);
 
 class SelectedPage extends Notifier<AppPage> {
   @override
@@ -39,8 +42,13 @@ class AppShell extends ConsumerStatefulWidget {
 
 class _AppShellState extends ConsumerState<AppShell> {
   static const _pages = [
-    AppPage.home, AppPage.devices, AppPage.stage,
-    AppPage.network, AppPage.log, AppPage.settings,
+    AppPage.home,
+    AppPage.devices,
+    AppPage.stage,
+    AppPage.network,
+    AppPage.topology,
+    AppPage.log,
+    AppPage.settings,
   ];
 
   bool _paneOpen = false;
@@ -81,8 +89,11 @@ class _AppShellState extends ConsumerState<AppShell> {
       ),
       pane: NavigationPane(
         selected: _pages.indexOf(page),
-        onChanged: (i) => ref.read(selectedPageProvider.notifier).select(_pages[i]),
-        displayMode: _paneOpen ? PaneDisplayMode.expanded : PaneDisplayMode.compact,
+        onChanged: (i) =>
+            ref.read(selectedPageProvider.notifier).select(_pages[i]),
+        displayMode: _paneOpen
+            ? PaneDisplayMode.expanded
+            : PaneDisplayMode.compact,
         size: const NavigationPaneSize(openWidth: 240, compactWidth: 48),
         header: _PaneHeader(name: name, online: online),
         items: [
@@ -90,6 +101,7 @@ class _AppShellState extends ConsumerState<AppShell> {
           _item(AppPage.devices, FluentIcons.cell_phone, 'Perangkat'),
           _item(AppPage.stage, FluentIcons.t_v_monitor, 'Stage'),
           _item(AppPage.network, FluentIcons.network_tower, 'Jaringan'),
+          _item(AppPage.topology, FluentIcons.link, 'Topologi'),
           _item(AppPage.log, FluentIcons.text_document, 'Log'),
         ],
         footerItems: [
@@ -107,6 +119,7 @@ class _AppShellState extends ConsumerState<AppShell> {
           AppPage.devices => const DevicesPage(),
           AppPage.stage => const StagePage(),
           AppPage.network => const NetworkPage(),
+          AppPage.topology => const TopologyPage(),
           AppPage.log => const LogPage(),
           AppPage.settings => const SettingsPage(),
         };
@@ -116,11 +129,11 @@ class _AppShellState extends ConsumerState<AppShell> {
   }
 
   PaneItem _item(AppPage p, IconData icon, String title) => PaneItem(
-        key: ValueKey(p),
-        icon: Icon(icon, size: 16),
-        title: Text(title),
-        body: const SizedBox.shrink(),
-      );
+    key: ValueKey(p),
+    icon: Icon(icon, size: 16),
+    title: Text(title),
+    body: const SizedBox.shrink(),
+  );
 }
 
 /// Header sidebar: hanya tampil saat sidebar melebar (mode expanded).
@@ -136,8 +149,12 @@ class _PaneHeader extends StatelessWidget {
     return Row(
       children: [
         Expanded(
-          child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontWeight: FontWeight.w600)),
+          child: Text(
+            name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
         ),
         Tooltip(
           message: online ? 'Server aktif' : 'Server berhenti',
@@ -175,12 +192,20 @@ class _PinCard extends ConsumerWidget {
               child: QrImageView(data: qr.encode(), size: 240),
             ),
             const SizedBox(height: AppSpacing.s),
-            Text('${qr.host}:${qr.port} · PIN ${qr.pin}',
-                style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+            Text(
+              '${qr.host}:${qr.port} · PIN ${qr.pin}',
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppColors.textSecondary,
+              ),
+            ),
           ],
         ),
         actions: [
-          Button(onPressed: () => Navigator.of(context).pop(), child: const Text('Tutup')),
+          Button(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Tutup'),
+          ),
         ],
       ),
     );
@@ -205,22 +230,40 @@ class _PinCard extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('PIN pairing', style: TextStyle(color: AppColors.textSecondary, fontSize: 11)),
+            const Text(
+              'PIN pairing',
+              style: TextStyle(color: AppColors.textSecondary, fontSize: 11),
+            ),
             Text(
               pin.split('').join(' '),
-              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, letterSpacing: 2),
+              style: const TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 2,
+              ),
             ),
             const SizedBox(height: 2),
-            Text('$ip:$port', style: const TextStyle(color: AppColors.textSecondary, fontSize: 11)),
+            Text(
+              '$ip:$port',
+              style: const TextStyle(
+                color: AppColors.textSecondary,
+                fontSize: 11,
+              ),
+            ),
             const SizedBox(height: 4),
             HyperlinkButton(
               // Alamat LAN belum terbaca → QR belum bisa dibuat.
-              onPressed: ip == '…' ? null : () => _showQr(context, PairingQr(
-                host: ip,
-                port: port,
-                pin: pin,
-                name: cfg.serverName,
-              )),
+              onPressed: ip == '…'
+                  ? null
+                  : () => _showQr(
+                      context,
+                      PairingQr(
+                        host: ip,
+                        port: port,
+                        pin: pin,
+                        name: cfg.serverName,
+                      ),
+                    ),
               child: const Text('Tampilkan QR', style: TextStyle(fontSize: 11)),
             ),
           ],
@@ -257,9 +300,7 @@ class _TalkbackButton extends ConsumerWidget {
             ),
             const SizedBox(width: AppSpacing.s),
             Text(
-              tb.active
-                  ? 'Talkback ON (${tb.deviceCount})'
-                  : 'Talkback OFF',
+              tb.active ? 'Talkback ON (${tb.deviceCount})' : 'Talkback OFF',
               style: TextStyle(
                 fontSize: 11,
                 color: tb.active ? AppColors.ok : null,

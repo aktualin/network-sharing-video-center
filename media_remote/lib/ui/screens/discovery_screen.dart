@@ -17,13 +17,23 @@ import 'qr_scan_screen.dart';
 class DiscoveryScreen extends ConsumerStatefulWidget {
   const DiscoveryScreen({super.key});
 
+  /// Kunci field pencarian — dipakai test.
+  static const searchFieldKey = Key('discovery-search');
+
   @override
   ConsumerState<DiscoveryScreen> createState() => _DiscoveryScreenState();
 }
 
 class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
   final _manualController = TextEditingController();
+  final _searchController = TextEditingController();
   bool _autoTried = false;
+
+  /// Server yang dicentang di mode multi-pilih.
+  final Set<String> _selected = <String>{};
+
+  /// Mode multi-pilih aktif.
+  bool get _multiSelect => _selected.isNotEmpty;
 
   @override
   void initState() {
@@ -37,6 +47,7 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
   @override
   void dispose() {
     _manualController.dispose();
+    _searchController.dispose();
     super.dispose();
   }
 
@@ -79,7 +90,8 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
     final result = await showPairingDialog(
       context,
       initialName: initialName,
-      subtitle: 'Server ${server.name ?? server.host} (${server.host}:${server.port})\n'
+      subtitle:
+          'Server ${server.name ?? server.host} (${server.host}:${server.port})\n'
           'Masukkan PIN 4 digit yang tampil di server.',
     );
     if (result == null) return;
@@ -91,8 +103,7 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
 
   /// True bila server ini pernah berhasil pairing (punya token tersimpan).
   bool _wasPaired(SavedServer server) =>
-      (server.sessionToken ?? '').isNotEmpty ||
-      server.lastConnectedAt != null;
+      (server.sessionToken ?? '').isNotEmpty || server.lastConnectedAt != null;
 
   /// Pesan yang tepat setelah percobaan tanpa PIN ditolak.
   ///
@@ -107,7 +118,11 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
   }
 
   /// Hubungkan ke server yang ditemukan mDNS (server baru).
-  Future<void> _connect(DiscoveredServer server, {String? pin, String? name}) async {
+  Future<void> _connect(
+    DiscoveredServer server, {
+    String? pin,
+    String? name,
+  }) async {
     final client = ref.read(signalingClientProvider.notifier);
 
     if (pin == null) {
@@ -117,7 +132,8 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
       if (phase == ConnectionPhase.connected) return;
       if (!mounted) return;
       if (phase == ConnectionPhase.failed &&
-          mgr.connection('${server.host}:${server.port}')?.authRejected == true) {
+          mgr.connection('${server.host}:${server.port}')?.authRejected ==
+              true) {
         _showSnack('Server menolak koneksi tanpa PIN — masukkan PIN 4 digit.');
       }
 
@@ -127,14 +143,19 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
       final result = await showPairingDialog(
         context,
         initialName: initialName,
-        subtitle: 'Server ${server.displayName} (${server.host}:${server.port})\n'
+        subtitle:
+            'Server ${server.displayName} (${server.host}:${server.port})\n'
             'Masukkan PIN 4 digit yang tampil di server.',
       );
       if (result == null) return;
       if (result.name.isNotEmpty) {
         await ref.read(sessionStoreProvider).setDisplayName(result.name);
       }
-      await client.connect(host: server.host, port: server.port, pin: result.pin);
+      await client.connect(
+        host: server.host,
+        port: server.port,
+        pin: result.pin,
+      );
     } else {
       if (name != null && name.isNotEmpty) {
         await ref.read(sessionStoreProvider).setDisplayName(name);
@@ -156,20 +177,20 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
     if (match == null || !_wasPaired(match)) return ConnectionPhase.idle;
 
     final mgr = ref.read(connectionManagerProvider.notifier);
-    return mgr.connectAndAwait(
-      host: server.host,
-      port: server.port,
-      pin: '',
-    );
+    return mgr.connectAndAwait(host: server.host, port: server.port, pin: '');
   }
 
   /// QR berisi host, port, PIN → langsung terhubung tanpa dialog PIN.
   Future<void> _scanQr() async {
-    final qr = await Navigator.of(context).push<PairingQr>(
-      MaterialPageRoute(builder: (_) => const QrScanScreen()),
-    );
+    final qr = await Navigator.of(
+      context,
+    ).push<PairingQr>(MaterialPageRoute(builder: (_) => const QrScanScreen()));
     if (qr == null || !mounted) return;
-    final server = DiscoveredServer(host: qr.host, port: qr.port, name: qr.name ?? qr.host);
+    final server = DiscoveredServer(
+      host: qr.host,
+      port: qr.port,
+      name: qr.name ?? qr.host,
+    );
     ref.read(manualServerProvider.notifier).set(server);
     await _connect(server, pin: qr.pin);
   }
@@ -177,7 +198,9 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
   void _submitManual() {
     final server = DiscoveredServer.fromManual(_manualController.text);
     if (server == null) {
-      _showSnack('Alamat tidak valid. Contoh: 192.168.1.10 atau 192.168.1.10:45678');
+      _showSnack(
+        'Alamat tidak valid. Contoh: 192.168.1.10 atau 192.168.1.10:45678',
+      );
       return;
     }
     ref.read(manualServerProvider.notifier).set(server);
@@ -194,7 +217,64 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
 
   void _showSnack(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  /// True bila [query] cocok dengan nama atau host.
+  static bool _matches(String query, String name, String host) {
+    if (query.isEmpty) return true;
+    final q = query.toLowerCase();
+    return name.toLowerCase().contains(q) || host.toLowerCase().contains(q);
+  }
+
+  /// Tambah/hapus server dari pilihan multi-pilih.
+  void _toggleSelect(String serverId) {
+    setState(() {
+      if (!_selected.remove(serverId)) _selected.add(serverId);
+    });
+  }
+
+  /// Kosongkan pilihan multi-pilih.
+  void _clearSelection() {
+    if (_selected.isEmpty) return;
+    setState(() => _selected.clear());
+  }
+
+  /// Hubungkan semua server yang dicentang sekaligus.
+  ///
+  /// PIN tidak diketahui untuk server yang baru ditemukan, jadi koneksi
+  /// dicoba tanpa PIN — server yang pernah pairing menerima perangkatnya
+  /// (24 jam). Server yang menolak dilaporkan sebagai gagal supaya operator
+  /// tahu mana yang perlu PIN.
+  Future<void> _connectSelected(
+    List<SavedServer> saved,
+    List<DiscoveredServer> found,
+  ) async {
+    final mgr = ref.read(connectionManagerProvider.notifier);
+    final targets = <ServerTarget>[];
+    for (final id in _selected) {
+      final s = saved.where((e) => '${e.host}:${e.port}' == id).firstOrNull;
+      if (s != null) {
+        targets.add(ServerTarget(host: s.host, port: s.port));
+        continue;
+      }
+      final d = found.where((e) => '${e.host}:${e.port}' == id).firstOrNull;
+      if (d != null) targets.add(ServerTarget(host: d.host, port: d.port));
+    }
+    if (targets.isEmpty) return;
+
+    _showSnack('Menghubungkan ${targets.length} PC…');
+    final result = await mgr.connectMany(targets);
+    if (!mounted) return;
+    final ok = result.connected.length;
+    final failed = result.failed.length;
+    _showSnack(
+      failed == 0
+          ? '$ok PC terhubung'
+          : '$ok PC terhubung, $failed gagal (perlu PIN?)',
+    );
+    _clearSelection();
   }
 
   @override
@@ -203,6 +283,7 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
     final servers = ref.watch(discoveredServersProvider);
     final connection = ref.watch(signalingClientProvider);
     final savedAsync = ref.watch(savedServersProvider);
+    final query = _searchController.text.trim();
 
     ref.listen(signalingClientProvider, (prev, next) {
       if (next.phase == ConnectionPhase.failed && next.lastError != null) {
@@ -210,124 +291,242 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
       }
     });
 
+    final saved = savedAsync.value ?? const <SavedServer>[];
+
     return Scaffold(
       appBar: AppBar(
-        title: const Text('NSVC Remote Server'),
+        title: Text(
+          _multiSelect ? '${_selected.length} dipilih' : 'NSVC Remote Server',
+        ),
         actions: [
-          IconButton(
-            tooltip: 'Scan ulang',
-            onPressed: () => ref.read(mdnsScannerProvider.notifier).refresh(),
-            icon: const Icon(Icons.refresh),
-          ),
+          if (_multiSelect) ...[
+            IconButton(
+              tooltip: 'Hubungkan semua yang dipilih',
+              onPressed: () => _connectSelected(saved, servers),
+              icon: const Icon(Icons.link),
+            ),
+            IconButton(
+              tooltip: 'Batal pilih',
+              onPressed: _clearSelection,
+              icon: const Icon(Icons.close),
+            ),
+          ] else
+            IconButton(
+              tooltip: 'Scan ulang',
+              onPressed: () => ref.read(mdnsScannerProvider.notifier).refresh(),
+              icon: const Icon(Icons.refresh),
+            ),
         ],
       ),
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(AppSpacing.lg),
-          children: [
-            _StatusCard(connection: connection),
-
-            // ── PC Tersimpan ──────────────────────────────────────────────
-            savedAsync.when(
-              data: (saved) {
-                if (saved.isEmpty) return const SizedBox.shrink();
-                return Column(
+        // Sliver supaya 100+ server dibangun lazily — hanya item yang terlihat
+        // yang di-build.
+        child: CustomScrollView(
+          slivers: [
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.lg,
+                  AppSpacing.lg,
+                  AppSpacing.lg,
+                  0,
+                ),
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const SizedBox(height: AppSpacing.lg),
-                    Text(
-                      'PC Tersimpan',
-                      style: Theme.of(context)
-                          .textTheme
-                          .titleMedium
-                          ?.copyWith(color: AppColors.text),
+                    _StatusCard(connection: connection),
+                    const SizedBox(height: AppSpacing.md),
+                    TextField(
+                      key: DiscoveryScreen.searchFieldKey,
+                      controller: _searchController,
+                      style: const TextStyle(color: AppColors.text),
+                      decoration: const InputDecoration(
+                        hintText: 'Cari nama atau IP…',
+                        hintStyle: TextStyle(color: AppColors.textSecondary),
+                        prefixIcon: Icon(
+                          Icons.search,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                      onChanged: (_) => setState(() {}),
                     ),
-                    const SizedBox(height: AppSpacing.sm),
-                    ...saved.map((s) => _SavedServerTile(
-                          server: s,
-                          onTap: () => _connectSaved(s),
-                          onDelete: () => _deleteSaved(s),
-                        )),
                   ],
-                );
-              },
-              loading: () => const SizedBox.shrink(),
-              error: (e, _) => const SizedBox.shrink(),
+                ),
+              ),
             ),
 
-            // ── Ditemukan di Jaringan ─────────────────────────────────────
-            const SizedBox(height: AppSpacing.lg),
-            Text(
-              'Server di jaringan',
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(color: AppColors.text),
+            // ── PC Tersimpan ──────────────────────────────────────────────
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.lg,
+                  AppSpacing.lg,
+                  AppSpacing.lg,
+                  AppSpacing.sm,
+                ),
+                child: Text(
+                  'PC Tersimpan',
+                  style: Theme.of(context).textTheme.titleMedium
+                      ?.copyWith(color: AppColors.text),
+                ),
+              ),
             ),
-            const SizedBox(height: AppSpacing.sm),
+            if (saved.isEmpty)
+              const SliverToBoxAdapter(child: SizedBox.shrink())
+            else
+              SliverList.builder(
+                itemCount: saved.length,
+                itemBuilder: (context, index) {
+                  final s = saved[index];
+                  if (!_matches(query, s.name ?? '', s.host)) {
+                    return const SizedBox.shrink();
+                  }
+                  final id = '${s.host}:${s.port}';
+                  return _SavedServerTile(
+                    server: s,
+                    selected: _selected.contains(id),
+                    selectionMode: _multiSelect,
+                    onTap: () =>
+                        _multiSelect ? _toggleSelect(id) : _connectSaved(s),
+                    onLongPress: () => _toggleSelect(id),
+                    onDelete: () => _deleteSaved(s),
+                  );
+                },
+              ),
+
+            // ── Ditemukan di Jaringan ─────────────────────────────────────
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.lg,
+                  AppSpacing.lg,
+                  AppSpacing.lg,
+                  AppSpacing.sm,
+                ),
+                child: Text(
+                  'Server di jaringan',
+                  style: Theme.of(context).textTheme.titleMedium
+                      ?.copyWith(color: AppColors.text),
+                ),
+              ),
+            ),
             if (scan.state == MdnsScanState.scanning && servers.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
-                child: Center(child: CircularProgressIndicator()),
+              const SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
+                  child: Center(child: CircularProgressIndicator()),
+                ),
               )
             else if (servers.isEmpty)
-              Card(
+              SliverToBoxAdapter(
                 child: Padding(
-                  padding: const EdgeInsets.all(AppSpacing.lg),
-                  child: Column(
-                    children: [
-                      const Icon(Icons.wifi_find_outlined,
-                          size: 36, color: AppColors.textSecondary),
-                      const SizedBox(height: AppSpacing.sm),
-                      const Text(
-                        'Server tidak ditemukan.\n'
-                        'Pastikan HP dan server di Wi-Fi yang sama, lalu ketik IP manual di bawah.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.lg,
+                  ),
+                  child: Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(AppSpacing.lg),
+                      child: Column(
+                        children: [
+                          const Icon(
+                            Icons.wifi_find_outlined,
+                            size: 36,
+                            color: AppColors.textSecondary,
+                          ),
+                          const SizedBox(height: AppSpacing.sm),
+                          const Text(
+                            'Server tidak ditemukan.\n'
+                            'Pastikan HP dan server di Wi-Fi yang sama, lalu ketik IP manual di bawah.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: AppColors.textSecondary,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
               )
             else
-              ...servers.map((s) => _ServerTile(
+              SliverList.builder(
+                itemCount: servers.length,
+                itemBuilder: (context, index) {
+                  final s = servers[index];
+                  if (!_matches(query, s.displayName, s.host)) {
+                    return const SizedBox.shrink();
+                  }
+                  final id = '${s.host}:${s.port}';
+                  return _ServerTile(
                     server: s,
-                    onTap: () => _connect(s),
-                  )),
+                    selected: _selected.contains(id),
+                    selectionMode: _multiSelect,
+                    onTap: () => _multiSelect ? _toggleSelect(id) : _connect(s),
+                    onLongPress: () => _toggleSelect(id),
+                  );
+                },
+              ),
 
             // ── Hubungkan Manual ──────────────────────────────────────────
-            const SizedBox(height: AppSpacing.xl),
-            Text(
-              'Hubungkan manual',
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(color: AppColors.text),
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _manualController,
-                    style: const TextStyle(color: AppColors.text),
-                    keyboardType: TextInputType.url,
-                    decoration: const InputDecoration(
-                      hintText: '192.168.1.10:45678',
-                      hintStyle: TextStyle(color: AppColors.textSecondary),
-                    ),
-                    onSubmitted: (_) => _submitManual(),
-                  ),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.lg,
+                  AppSpacing.xl,
+                  AppSpacing.lg,
+                  AppSpacing.lg,
                 ),
-                const SizedBox(width: AppSpacing.sm),
-                FilledButton(onPressed: _submitManual, child: const Text('Hubungkan')),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            OutlinedButton.icon(
-              icon: const Icon(Icons.qr_code_scanner),
-              label: const Text('Pindai QR dari server'),
-              onPressed: _scanQr,
-            ),
-            const SizedBox(height: AppSpacing.md),
-            const Text(
-              'Catatan: emulator Android tidak bisa melihat mDNS di LAN. '
-              'Gunakan input IP manual.',
-              style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Hubungkan manual',
+                      style: Theme.of(context).textTheme.titleMedium
+                          ?.copyWith(color: AppColors.text),
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _manualController,
+                            style: const TextStyle(color: AppColors.text),
+                            keyboardType: TextInputType.url,
+                            decoration: const InputDecoration(
+                              hintText: '192.168.1.10:45678',
+                              hintStyle: TextStyle(
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                            onSubmitted: (_) => _submitManual(),
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        FilledButton(
+                          onPressed: _submitManual,
+                          child: const Text('Hubungkan'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.qr_code_scanner),
+                      label: const Text('Pindai QR dari server'),
+                      onPressed: _scanQr,
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    const Text(
+                      'Catatan: emulator Android tidak bisa melihat mDNS di LAN. '
+                      'Gunakan input IP manual.',
+                      style: TextStyle(
+                        color: AppColors.textSecondary,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ],
         ),
@@ -364,17 +563,29 @@ class _StatusCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(connection.statusText,
-                      style: const TextStyle(color: AppColors.text, fontWeight: FontWeight.w600)),
+                  Text(
+                    connection.statusText,
+                    style: const TextStyle(
+                      color: AppColors.text,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                   if (connection.host != null)
-                    Text('${connection.host}:${connection.port}',
-                        style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
+                    Text(
+                      '${connection.host}:${connection.port}',
+                      style: const TextStyle(
+                        color: AppColors.textSecondary,
+                        fontSize: 12,
+                      ),
+                    ),
                 ],
               ),
             ),
             if (connection.isBusy && connection.nextRetrySeconds != null)
-              Text('retry ${connection.nextRetrySeconds}s',
-                  style: const TextStyle(color: AppColors.warning, fontSize: 12)),
+              Text(
+                'retry ${connection.nextRetrySeconds}s',
+                style: const TextStyle(color: AppColors.warning, fontSize: 12),
+              ),
           ],
         ),
       ),
@@ -388,11 +599,20 @@ class _SavedServerTile extends StatelessWidget {
     required this.server,
     required this.onTap,
     required this.onDelete,
+    this.onLongPress,
+    this.selected = false,
+    this.selectionMode = false,
   });
 
   final SavedServer server;
   final VoidCallback onTap;
   final VoidCallback onDelete;
+
+  /// Tekan-tahan → masuk mode multi-pilih.
+  final VoidCallback? onLongPress;
+
+  final bool selected;
+  final bool selectionMode;
 
   String _formatLastConnected(DateTime? dt) {
     if (dt == null) return '';
@@ -425,7 +645,10 @@ class _SavedServerTile extends StatelessWidget {
         },
         child: Card(
           child: ListTile(
-            leading: const Icon(Icons.computer, color: AppColors.accent),
+            leading: Icon(
+              selectionMode ? Icons.check_box : Icons.check_box_outline_blank,
+              color: selected ? AppColors.accent : AppColors.textSecondary,
+            ),
             title: Text(
               server.name ?? server.host,
               style: const TextStyle(color: AppColors.text),
@@ -433,10 +656,19 @@ class _SavedServerTile extends StatelessWidget {
             subtitle: Text(
               '${server.host}:${server.port}'
               '${lastConnected.isNotEmpty ? '  •  $lastConnected' : ''}',
-              style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
+              style: const TextStyle(
+                color: AppColors.textSecondary,
+                fontSize: 12,
+              ),
             ),
-            trailing: const Icon(Icons.chevron_right, color: AppColors.textSecondary),
+            trailing: selectionMode
+                ? null
+                : const Icon(
+                    Icons.chevron_right,
+                    color: AppColors.textSecondary,
+                  ),
             onTap: onTap,
+            onLongPress: onLongPress,
           ),
         ),
       ),
@@ -445,10 +677,22 @@ class _SavedServerTile extends StatelessWidget {
 }
 
 class _ServerTile extends StatelessWidget {
-  const _ServerTile({required this.server, required this.onTap});
+  const _ServerTile({
+    required this.server,
+    required this.onTap,
+    this.onLongPress,
+    this.selected = false,
+    this.selectionMode = false,
+  });
 
   final DiscoveredServer server;
   final VoidCallback onTap;
+
+  /// Tekan-tahan → masuk mode multi-pilih.
+  final VoidCallback? onLongPress;
+
+  final bool selected;
+  final bool selectionMode;
 
   @override
   Widget build(BuildContext context) {
@@ -456,14 +700,26 @@ class _ServerTile extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: AppSpacing.sm),
       child: Card(
         child: ListTile(
-          leading: const Icon(Icons.cast, color: AppColors.accent),
-          title: Text(server.displayName, style: const TextStyle(color: AppColors.text)),
+          leading: Icon(
+            selectionMode ? Icons.check_box : Icons.check_box_outline_blank,
+            color: selected ? AppColors.accent : AppColors.textSecondary,
+          ),
+          title: Text(
+            server.displayName,
+            style: const TextStyle(color: AppColors.text),
+          ),
           subtitle: Text(
             '${server.host}:${server.port}',
-            style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
+            style: const TextStyle(
+              color: AppColors.textSecondary,
+              fontSize: 12,
+            ),
           ),
-          trailing: const Icon(Icons.chevron_right, color: AppColors.textSecondary),
+          trailing: selectionMode
+              ? null
+              : const Icon(Icons.chevron_right, color: AppColors.textSecondary),
           onTap: onTap,
+          onLongPress: onLongPress,
         ),
       ),
     );

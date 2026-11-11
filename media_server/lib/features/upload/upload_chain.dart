@@ -306,8 +306,9 @@ class UploadChain {
     }
 
     // Broadcast tetap dikirim: HP perlu melihat berkas ini di hub walau
-    // penyebaran ke PC lain belum/tidak berjalan.
-    _hub.broadcast(
+    // penyebaran ke PC lain belum/tidak berjalan. Antrean ber-rate-limit
+    // (Stage 6) supaya 100 PC tidak dibanjiri sekaligus.
+    unawaited(_hub.broadcastLimited(
       SignalMessage.fileUploaded(
         fileId: stored.id,
         name: stored.name,
@@ -317,7 +318,7 @@ class UploadChain {
         checksum: checksum,
         sourceHubId: canChain ? selfId : null,
       ),
-    );
+    ));
     if (!canChain) return 0;
 
     final token = _tokens.issue(stored.id);
@@ -493,7 +494,7 @@ class UploadChain {
     final checksum = stored.checksum;
     if (checksum == null) return;
 
-    _hub.broadcast(
+    unawaited(_hub.broadcastLimited(
       SignalMessage.fileUploaded(
         fileId: stored.id,
         name: stored.name,
@@ -503,7 +504,7 @@ class UploadChain {
         checksum: checksum,
         sourceHubId: stored.sourceHubId,
       ),
-    );
+    ));
 
     final selfId = _relay.selfNode?.id;
     final children = _relay.childOwners;

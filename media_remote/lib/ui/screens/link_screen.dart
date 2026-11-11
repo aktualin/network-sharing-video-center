@@ -118,6 +118,7 @@ class _LinkScreenState extends ConsumerState<LinkScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final report = ref.watch(connectionManagerProvider).lastBroadcast;
     final body = ListView(
       padding: const EdgeInsets.all(AppSpacing.lg),
       children: [
@@ -149,6 +150,16 @@ class _LinkScreenState extends ConsumerState<LinkScreen> {
           'yang terhubung. Maksimal 2 per jenis.',
           style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
         ),
+        if (report.targets > 0) ...[
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            'Broadcast terakhir: ${report.summary}',
+            style: TextStyle(
+              color: report.allOk ? AppColors.textSecondary : AppColors.onAir,
+              fontSize: 12,
+            ),
+          ),
+        ],
         if (_opened.isNotEmpty) ...[
           const SizedBox(height: AppSpacing.lg),
           const Text(

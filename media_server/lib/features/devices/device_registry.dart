@@ -18,7 +18,18 @@ class DeviceRegistry extends Notifier<Map<String, ConnectedDevice>> {
   static const avgWindow = 5;
   static const offlineRetention = Duration(minutes: 5);
 
+  /// Irama ping: satu "slot" setiap [_pingTick] milidetik.
+  ///
+  /// Ping ke banyak PC sekaligus (100 PC) menjatuhkan semua frame WebSocket
+  /// di detik yang sama. Ping disebar ke [_pingSlots] slot supaya tidak
+  /// ada lonjakan; setiap PC tetap diping tiap [pingInterval].
+  static const pingTick = Duration(milliseconds: 500);
+
+  /// Jumlah slot ping per satu interval (2 s / 500 ms = 4).
+  static const pingSlots = 4;
+
   Timer? _timer;
+  int _tickIndex = 0;
 
   @override
   Map<String, ConnectedDevice> build() {
@@ -42,10 +53,17 @@ class DeviceRegistry extends Notifier<Map<String, ConnectedDevice>> {
   // Lifecycle koneksi (dipanggil SignalingHub)
   // ---------------------------------------------------------------------------
 
-  void onConnected(WsConnection conn, Json hello, {required String displayName}) {
+  void onConnected(
+    WsConnection conn,
+    Json hello, {
+    required String displayName,
+  }) {
     final id = conn.deviceId!;
     final now = DateTime.now();
-    final caps = (hello['capabilities'] as Map?)?.map((k, v) => MapEntry('$k', v == true)) ??
+    final caps =
+        (hello['capabilities'] as Map?)?.map(
+          (k, v) => MapEntry('$k', v == true),
+        ) ??
         const <String, bool>{};
     final d = ConnectedDevice(
       deviceId: id,
@@ -90,14 +108,32 @@ class DeviceRegistry extends Notifier<Map<String, ConnectedDevice>> {
   // ---------------------------------------------------------------------------
 
   void startPingLoop() {
-    _timer ??= Timer.periodic(pingInterval, (_) => _tick());
+    _timer ??= Timer.periodic(pingTick, (_) => _tick());
   }
+
+  /// Slot ping untuk sebuah device (deterministik, tersebar merata).
+  ///
+  /// Fungsi murni supaya sebaran ping bisa diuji tanpa jaringan.
+  static int pingSlot(String deviceId, int slots) {
+    if (slots <= 1) return 0;
+    var hash = 0;
+    for (final unit in deviceId.codeUnits) {
+      hash = (hash * 31 + unit) & 0x7fffffff;
+    }
+    return hash % slots;
+  }
+
+  /// True bila device ini gilirannya ping pada slot tertentu.
+  static bool isPingTurn(String deviceId, int slot, int slots) =>
+      pingSlot(deviceId, slots) == slot % slots;
 
   void _tick() {
     final now = DateTime.now();
     final nowMs = now.millisecondsSinceEpoch;
     final next = <String, ConnectedDevice>{};
     var changed = false;
+    final slot = _tickIndex % pingSlots;
+    _tickIndex++;
 
     for (final e in state.entries) {
       var d = e.value;
@@ -111,14 +147,25 @@ class DeviceRegistry extends Notifier<Map<String, ConnectedDevice>> {
         continue;
       }
 
-      if (d.lastPingT != null) {
-        // Ping sebelumnya belum dibalas.
+      final lastPing = d.lastPingT;
+      if (lastPing != null && nowMs - lastPing >= pingInterval.inMilliseconds) {
+        // Ping sebelumnya belum dijawab dalam satu interval → missed +1.
+        // Dihitung per interval (bukan per tick) supaya batas [maxMissed]
+        // tetap berarti 3 × [pingInterval].
         final missed = d.missedPings + 1;
         if (missed >= maxMissed) {
-          _log.warn(LogSource.device, '${d.name} tidak membalas $missed ping → putus',
-              deviceId: d.deviceId);
+          _log.warn(
+            LogSource.device,
+            '${d.name} tidak membalas $missed ping → memutus',
+            deviceId: d.deviceId,
+          );
           _hub.kick(d.deviceId, reason: 'ping_timeout');
-          d = d.copyWith(online: false, missedPings: 0, clearLastPing: true, clearWsPing: true);
+          d = d.copyWith(
+            online: false,
+            missedPings: 0,
+            clearLastPing: true,
+            clearWsPing: true,
+          );
           next[e.key] = d;
           changed = true;
           continue;
@@ -127,10 +174,13 @@ class DeviceRegistry extends Notifier<Map<String, ConnectedDevice>> {
         changed = true;
       }
 
-      final ping = SignalMessage.ping(t: nowMs);
-      if (_hub.send(d.deviceId, ping)) {
-        d = d.copyWith(lastPingT: nowMs);
-        changed = true;
+      // Ping hanya pada gilirannya supaya 100 PC tidak diping serempak.
+      if (isPingTurn(d.deviceId, slot, pingSlots)) {
+        final ping = SignalMessage.ping(t: nowMs);
+        if (_hub.send(d.deviceId, ping)) {
+          d = d.copyWith(lastPingT: nowMs);
+          changed = true;
+        }
       }
       next[e.key] = d;
     }
@@ -144,7 +194,9 @@ class DeviceRegistry extends Notifier<Map<String, ConnectedDevice>> {
     if (rtt < 0 || rtt > 60000) return;
     final hist = [...d.pingHistory, rtt];
     if (hist.length > historyLen) hist.removeRange(0, hist.length - historyLen);
-    final window = hist.length > avgWindow ? hist.sublist(hist.length - avgWindow) : hist;
+    final window = hist.length > avgWindow
+        ? hist.sublist(hist.length - avgWindow)
+        : hist;
     final avg = (window.reduce((a, b) => a + b) / window.length).round();
     state = {
       ...state,
@@ -203,7 +255,11 @@ class DeviceRegistry extends Notifier<Map<String, ConnectedDevice>> {
     if (d == null) return;
     state = {
       ...state,
-      id: d.copyWith(activeStreams: d.activeStreams.where((x) => x.streamId != streamId).toList()),
+      id: d.copyWith(
+        activeStreams: d.activeStreams
+            .where((x) => x.streamId != streamId)
+            .toList(),
+      ),
     };
   }
 
@@ -213,12 +269,21 @@ class DeviceRegistry extends Notifier<Map<String, ConnectedDevice>> {
     state = {...state, id: d.copyWith(stageStatus: status)};
   }
 
-  void setTransport(String id, {String? protocol, String? candidateType, int? rttMs}) {
+  void setTransport(
+    String id, {
+    String? protocol,
+    String? candidateType,
+    int? rttMs,
+  }) {
     final d = state[id];
     if (d == null) return;
     state = {
       ...state,
-      id: d.copyWith(transport: protocol, candidateType: candidateType, rtcRttMs: rttMs),
+      id: d.copyWith(
+        transport: protocol,
+        candidateType: candidateType,
+        rtcRttMs: rttMs,
+      ),
     };
   }
 
@@ -232,17 +297,21 @@ class DeviceRegistry extends Notifier<Map<String, ConnectedDevice>> {
   }
 
   Future<void> block(String id) async {
-    await ref.read(configProvider.notifier).mutate(
-          (c) => c.copyWith(blockedDevices: {...c.blockedDevices, id}),
-        );
+    await ref
+        .read(configProvider.notifier)
+        .mutate((c) => c.copyWith(blockedDevices: {...c.blockedDevices, id}));
     _log.warn(LogSource.device, '${nameOf(id)} diblokir', deviceId: id);
-    ref.read(activityFeedProvider.notifier).add('${nameOf(id)} diblokir', ActivityKind.device);
+    ref
+        .read(activityFeedProvider.notifier)
+        .add('${nameOf(id)} diblokir', ActivityKind.device);
     await _hub.kick(id, reason: 'blocked');
     remove(id);
   }
 
   Future<void> unblock(String id) async {
-    await ref.read(configProvider.notifier).mutate(
+    await ref
+        .read(configProvider.notifier)
+        .mutate(
           (c) => c.copyWith(blockedDevices: {...c.blockedDevices}..remove(id)),
         );
     _log.info(LogSource.device, 'blokir $id dicabut');
@@ -251,9 +320,9 @@ class DeviceRegistry extends Notifier<Map<String, ConnectedDevice>> {
   Future<void> rename(String id, String name) async {
     final n = name.trim();
     if (n.isEmpty) return;
-    await ref.read(configProvider.notifier).mutate(
-          (c) => c.copyWith(deviceNames: {...c.deviceNames, id: n}),
-        );
+    await ref
+        .read(configProvider.notifier)
+        .mutate((c) => c.copyWith(deviceNames: {...c.deviceNames, id: n}));
     final d = state[id];
     if (d != null) state = {...state, id: d.copyWith(name: n)};
   }
@@ -271,14 +340,20 @@ class DeviceRegistry extends Notifier<Map<String, ConnectedDevice>> {
     _hub.setRole(id, role);
     final d = state[id];
     if (d != null) state = {...state, id: d.copyWith(role: role)};
-    _log.info(LogSource.device, '${nameOf(id)} → role ${role.name}', deviceId: id);
+    _log.info(
+      LogSource.device,
+      '${nameOf(id)} → role ${role.name}',
+      deviceId: id,
+    );
     // Remote perlu tahu role barunya: putus halus, remote reconnect dan menerima hello_ack baru.
     await _hub.kick(id, reason: 'role_changed');
   }
 }
 
 final deviceRegistryProvider =
-    NotifierProvider<DeviceRegistry, Map<String, ConnectedDevice>>(DeviceRegistry.new);
+    NotifierProvider<DeviceRegistry, Map<String, ConnectedDevice>>(
+      DeviceRegistry.new,
+    );
 
 /// Daftar perangkat terurut: online dulu, lalu nama.
 final sortedDevicesProvider = Provider<List<ConnectedDevice>>((ref) {
@@ -290,8 +365,10 @@ final sortedDevicesProvider = Provider<List<ConnectedDevice>>((ref) {
   return list;
 });
 
-final onlineCountProvider =
-    Provider<int>((ref) => ref.watch(deviceRegistryProvider).values.where((d) => d.online).length);
+final onlineCountProvider = Provider<int>(
+  (ref) =>
+      ref.watch(deviceRegistryProvider).values.where((d) => d.online).length,
+);
 
 final avgPingProvider = Provider<int?>((ref) {
   final pings = ref

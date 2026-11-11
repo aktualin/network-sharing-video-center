@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
@@ -85,6 +86,23 @@ class ServerConnection {
 
   static int backoffFor(int attempt) =>
       backoffSeconds[(attempt - 1).clamp(0, backoffSeconds.length - 1)];
+
+  /// Backoff dengan jitter ±20 % — mencegah semua HP tersambung ulang
+  /// bersamaan setelah server sempat mati (thundering herd).
+  ///
+  /// Faktor acak berada di rentang [1 - jitter, 1 + jitter]. Basisnya tetap
+  /// [backoffFor] supaya urutan Retry-After tidak berubah.
+  static Duration backoffWithJitter(
+    int attempt, {
+    Random? random,
+    double jitter = 0.2,
+  }) {
+    final base = backoffFor(attempt);
+    final r = random ?? Random();
+    final spread = (r.nextDouble() * 2 - 1) * jitter.clamp(0.0, 1.0);
+    final ms = (base * 1000 * (1 + spread)).round().clamp(100, 60000);
+    return Duration(milliseconds: ms);
+  }
 
   // -- State ----------------------------------------------------------------
 
@@ -439,25 +457,28 @@ class ServerConnection {
     _teardown(keepTimer: true);
 
     final attempt = _attempt + 1;
-    final delay = backoffFor(attempt);
+    final delay = backoffWithJitter(attempt);
     _attempt = attempt;
+    var remainingMs = delay.inMilliseconds;
     _setState(
       _state.copyWith(
         phase: ConnectionPhase.reconnecting,
         attempt: attempt,
-        nextRetrySeconds: delay,
+        nextRetrySeconds: (remainingMs / 1000).ceil(),
         lastError: reason,
       ),
     );
 
     _countdownTimer?.cancel();
-    _countdownTimer = Timer.periodic(const Duration(seconds: 1), (t) {
-      final left = (_state.nextRetrySeconds ?? 1) - 1;
-      if (left <= 0) {
+    _countdownTimer = Timer.periodic(const Duration(milliseconds: 200), (t) {
+      remainingMs -= 200;
+      if (remainingMs <= 0) {
         t.cancel();
-        _reconnectTimer = Timer(Duration(seconds: delay), _open);
+        _reconnectTimer = Timer(delay, _open);
       } else {
-        _setState(_state.copyWith(nextRetrySeconds: left));
+        _setState(
+          _state.copyWith(nextRetrySeconds: (remainingMs / 1000).ceil()),
+        );
       }
     });
   }

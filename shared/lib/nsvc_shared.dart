@@ -10,3 +10,4 @@ export 'src/pairing_qr.dart';
 export 'src/hub_failover.dart';
 export 'src/sha256_hex.dart';
 export 'src/file_checksum.dart';
+export 'src/broadcast_limiter.dart';

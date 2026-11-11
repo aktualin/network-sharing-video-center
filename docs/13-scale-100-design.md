@@ -961,3 +961,93 @@ dipakai sebagai kapasitas.
 | Ruang disk & pembersihan `.part` yatim | belum ada kebijakan; `.part` yang gagal menetap sampai tarikan berikutnya |
 | UI upload di HP (status hashing/note) | analyze bersih; belum dijalankan di perangkat |
 | Pull token kedaluwarsa di tengah tarikan besar | TTL 1 jam diuji sebagai konstanta, bukan dengan tarikan berjam-jam |
+
+---
+
+## 15. Hasil awal Stage 6 (implementasi)
+
+Status: **kode selesai + uji unit hijau**. Beban nyata 100 PC pada perangkat
+fisik **TIDAK TERUJI** (lihat tabel "TIDAK TERUJI" di bawah).
+
+### Yang dibangun
+
+| Sisi | Berkas | Isi |
+|---|---|---|
+| Shared | `shared/lib/src/broadcast_limiter.dart` (baru) | `BroadcastLimiter` (*token bucket*, murni tanpa I/O) + `BroadcastReport` (hasil agregat satu broadcast: `targets/sent/failed/skipped/elapsedMs`, `allOk`, `summary`). Dipindah ke `shared/` supaya server dan HP memakai **satu** aturan laju. |
+| Server | `core/network/broadcast_dispatcher.dart` (baru) | Antrean FIFO broadcast: kumpulkan target → kirim per batch (≤ `batchSize`) sesuai token bucket → hitung berhasil/gagal/lewat. Tanpa I/O (target & fungsi kirim disuntikkan) supaya bisa diuji tanpa jaringan. Timeout → target yang belum terkirim dihitung `skipped`. |
+| Server | `core/network/signaling_hub.dart` | `deviceIds({onlyRole})`, `broadcastLimited()` (antrean), `lastBroadcastReport`, `pendingBroadcasts`. `broadcast()` lama tetap ada untuk pesan kontrol yang harus segera sampai. |
+| Server | `features/network/network_settings.dart` | `applyToDevices()` memakai `broadcastLimited` — `config_update` ke 100 PC tidak lagi 100 frame dalam satu tick. |
+| Server | `features/upload/upload_chain.dart` | Pengumuman `file_uploaded` (umum ke semua HP + ke anak) lewat antrean ber-rate-limit. |
+| Server | `features/devices/device_registry.dart` | Ping **bergilir**: tick 500 ms × 4 slot = setiap PC tetap diping tiap 2 s, tapi tidak serempak. `pingSlot()`/`isPingTurn()` murni (hash deviceId) supaya sebarannya bisa diuji. |
+| Server | `features/relay/relay_link_stats.dart` (baru) | `RelayLinkStat` (bitrate kbps, loss %, RTT ms, fps per edge) + `relayLinkStatsProvider`. |
+| Server | `features/relay/relay_manager.dart` | Pengumpulan statistik tiap link keluar tiap 2 s (`parseStats(inbound: false)` + `deltaBetween`), mulai saat `start`/`promoteToHub`, berhenti saat `standDown`/`closeAll`. |
+| Server | `ui/pages/topology_page.dart` (baru) | Halaman **Topologi**: ringkasan peran/tree (jumlah PC, kedalaman, fan-out, link aktif), daftar node berindentasi + statistik per edge, ringkasan antrean broadcast, tabel perangkat. |
+| Server | `ui/shell/app_shell.dart` | Menu sidebar **Topologi** (`AppPage.topology`) + routing halaman. |
+| Remote | `features/signaling/remote_broadcast.dart` (baru) | Antrean broadcast di HP: kirim `stage_command`/`window_command` ke semua PC secara bertahap, laporkan hasil per server (`BroadcastReport`). |
+| Remote | `features/signaling/connection_manager.dart` | `ServerTarget` (host/port/pin → `serverId`), `BatchConnectResult`, `connectMany()` (batch connect + emit state gabungan), `broadcast()`/`broadcastAndReport()`, `lastBroadcast` di state. |
+| Remote | `features/signaling/server_connection.dart` | `backoffWithJitter()` — backoff reconnect 1/2/5/10 s **+ jitter ±20 %** supaya 100 HP tidak reconnect serempak setelah router restart. |
+| Remote | `ui/screens/discovery_screen.dart` | `CustomScrollView` + `SliverList.builder` (list 100 PC dibangun **lazy**), kolom pencarian (nama/IP), mode multi-pilih (tekan-tahan) + tombol **Hubungkan semua** → `connectMany`. |
+| Remote | `ui/screens/link_screen.dart` | Menampilkan ringkasan broadcast terakhir ("8/10 terkirim · 1 gagal · 250 ms"). |
+
+### Aturan rate limit yang berlaku
+
+| Parameter | Nilai | Alasan |
+|---|---|---|
+| `BroadcastLimiter.maxPerSecond` | 50/detik | 100 PC ≠ 100 frame sekaligus; 50/detik ≈ 2 detik untuk 100 PC |
+| `BroadcastLimiter.burst` | = `maxPerSecond` |Izinkan (maks) 50 frame back-to-back saat idle, lalu kembali bertahap |
+| `BroadcastDispatcher.batchSize` | 25 | beri giliran event loop antar batch |
+| `DeviceRegistry.pingTick` × `pingSlots` | 500 ms × 4 = 2 s | tiap PC tetap diping tiap 2 s (interval tidak berubah) |
+| `RelayManager.linkStatsInterval` | 2 s | cukup untuk grafik, tidak membebani `getStats()` |
+| `backoffWithJitter` | ±20 % | 100 HP tidak reconnect dalam tick yang sama |
+
+### Yang teruji otomatis
+
+| Test | Berkas | Yang dijamin |
+|---|---|---|
+| Token bucket | `media_server/test/broadcast_limiter_test.dart` | burst awal, refill sesuai waktu, batas atas burst, `take` tidak melebihi yang diminta, `waitFor`, `reset` |
+| Antrean broadcast | `media_server/test/broadcast_dispatcher_test.dart` | target kosong, semua terkirim, yang gagal dihitung `failed`, filter role, FIFO antar pesan, laju dibatasi (200 target @100/detik ≥ 0,7 s), timeout → `skipped`, `lastReport` |
+| Sebaran ping | `media_server/test/ping_stagger_test.dart` | slot deterministik, 100 device tersebar ke 4 slot tanpa slot kosong, tiap device diping tepat 1× per putaran, `pingSlots × pingTick = pingInterval` |
+| Batch connect | `media_remote/test/connect_many_test.dart` | `ServerTarget.serverId`, `BatchConnectResult.allConnected`, `connectMany` meneruskan target apa adanya, server yang menolak dilaporkan gagal, `lastBroadcast` di state |
+| Backoff + jitter | `media_remote/test/backoff_jitter_test.dart` | jitter selalu ±20 %, nilai berbeda tiap percobaan, batas 100 ms–60 s, jitter 0 = backoff persis, jitter 100 % bisa lebih cepat maupun lebih lambat |
+| Broadcast HP | `media_remote/test/remote_broadcast_test.dart` | tanpa koneksi → laporan kosong, laju tersimpan di dispatcher, laporan masuk ke state manager |
+| UI 100 PC | `media_remote/test/discovery_100_test.dart` | 100 server → hanya <40 widget yang dibangun (lazy), scroll membangun item yang belum ada, pencarian menyaring, tekan-tahan → multi-pilih → "Hubungkan semua" mengirim **satu** batch berisi 2 target |
+
+Total: `media_server` **385 lulus**, `media_remote` **278 lulus** (semua hijau,
+`flutter analyze` bersih di ketiga package).
+
+### Penyimpangan dari rencana (disengaja)
+
+1. **Rate limiter hanya dipakai untuk pesan yang benar-benar menyebar ke semua
+   PC** (`config_update`, pengumuman `file_uploaded`, perintah stage dari HP).
+   `stage_snapshot` ke operator tetap `broadcast()` langsung — operator
+   menunggu snapshot dan latensi 20 ms lebih cepat terasa, sedangkan
+   `config_update`/unduhan berkas tidak.
+2. **Ping tidak dihapus, hanya disebar.** Interval per PC tetap 2 s; yang
+   berubah adalah *fase*-nya. Menurunkan interval akan mempercepat deteksi
+   device hilang, tapi menambah beban persis saat sistem sedang padat.
+3. **Statistik edge diambil dari `getStats()` tiap 2 s per link.** Ini menambah
+   overhead pada link yang aktif. Untuk 100 PC dengan fan-out 20, hub melakukan
+   20 panggilan `getStats()` tiap 2 s — masih ringan, **tetapi belum diukur
+   pada 100 node**.
+4. **`BroadcastLimiter` dipindah ke `shared/`.** Semula awalnya dirancang untuk
+   diletakkan di `media_server/lib/core/network/`; karena HP juga butuh
+   limiter yang sama, dipindah agar tidak ada dua implementasi.
+5. **Halaman Topologi baru, bukan tab di halaman Stage.** Stage sudah padat;
+   observability topologi/tree punya lifecycle sendiri (diperbarui tiap
+   2 s) sehingga dipisah.
+6. **Multi-pilih di Discovery memakai tekan-tahan**, bukan centang di depan
+   nama. 100 baris dengan 100 checkbox boros ruang; tekan-tahan + chip
+   jumlah terpilih lebih ringkas.
+
+### Yang **TIDAK** teruji (jangan diklaim lulus)
+
+| Butir | Alasan |
+|---|---|
+| 100 PC nyata di UI Discovery | diuji dengan 100 `DiscoveredServer` palsu di widget test, bukan 100 server mDNS sungguhan |
+| mDNS menemukan 100 PC | pemindaian mDNS tidak dijalankan pada skala 100 |
+| Batch connect ke 100 PC nyata | `connectMany` diuji dengan manager palsu; belum ada 100 koneksi WebSocket bersamaan ke server sungguhan |
+| Rate limit pada 100 socket nyata | `BroadcastDispatcher` diuji tanpa jaringan; beban socket sebenarnya belum diukur |
+| Reconnect 100 HP setelah router restart | jitter diuji secara deterministik (RNG di-inject), belum dilihat pada 100 HP nyata |
+| Halaman Topologi di UI desktop | widget + analyze bersih; belum dijalankan/dipihat di aplikasi desktop |
+| Statistik edge pada link WebRTC nyata | `parseStats`/`deltaBetween` sudah ada diuji terpisah, tetapi `getStats()` pada link relay sungguhan belum dijalankan |
+| CPU server dengan 100 PC + ping bergilir + topologi 2 s | belum ada profil pada 100 node |

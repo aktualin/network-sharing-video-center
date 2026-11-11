@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/config/app_config.dart';
@@ -158,6 +160,9 @@ class NetworkSettingsService {
 
   /// Kirim `config_update` (dengan ICE restart) ke semua perangkat terhubung.
   /// Mengembalikan jumlah perangkat yang dikirimi.
+  ///
+  /// Pengiriman lewat antrean ber-rate-limit (Stage 6): 100 PC tidak dikirimi
+  /// 100 frame dalam satu putaran event loop.
   int applyToDevices() {
     final cfg = ref.read(configValueProvider);
     final hub = ref.read(signalingHubProvider);
@@ -167,7 +172,7 @@ class NetworkSettingsService {
       defaultProfile: cfg.defaultProfile,
       iceRestart: true,
     );
-    hub.broadcast(msg);
+    unawaited(hub.broadcastLimited(msg));
     final count = hub.connectedCount;
     _log.info(LogSource.server, 'config_update dikirim ke $count perangkat');
     return count;

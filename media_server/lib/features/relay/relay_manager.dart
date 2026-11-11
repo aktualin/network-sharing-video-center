@@ -10,8 +10,10 @@ import '../../core/network/ws_connection.dart';
 import '../../core/protocol/protocol.dart';
 import '../webrtc/ice_filter.dart';
 import '../webrtc/media_source.dart';
+import '../webrtc/rtc_stats.dart';
 import 'hub_election.dart';
 import 'relay_identity.dart';
+import 'relay_link_stats.dart';
 import 'relay_topology.dart';
 import 'topology_builder.dart';
 
@@ -35,6 +37,9 @@ class _ChildLink {
 
   /// `streamId` yang dipakai di `relay_offer` / `relay_ice`.
   final String streamId;
+
+  /// Sampel getStats sebelumnya — dipakai untuk hitung bitrate & loss.
+  RtcSample? lastSample;
 
   bool closed = false;
 
@@ -102,6 +107,12 @@ class RelayManager {
   /// Timer `hub_heartbeat` (Stage 4). Hanya hidup di hub.
   Timer? _heartbeatTimer;
   int _heartbeatSeq = 0;
+
+  /// Timer pengumpul statistik edge relay (Stage 6 — observability).
+  Timer? _statsTimer;
+
+  /// Interval pembacaan getStats per link keluar.
+  static const linkStatsInterval = Duration(seconds: 2);
 
   /// Dipanggil saat PC ini **menjadi** hub (config atau failover), supaya
   /// `RelayLeaf` menutup link masuk yang sudah tidak relevan.
@@ -213,8 +224,10 @@ class RelayManager {
     if (isHub) {
       await _rebuildTopology();
       _startHeartbeat();
+      _startLinkStats();
     } else {
       _stopHeartbeat();
+      _stopLinkStats();
       await _broadcastRole(RelayRole.none);
     }
   }
@@ -239,6 +252,7 @@ class RelayManager {
     _lastConfigHub = cfgHub;
     if (!isHub) {
       _stopHeartbeat();
+      _stopLinkStats();
       await _closeAllLinks();
       _reports.clear();
       _reportSignatures.clear();
@@ -261,6 +275,7 @@ class RelayManager {
     _adoptLiveSource();
     await _rebuildTopology();
     _startHeartbeat();
+    _startLinkStats();
   }
 
   // -------------------------------------------------------------------------
@@ -342,6 +357,7 @@ class RelayManager {
     _adoptLiveSource();
     await _rebuildTopology();
     _startHeartbeat();
+    _startLinkStats();
   }
 
   /// Berhenti menjadi hub karena kalah konflik (`TOPOLOGY_CONFLICT`).
@@ -353,6 +369,7 @@ class RelayManager {
     _suppressedHub = true;
     _forcedHub = false;
     _stopHeartbeat();
+    _stopLinkStats();
     await _closeAllLinks();
     _reports.clear();
     _reportSignatures.clear();
@@ -847,6 +864,65 @@ class RelayManager {
   }
 
   // -------------------------------------------------------------------------
+  // Statistik edge (Stage 6 — observability)
+  // -------------------------------------------------------------------------
+
+  /// Mulai mengumpulkan statistik tiap link keluar.
+  void _startLinkStats() {
+    _statsTimer ??= Timer.periodic(
+      linkStatsInterval,
+      (_) => unawaited(_collectLinkStats()),
+    );
+  }
+
+  void _stopLinkStats() {
+    _statsTimer?.cancel();
+    _statsTimer = null;
+    // `closeAll` juga dipanggil dari `ref.onDispose`, saat Ref sudah tidak
+    // boleh dipakai — lewati pembersihan provider dalam kasus itu.
+    if (!ref.mounted) return;
+    ref.read(relayLinkStatsProvider.notifier).replaceAll(const {});
+  }
+
+  Future<void> _collectLinkStats() async {
+    if (!ref.mounted) return;
+    final links = _links.values.toList();
+    if (links.isEmpty) {
+      ref.read(relayLinkStatsProvider.notifier).replaceAll(const {});
+      return;
+    }
+    final stats = <String, RelayLinkStat>{};
+    for (final link in links) {
+      if (link.closed) continue;
+      try {
+        final reports = await link.pc.getStats();
+        final entries = [
+          for (final r in reports)
+            StatsEntry(id: r.id, type: r.type, values: r.values),
+        ];
+        // Link keluar = pengirim → parse sebagai outbound.
+        final sample = parseStats(entries, inbound: false);
+        final delta = deltaBetween(link.lastSample, sample);
+        link.lastSample = sample;
+        stats[link.childId] = RelayLinkStat(
+          childId: link.childId,
+          bitrateKbps: delta.bitrateKbps ?? 0,
+          lossPct: delta.lossPct ?? 0,
+          rttMs: sample.rttMs,
+          fps: sample.fps,
+          sampledAt: DateTime.now(),
+        );
+      } catch (e) {
+        _log.debug(
+          LogSource.webrtc,
+          'getStats link relay ke ${link.childId} gagal: $e',
+        );
+      }
+    }
+    ref.read(relayLinkStatsProvider.notifier).replaceAll(stats);
+  }
+
+  // -------------------------------------------------------------------------
   // Util
   // -------------------------------------------------------------------------
 
@@ -949,6 +1025,7 @@ class RelayManager {
     _reports.clear();
     _reportSignatures.clear();
     _failed.clear();
+    _stopLinkStats();
     _source = null;
     _topology = null;
     _selfNode = null;

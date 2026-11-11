@@ -17,7 +17,8 @@ class _FakeScanner extends MdnsScanner {
   int startCount = 0;
 
   @override
-  MdnsScanResult build() => MdnsScanResult(state: MdnsScanState.stopped, servers: servers);
+  MdnsScanResult build() =>
+      MdnsScanResult(state: MdnsScanState.stopped, servers: servers);
 
   @override
   Future<void> start() async => startCount++;
@@ -48,8 +49,7 @@ class _FakeConnectionManager extends ConnectionManager {
     required int port,
     required String pin,
     String? savedToken,
-  }) async =>
-      false;
+  }) async => false;
 
   @override
   Future<ConnectionPhase> connectAndAwait({
@@ -57,8 +57,7 @@ class _FakeConnectionManager extends ConnectionManager {
     required int port,
     required String pin,
     Duration timeout = const Duration(seconds: 10),
-  }) async =>
-      awaitPhase;
+  }) async => awaitPhase;
 }
 
 Future<_FakeScanner> _pump(
@@ -67,17 +66,21 @@ Future<_FakeScanner> _pump(
   List<SavedServer> savedServers = const [],
 }) async {
   final scanner = _FakeScanner(servers);
-  await tester.pumpWidget(ProviderScope(
-    overrides: [
-      mdnsScannerProvider.overrideWith(() => scanner),
-      sessionStoreProvider.overrideWithValue(SessionStore(MemorySessionBackend())),
-      deviceIdProvider.overrideWith((ref) async => 'hp-uji'),
-      savedServersProvider.overrideWith((_) async => savedServers),
-      connectionManagerProvider.overrideWith(_FakeConnectionManager.new),
-      signalingClientProvider.overrideWith(() => _FakeSignalingClient()),
-    ],
-    child: const MaterialApp(home: DiscoveryScreen()),
-  ));
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        mdnsScannerProvider.overrideWith(() => scanner),
+        sessionStoreProvider.overrideWithValue(
+          SessionStore(MemorySessionBackend()),
+        ),
+        deviceIdProvider.overrideWith((ref) async => 'hp-uji'),
+        savedServersProvider.overrideWith((_) async => savedServers),
+        connectionManagerProvider.overrideWith(_FakeConnectionManager.new),
+        signalingClientProvider.overrideWith(() => _FakeSignalingClient()),
+      ],
+      child: const MaterialApp(home: DiscoveryScreen()),
+    ),
+  );
   await tester.pumpAndSettle();
   return scanner;
 }
@@ -108,26 +111,37 @@ void main() {
     expect(find.textContaining('Server tidak ditemukan'), findsNothing);
   });
 
-  testWidgets('tanpa server: pesan kosong, input IP manual dan tombol Hubungkan aktif',
-      (tester) async {
-    await _pump(tester, const []);
+  testWidgets(
+    'tanpa server: pesan kosong, input IP manual dan tombol Hubungkan aktif',
+    (tester) async {
+      await _pump(tester, const []);
 
-    expect(find.textContaining('Server tidak ditemukan'), findsOneWidget);
-    expect(find.text('Hubungkan manual'), findsOneWidget);
+      expect(find.textContaining('Server tidak ditemukan'), findsOneWidget);
+      expect(find.text('Hubungkan manual'), findsOneWidget);
 
-    final field = find.byType(TextField);
-    expect(field, findsOneWidget);
-    expect(find.text('192.168.1.10:$kDefaultPort'), findsOneWidget); // hint
+      // Dua TextField: pencarian + input IP manual.
+      expect(find.byType(TextField), findsNWidgets(2));
+      expect(find.text('192.168.1.10:$kDefaultPort'), findsOneWidget); // hint
 
-    final button = tester.widget<FilledButton>(
-        find.ancestor(of: find.text('Hubungkan'), matching: find.byType(FilledButton)));
-    expect(button.onPressed, isNotNull);
+      final button = tester.widget<FilledButton>(
+        find.ancestor(
+          of: find.text('Hubungkan'),
+          matching: find.byType(FilledButton),
+        ),
+      );
+      expect(button.onPressed, isNotNull);
 
-    await tester.enterText(field, '10.0.2.2:8080');
-    expect(find.text('10.0.2.2:8080'), findsOneWidget);
-  });
+      await tester.enterText(
+        find.widgetWithText(TextField, '192.168.1.10:$kDefaultPort'),
+        '10.0.2.2:8080',
+      );
+      expect(find.text('10.0.2.2:8080'), findsOneWidget);
+    },
+  );
 
-  testWidgets('alamat manual kosong memunculkan pesan validasi', (tester) async {
+  testWidgets('alamat manual kosong memunculkan pesan validasi', (
+    tester,
+  ) async {
     await _pump(tester, const []);
 
     await tester.tap(find.text('Hubungkan'));
@@ -136,19 +150,24 @@ void main() {
     expect(find.textContaining('Alamat tidak valid'), findsOneWidget);
   });
 
-  testWidgets('server menolak tanpa PIN → dialog PIN muncul sebagai fallback',
-      (tester) async {
+  testWidgets('server menolak tanpa PIN → dialog PIN muncul sebagai fallback', (
+    tester,
+  ) async {
     final now = DateTime.now();
-    await _pump(tester, const [], savedServers: [
-      SavedServer(
-        host: '192.168.1.10',
-        port: 45678,
-        name: 'Studio PC',
-        sessionToken: 'token-abcdefgh',
-        lastConnectedAt: now,
-        createdAt: now,
-      ),
-    ]);
+    await _pump(
+      tester,
+      const [],
+      savedServers: [
+        SavedServer(
+          host: '192.168.1.10',
+          port: 45678,
+          name: 'Studio PC',
+          sessionToken: 'token-abcdefgh',
+          lastConnectedAt: now,
+          createdAt: now,
+        ),
+      ],
+    );
 
     await tester.tap(find.text('Studio PC'));
     await tester.pumpAndSettle();
