@@ -955,6 +955,7 @@ Hasil load/chaos test: `docs/14-scale-load-test-results.md` (Stage 7).
 | Fan-out default | 20 anak per node (rentang 16–25) |
 | Kedalaman maks 100 PC | 3 lapis node (1 hub + 5 sub-relay + 94–100 leaf) |
 | Pemilihan hub (Stage 2) | Manual via toggle UI server; backup hub di-pin manual (Stage 4). Election dinamis berbasis beban **ditunda** |
+| Paddle bottleneck (Stage 8) | Fan-out **chunked** per batch + batas encoder per link (`maxBitrate` + `scaleResolutionDownBy`). Opsi B (SFU native / zero-copy) tetap **ditunda** |
 
 **Koreksi penting:** `flutter_webrtc ^1.6.3` tidak punya primitive forwarding
 RTP — tidak ada Insertable Streams / `RTCRtpScriptTransform` / akses
@@ -973,6 +974,7 @@ forwarding), bukan ditolak selamanya.
 - [x] Stage 5 — Upload berantai (checksum + `Range` + pull token) — implementasi ✅ (2026-11-11), uji beban lokal 2–9 proses ✅ (lihat `tool/scale_probe.dart`), **DoD fisik (500 MB → 100 PC, resume, wall-clock LAN) TIDAK TERUJI**
 - [x] Stage 6 — UI 100 PC + rate limiting + observability (`BroadcastLimiter` + `BroadcastDispatcher`, ping bergilir, batch connect, halaman Topologi) — implementasi ✅ (2026-11-11), **beban 100 PC nyata TIDAK TERUJI**
 - [x] Stage 7 — Load test & chaos test (`tool/load_test_runner.dart` + `tools/load_test.sh` + `tools/verify.sh`) — signalling & chaos dijalankan di satu mesin ✅ (2026-11-12), **syarat media/100 PC fisik TIDAK TERUJI** → `docs/14-scale-load-test-results.md`
+- [x] Stage 8 — Fan-out chunked + audio HP masuk ke server (`relay_fanout.dart` + `_ensureMicTrack` + `rebindSource`) — implementasi ✅ (2026-11-12), **performa & audio nyata TIDAK TERUJI** → `docs/13-scale-100-design.md` §17
 
 ### Stage 1 — Protokol v2 (selesai 2026-11-11)
 
@@ -1538,6 +1540,61 @@ beban mesin, bukan perubahan kode.
 | Router mati (bukan proses server) | simulasi kill proses |
 | Upload 500 MB ke 100 PC | lihat Stage 5 (TIDAK TERUJI) |
 
+### Stage 8 — Fan-out chunked + audio HP masuk ke server (implementasi 2026-11-12)
+
+Status: **logika selesai + unit test hijau; performa & media nyata TIDAK
+TERUJI**. Detail: `docs/13-scale-100-design.md` §17.
+
+Permintaan: "cara kerja zoom yang pakai chunking agar tidak ada bottleneck" +
+"pastikan suara dari source HP masuk ke server".
+
+**Batasan yang tetap berlaku.** Opsi B (SFU native / zero-copy) **ditunda** —
+`flutter_webrtc ^1.6.3` tidak punya primitive forwarding RTP, jadi tiap link
+relay ke anak me-*encode* ulang. Yang bisa dilakukan di level aplikasi:
+
+1. **Chunking fan-out** — anak dilayani per batch (`chunkSize`, default 4)
+   dengan jeda (`chunkInterval`, default 500 ms). CPU/uplink hub naik
+   bertahap; beban SDP/ICE ke HP tidak menumpuk dalam satu hembusan.
+2. **Batas encoder per link** — `maxBitrate` + `scaleResolutionDownBy` lewat
+   `RTCRtpSender.setParameters`, supaya biaya encode tiap anak terkendali.
+
+**Yang diubah**
+
+| Area | Perubahan |
+|---|---|
+| Server — baru | `media_server/lib/features/relay/relay_fanout.dart` (`RelayFanoutPolicy`, `planRelayChunks`, `RelayFanout`, `RelayFanoutState`) — modul murni, tanpa WebRTC native, jadi unit-testable |
+| Server — relay | `relay_manager.dart`: `_syncLinksNow` dirombak jadi admission per chunk (`_admitChunk`, `_scheduleNextChunk`, `_cancelFanoutTimer`), `_applyChildEncodingLimits(pc)`, `fanoutPolicy`/`fanoutState` getter, `sourceSettleDelay` 400 ms |
+| Server — config | `app_config.dart`: `relayChunkSize` (4), `relayChunkIntervalMs` (500), `relayChildBitrateKbps` (2000), `relayChildScaleDown` (1.0) + JSON `to/fromJson`/`copyWith` |
+| Server — audio | `media_source.dart` (`hasAudio` jujur dari track), `renderer_pool.dart` (`rebindSource`), `peer_manager.dart` (onTrack → rebind), `relay_leaf.dart` (snapshot di-update tiap track baru) |
+| Remote — audio | `peer_session_manager.dart`: `_ensureMicTrack()` — mikrofon dicapture terpisah via `getUserMedia` lalu digabung ke stream layar (`getDisplayMedia` di Android selalu tanpa audio) |
+| Test | `media_server/test/relay_fanout_test.dart` (21 test baru), `media_server/test/webrtc_fakes.dart` (`FakeMediaStreamTrack` + `FakeMediaStream` yang bisa menerima track) |
+
+**Kenapa audio tidak pernah masuk ke server (2 sebab, keduanya diperbaiki)**
+
+1. Android `getDisplayMedia` **tidak pernah** mengembalikan track audio
+   (`GetUserMediaImpl.getDisplayMedia` selalu mengisi array `audioTracks`
+   kosong) → flag `'audio': true` diabaikan. Fix: capture mikrofon terpisah
+   lalu `stream.addTrack`.
+2. Snapshot `MediaStream` di server dibuat per event `onTrack`; track audio
+   tiba setelah video → snapshot pertama video-only. Fix: `rebindSource` +
+   jeda pemantapan sumber 400 ms di relay.
+
+**Status verifikasi**
+
+| Butir | Status |
+|---|---|
+| Logika chunking + antrean fan-out | **LULUS** (21 test) |
+| `MediaSource.hasAudio` jujur | **LULUS** |
+| `flutter analyze` server + remote | **LULUS** (bersih) |
+| `flutter test` server / remote | **LULUS** — 427 / 278 |
+| Audio HP terdengar di server | **TIDAK TERUJI** (butuh 2 perangkat nyata) |
+| CPU hub turun saat fan-out besar | **TIDAK TERUJI** |
+| Ramp chunking pada 20 anak | **TIDAK TERUJI** |
+
+**TIDAK diubah:** protokol (`protocolVersion` tetap 2) — tidak ada pesan/field
+baru, jadi `shared/lib/src/protocol.dart`, `docs/03-protocol.md`, dan kedua
+`protocol_test.dart` tidak perlu disinkronkan pada tahap ini.
+
 ## Yang di-supersede oleh v3
 
 | Lokasi | Isi lama | Status baru |
@@ -1576,4 +1633,7 @@ Target **tidak** diturunkan. Angka hasil uji beban ada di
 | CPU HP sustained | < 60 % | tidak ada HP Android dalam run | **belum terukur** |
 | CPU hub | laporkan angka nyata | 12,3 % (100 klien, signaling saja) | teruji sebagian |
 | Failover hub | < 3 s | 1 604 ms (kill proses lokal → promosi backup) | teruji sebagian |
+| Audio HP masuk ke server | terdengar di output | logika LULUS (unit test) — audio nyata belum diuji | **belum terukur** |
+| Ramp fan-out chunked (20 anak) | < 10 s | belum diukur (butuh ≥2 PC) | **belum terukur** |
+| CPU hub saat fan-out 20 anak | laporkan angka nyata | belum diukur (butuh encode nyata) | **belum terukur** |
 

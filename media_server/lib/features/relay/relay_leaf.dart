@@ -315,17 +315,22 @@ class RelayLeaf {
   // -------------------------------------------------------------------------
 
   void _addSource(_InboundLink link, MediaStream stream) {
-    // onTrack bisa dipanggil beberapa kali (video + audio).
-    if (link.sourceId != null) return;
+    // onTrack bisa dipanggil beberapa kali (video lalu audio). Snapshot
+    // stream di-update setiap kali track baru datang, supaya track audio
+    // ikut diteruskan ke anak-anak subtree ini.
+    final sourceId = sourceIdFor(link.hubId, link.streamId);
+    final isNew = link.sourceId == null;
     final source = MediaSource(
-      sourceId: sourceIdFor(link.hubId, link.streamId),
+      sourceId: sourceId,
       deviceId: deviceIdFor(link.hubId),
       streamId: link.streamId,
       kind: link.kind,
       stream: stream,
     );
-    link.sourceId = source.sourceId;
+    link.sourceId = sourceId;
     ref.read(liveSourcesProvider.notifier).add(source);
+    // Renderer diarahkan ke snapshot terbaru (bisa jadi tambahan audio).
+    ref.read(rendererPoolProvider.notifier).rebindSource(sourceId, stream);
     ref
         .read(contentRegistryProvider.notifier)
         .addLive(
@@ -337,9 +342,12 @@ class RelayLeaf {
         );
     _log.info(
       LogSource.webrtc,
-      'stream relay masuk: ${source.sourceId} (${source.kind.name})',
+      'stream relay masuk: ${source.sourceId} (${source.kind.name})'
+      '${isNew ? '' : ' — track tambahan'}',
     );
-    ref.read(stageSyncProvider).onSourceAdded(source.sourceId);
+    if (isNew) {
+      ref.read(stageSyncProvider).onSourceAdded(source.sourceId);
+    }
     // Sub-relay memakai stream ini sebagai sumber fan-out ke anaknya.
     ref.read(relayManagerProvider).onRelaySourceAvailable(source);
   }

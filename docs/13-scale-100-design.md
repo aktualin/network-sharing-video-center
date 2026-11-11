@@ -1088,3 +1088,101 @@ Perkakas (semua lewat skrip, tanpa menjalankan aplikasi):
 - `tools/verify.sh` — analyze + test (3 paket) + uji beban, satu perintah.
 
 Artefak run mentah: `docs/scale-load-test/`.
+
+---
+
+## 17. Hasil tahap fan-out chunked + audio HP (implementasi)
+
+Status: **logika terimplementasi + unit test hijau; performa & media nyata
+TIDAK TERUJI**.
+
+Tahap ini menjawab permintaan: "cara kerja zoom yang pakai chunking agar tidak
+ada bottleneck" dan "suara dari source HP masuk ke server".
+
+### 17.1 Batasan yang tidak bisa dihilangkan
+
+Opsi B (§2.1) — SFU native / zero-copy — **tetap ditunda**: `flutter_webrtc
+^1.6.3` tidak punya primitive forwarding RTP, jadi `addTrack` ke PC kedua
+selalu lewat encoder lagi. Yang bisa dilakukan di level aplikasi adalah:
+
+1. **Chunking fan-out** — anak dilayani per batch, bukan semuanya sekaligus.
+2. **Batas encoder per link** — `maxBitrate` + `scaleResolutionDownBy` lewat
+   `RTCRtpSender.setParameters`, supaya biaya encode tiap anak terkendali.
+
+Keduanya mengurangi beban *sesaat* (ramp) dan biaya *per anak*, bukan
+menghilangkan re-encode.
+
+### 17.2 Fan-out chunked
+
+Modul baru (murni, tanpa WebRTC native, jadi unit-testable):
+`media_server/lib/features/relay/relay_fanout.dart`.
+
+| Konsep | Isi |
+|---|---|
+| `RelayFanoutPolicy` | `chunkSize` (default 4), `chunkInterval` (default 500 ms), `childMaxBitrateKbps` (default 2000), `childScaleDown` (default 1.0) |
+| `planRelayChunks(ids, chunkSize)` | membagi daftar anak menjadi chunk berukuran tetap, urutan dipertahankan |
+| `RelayFanout` | antrean: `setDesired` → `takeNextChunk` → `markAdmitted` / `markFailed` / `release`; status *in-flight* mencegah anak diambil dua kali |
+| `RelayFanoutState` | snapshot observability: desired / admitted / failed / pending / chunks |
+
+Integrasi di `relay_manager.dart`:
+
+- `_syncLinksNow()` dirombak: hanya menghitung anak yang belum punya link,
+  lalu.takeNextChunk()` — anak dilayani **maks `chunkSize` per chunk**.
+- `_scheduleNextChunk()` menjadwalkan chunk berikutnya via
+  `Timer(chunkInterval)` → `_syncLinks()`; timer dibatalkan kalau antrean
+  habis.
+- `_dropLink` → `markFailed` (gagal = tidak dicoba lagi) atau `release`
+  (ditutup normal = boleh dicoba lagi).
+- `_rebuildLinks` / `_closeAllLinks` → `reset()` fan-out.
+- `_applyChildEncodingLimits(pc)` memasang `maxBitrate` + `scaleResolutionDownBy`
+  + `degradationPreference = MAINTAIN_RESOLUTION` di tiap sender video link
+  anak (via `RTCRtpSender.setParameters`).
+- Config baru di `app_config.dart`: `relayChunkSize`, `relayChunkIntervalMs`,
+  `relayChildBitrateKbps`, `relayChildScaleDown`.
+
+Efek yang diharapkan (belum diukur):
+
+- CPU/uplink hub naik **bertahap**, bukan melompat saat 20 anak aktif
+  bersamaan.
+- Beban SDP/ICE ke HP tidak menumpuk dalam satu hembusan — offer/ICE anak
+  relay dialihkan ke **satu** HP lewat jalur sinyal tunggal.
+
+Yang **belum** terbukti: apakah `addTrack` per child di libwebrtc memang
+menjalankan satu encoder per child (§4.3b Skenario B). Chunking +
+batas bitrate membuat lonjakanCPU lebih landai, tapi **tidak** menghapus
+biaya per anak kalau Skenario B ternyata benar.
+
+### 17.3 Audio dari HP masuk ke server
+
+Dua sebab audio tidak pernah sampai ke server:
+
+1. **Android `getDisplayMedia` tidak pernah mengembalikan track audio.**
+   `flutter_webrtc` → `GetUserMediaImpl.getDisplayMedia` selalu mengisi array
+   `audioTracks` **kosong**, jadi flag `'audio': true` diabaikan.
+2. **Snapshot stream di server dibuat per event `onTrack`.** Track audio
+   tiba setelah video, jadi snapshot pertama hanya berisi video.
+
+Perbaikan:
+
+| Sisi | Perubahan |
+|---|---|
+| Remote (`peer_session_manager.dart`) | `_ensureMicTrack(stream, wantMic)` — mikrofon dicapture terpisah lewat `getUserMedia({'audio': true, 'video': false})`, lalu track-nya digabung ke stream yang sama (`stream.addTrack`). `micEnabled` memakai hasil nyata (bukan asumsi). |
+| Server (`peer_manager.dart`) | `onTrack` memanggil `rendererPool.rebindSource(sourceId, stream)` supaya renderer diarahkan ke snapshot terbaru (bisa jadi tambahan track audio). |
+| Server (`relay_leaf.dart`) | `_addSource` tidak lagi berhenti di track pertama — snapshot di-update tiap track baru datang, dan diteruskan ke sub-relay. |
+| Server (`renderer_pool.dart`) | `rebindSource(sourceId, stream)` — ganti `srcObject` renderer milik sumber itu. Tanpa ini, `setVolume`/`muted` (`RTCVideoRenderer.setVolume` → `getAudioTracks()`) tidak pernah menyentuh track audio. |
+| Server (`relay_manager.dart`) | `sourceSettleDelay` 400 ms — jeda pemantapan sumber sebelum link relay dibangun, supaya link dibuat **sekali** dengan track lengkap (video + audio), bukan dua kali. |
+| Server (`media_source.dart`) | `MediaSource.hasAudio` dihitung dari track yang benar-benar ada (sebelumnya hardcode `true` — berbohong ke UI). |
+
+`docs/06-streaming-quality.md` §Audio HP ditulis ulang sesuai temuan ini.
+
+### 17.4 Status verifikasi
+
+| Butir | Status |
+|---|---|
+| Logika chunking + antrean fan-out | **LULUS** — `media_server/test/relay_fanout_test.dart` (21 test) |
+| `MediaSource.hasAudio` jujur | **LULUS** — test yang sama |
+| `flutter analyze` (server + remote) | **LULUS** — bersih |
+| `flutter test` server / remote | **LULUS** — 427 / 278 test |
+| Audio HP benar-benar terdengar di server | **TIDAK TERUJI** — butuh 2 perangkat nyata |
+| Penurunan CPU hub saat fan-out besar | **TIDAK TERUJI** — butuh ≥2 PC + encode nyata |
+| Ramp chunking (chunkSize 4 → 20 anak) | **TIDAK TERUJI** |

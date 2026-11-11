@@ -107,6 +107,12 @@ class AppConfig {
     // Relay hub (NSVC v3, Stage 3): PC ini menjadi hub tree relay.
     this.relayHubEnabled = false,
     this.maxRelayLeaves = 20,
+    // Fan-out chunked (NSVC v3): anak dilayani per chunk + batas encoder
+    // per link supaya hub tidak menjadi bottleneck mendadak.
+    this.relayChunkSize = 4,
+    this.relayChunkIntervalMs = 500,
+    this.relayChildBitrateKbps = 2000,
+    this.relayChildScaleDown = 1.0,
     // Backup hub (Stage 4): `host:port` PC yang dipromosikan HP bila hub ini
     // berhenti mengirim heartbeat. Null = tanpa backup (kembali ke mesh).
     this.relayBackupHubId,
@@ -148,6 +154,24 @@ class AppConfig {
   /// backup: HP kembali ke mesh setelah heartbeat hilang.
   final String? relayBackupHubId;
 
+  /// Jumlah anak relay yang dilayani **per chunk**.
+  ///
+  /// Fan-out besar dilayani bertahap supaya ramp CPU/uplink di hub dan
+  /// beban SDP/ICE ke HP tidak menumpuk dalam satu hembusan.
+  final int relayChunkSize;
+
+  /// Jeda antar chunk fan-out (ms).
+  final int relayChunkIntervalMs;
+
+  /// Batas bitrate per link relay (kbps). 0 = pakai default libwebrtc.
+  ///
+  /// Menurunkan batas ini memangkas kerja encode tiap anak (CPU) dan uplink
+  /// hub (bandwidth) — dua bottleneck utama relay.
+  final int relayChildBitrateKbps;
+
+  /// Faktor penurunan resolusi per link relay (2.0 = setengah resolusi).
+  final double relayChildScaleDown;
+
   final bool pauseHidden;
   final bool autoApproveShowRequest;
   final bool autoFill;
@@ -179,6 +203,10 @@ class AppConfig {
     'relayHubEnabled': relayHubEnabled,
     'maxRelayLeaves': maxRelayLeaves,
     'relayBackupHubId': ?relayBackupHubId,
+    'relayChunkSize': relayChunkSize,
+    'relayChunkIntervalMs': relayChunkIntervalMs,
+    'relayChildBitrateKbps': relayChildBitrateKbps,
+    'relayChildScaleDown': relayChildScaleDown,
     'pauseHidden': pauseHidden,
     'autoApproveShowRequest': autoApproveShowRequest,
     'autoFill': autoFill,
@@ -213,6 +241,14 @@ class AppConfig {
       relayHubEnabled: j['relayHubEnabled'] as bool? ?? d.relayHubEnabled,
       maxRelayLeaves: j['maxRelayLeaves'] as int? ?? d.maxRelayLeaves,
       relayBackupHubId: j['relayBackupHubId'] as String? ?? d.relayBackupHubId,
+      relayChunkSize: j['relayChunkSize'] as int? ?? d.relayChunkSize,
+      relayChunkIntervalMs:
+          j['relayChunkIntervalMs'] as int? ?? d.relayChunkIntervalMs,
+      relayChildBitrateKbps:
+          j['relayChildBitrateKbps'] as int? ?? d.relayChildBitrateKbps,
+      relayChildScaleDown:
+          (j['relayChildScaleDown'] as num?)?.toDouble() ??
+          d.relayChildScaleDown,
       pauseHidden: j['pauseHidden'] as bool? ?? d.pauseHidden,
       autoApproveShowRequest:
           j['autoApproveShowRequest'] as bool? ?? d.autoApproveShowRequest,
@@ -245,6 +281,10 @@ class AppConfig {
     int? maxRelayLeaves,
     String? relayBackupHubId,
     bool clearRelayBackupHub = false,
+    int? relayChunkSize,
+    int? relayChunkIntervalMs,
+    int? relayChildBitrateKbps,
+    double? relayChildScaleDown,
     bool? pauseHidden,
     bool? autoApproveShowRequest,
     bool? autoFill,
@@ -270,6 +310,10 @@ class AppConfig {
     relayBackupHubId: clearRelayBackupHub
         ? null
         : (relayBackupHubId ?? this.relayBackupHubId),
+    relayChunkSize: relayChunkSize ?? this.relayChunkSize,
+    relayChunkIntervalMs: relayChunkIntervalMs ?? this.relayChunkIntervalMs,
+    relayChildBitrateKbps: relayChildBitrateKbps ?? this.relayChildBitrateKbps,
+    relayChildScaleDown: relayChildScaleDown ?? this.relayChildScaleDown,
     pauseHidden: pauseHidden ?? this.pauseHidden,
     autoApproveShowRequest:
         autoApproveShowRequest ?? this.autoApproveShowRequest,

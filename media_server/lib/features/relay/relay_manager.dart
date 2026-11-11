@@ -12,6 +12,7 @@ import '../webrtc/ice_filter.dart';
 import '../webrtc/media_source.dart';
 import '../webrtc/rtc_stats.dart';
 import 'hub_election.dart';
+import 'relay_fanout.dart';
 import 'relay_identity.dart';
 import 'relay_link_stats.dart';
 import 'relay_topology.dart';
@@ -80,6 +81,15 @@ class RelayManager {
   /// (mencegah loop buat-gagal-buat).
   final Set<String> _failed = {};
 
+  /// Antrean fan-out chunked (lihat `relay_fanout.dart`).
+  ///
+  /// Anak dilayani per chunk supaya CPU/uplink hub naik bertahap dan SDP/ICE
+  /// tidak menumpuk lewat satu HP.
+  final RelayFanout _fanout = RelayFanout();
+
+  /// Timer jeda antar chunk fan-out.
+  Timer? _fanoutTimer;
+
   /// Tree lengkap — hanya diisi di hub.
   RelayTopology? _topology;
 
@@ -146,6 +156,23 @@ class RelayManager {
 
   /// Batas anak per node (dulu "maks PC leaf"; di Stage 3 jadi fan-out).
   int get maxLeaves => ref.read(configValueProvider).maxRelayLeaves;
+
+  /// Kebijakan fan-out chunked (dari config server).
+  RelayFanoutPolicy get fanoutPolicy {
+    final cfg = ref.read(configValueProvider);
+    return RelayFanoutPolicy(
+      chunkSize: cfg.relayChunkSize,
+      chunkInterval: Duration(milliseconds: cfg.relayChunkIntervalMs),
+      childMaxBitrateKbps: cfg.relayChildBitrateKbps,
+      childScaleDown: cfg.relayChildScaleDown,
+    );
+  }
+
+  /// Cuplikan state fan-out (observability).
+  RelayFanoutState get fanoutState {
+    _fanout.policy = fanoutPolicy;
+    return _fanout.state;
+  }
 
   int get fanOutMax => maxLeaves;
 
@@ -558,7 +585,10 @@ class RelayManager {
         LogSource.webrtc,
         'stream sumber ${source.sourceId} diganti, link relay dibuat ulang',
       );
-      unawaited(_rebuildLinks());
+      // Track audio biasanya tiba sedikit setelah video. Tunggu sebentar
+      // supaya link dibangun ulang **sekali** dengan track lengkap
+      // (video + audio), bukan dua kali.
+      _scheduleRebuild();
       return;
     }
     _source = source;
@@ -567,7 +597,21 @@ class RelayManager {
       LogSource.webrtc,
       'sumber relay tersedia: ${source.sourceId} (${source.kind.name})',
     );
-    unawaited(_syncLinks());
+    _scheduleRebuild();
+  }
+
+  /// Jeda pemantapan sumber sebelum link relay dibuat.
+  static const sourceSettleDelay = Duration(milliseconds: 400);
+
+  /// Timer pemantapan sumber.
+  Timer? _settleTimer;
+
+  /// Bangun ulang link relay setelah jeda pemantapan (dicoalesce).
+  void _scheduleRebuild() {
+    _settleTimer?.cancel();
+    _settleTimer = Timer(sourceSettleDelay, () {
+      unawaited(_rebuildLinks());
+    });
   }
 
   /// Sumber hilang (HP berhenti share / induk putus).
@@ -694,35 +738,74 @@ class RelayManager {
         continue;
       }
       _links.remove(id);
+      _fanout.release(id);
       await link.close();
       _log.info(LogSource.webrtc, 'link relay ke $id ditutup');
     }
 
     final source = _source;
-    if (source == null || desired.isEmpty) return;
+    if (source == null || desired.isEmpty) {
+      _fanout.setDesired(const []);
+      _cancelFanoutTimer();
+      return;
+    }
     final self = await _selfIdOrNull();
-    for (final id in desired) {
-      if (_links.containsKey(id)) continue;
-      if (_failed.contains(id)) continue;
+    final missing = <String>[
+      for (final id in desired)
+        if (!_links.containsKey(id) && !_failed.contains(id)) id,
+    ];
+    _fanout.policy = fanoutPolicy;
+    _fanout.setDesired(missing);
+    await _admitChunk(source, self);
+    _scheduleNextChunk();
+  }
+
+  /// Layani satu chunk anak (maks `chunkSize` PC per chunk).
+  Future<void> _admitChunk(MediaSource source, String? self) async {
+    final chunk = _fanout.takeNextChunk();
+    if (chunk == null) return;
+    for (final id in chunk) {
+      if (_links.containsKey(id)) {
+        _fanout.markAdmitted(id);
+        continue;
+      }
       final owner = childOwners[id];
       if (owner == null) {
         _log.warn(
           LogSource.webrtc,
           'anak $id tidak punya HP penerus — link dilewati',
         );
+        _fanout.markFailed(id);
         continue;
       }
       try {
         final link = await _createLink(id, owner, source, self);
         _links[id] = link;
+        _fanout.markAdmitted(id);
       } catch (e, st) {
         _failed.add(id);
+        _fanout.markFailed(id);
         _log.error(
           LogSource.webrtc,
           'gagal membuat link relay ke $id: $e\n$st',
         );
       }
     }
+    _log.info(LogSource.webrtc, 'chunk fan-out: ${_fanout.state}');
+  }
+
+  /// Jadwalkan chunk berikutnya (bila antrean masih ada).
+  void _scheduleNextChunk() {
+    _cancelFanoutTimer();
+    if (_fanout.isComplete) return;
+    _fanoutTimer = Timer(fanoutPolicy.chunkInterval, () {
+      unawaited(_syncLinks());
+    });
+  }
+
+  void _cancelFanoutTimer() {
+    _fanoutTimer?.cancel();
+    _fanoutTimer = null;
   }
 
   Future<_ChildLink> _createLink(
@@ -770,6 +853,8 @@ class RelayManager {
       await pc.addTrack(track, source.stream);
     }
 
+    await _applyChildEncodingLimits(pc);
+
     final offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
     final sdp = offer.sdp;
@@ -802,7 +887,13 @@ class RelayManager {
 
   Future<void> _dropLink(String childId, {bool failed = true}) async {
     final link = _links.remove(childId);
-    if (failed) _failed.add(childId);
+    if (failed) {
+      _failed.add(childId);
+      _fanout.markFailed(childId);
+    } else {
+      // Bukan kegagalan: anak boleh dicoba lagi pada sinkronisasi berikutnya.
+      _fanout.release(childId);
+    }
     if (link == null) return;
     await link.close();
     if (isHub) await _broadcastRole(RelayRole.hub);
@@ -810,7 +901,10 @@ class RelayManager {
 
   /// Tutup semua link lalu buat ulang untuk sumber saat ini.
   Future<void> _rebuildLinks() async {
+    _settleTimer?.cancel();
+    _settleTimer = null;
     await _closeAllLinks();
+    _fanout.reset();
     await _syncLinks();
     if (isHub) await _broadcastRole(RelayRole.hub);
   }
@@ -818,8 +912,61 @@ class RelayManager {
   Future<void> _closeAllLinks() async {
     final links = _links.values.toList();
     _links.clear();
+    _fanout.reset();
+    _cancelFanoutTimer();
     for (final link in links) {
       await link.close();
+    }
+  }
+
+  /// Batasi kerja encoder tiap link anak (CPU + uplink hub).
+  ///
+  /// Tanpa batas ini, tiap anak me-*encode* ulang stream sumber dengan
+  /// default libwebrtc — fan-out naik, CPU hub meledak. Batas bitrate +
+  /// penurunan resolusi membuat biaya per anak terkendali.
+  Future<void> _applyChildEncodingLimits(RTCPeerConnection pc) async {
+    final policy = fanoutPolicy;
+    final maxBitrate = policy.childMaxBitrateKbps > 0
+        ? policy.childMaxBitrateKbps * 1000
+        : null;
+    final scale = policy.childScaleDown <= 0 ? 1.0 : policy.childScaleDown;
+    if (maxBitrate == null && scale == 1.0) return;
+    try {
+      final senders = await pc.getSenders();
+      for (final sender in senders) {
+        final track = sender.track;
+        if (track == null || track.kind != 'video') continue;
+        final params = sender.parameters;
+        final existing = params.encodings ?? const <RTCRtpEncoding>[];
+        final encodings = existing.isEmpty
+            ? <RTCRtpEncoding>[RTCRtpEncoding(active: true)]
+            : existing
+                  .map(
+                    (e) => RTCRtpEncoding(
+                      rid: e.rid,
+                      active: e.active,
+                      maxBitrate: maxBitrate ?? e.maxBitrate,
+                      minBitrate: e.minBitrate,
+                      maxFramerate: e.maxFramerate,
+                      numTemporalLayers: e.numTemporalLayers,
+                      scaleResolutionDownBy: scale,
+                      ssrc: e.ssrc,
+                      priority: e.priority,
+                      networkPriority: e.networkPriority,
+                    ),
+                  )
+                  .toList();
+        params.encodings = encodings;
+        params.transactionId = 'nsvc-${DateTime.now().microsecondsSinceEpoch}';
+        params.degradationPreference =
+            RTCDegradationPreference.MAINTAIN_RESOLUTION;
+        await sender.setParameters(params);
+      }
+    } catch (e) {
+      _log.warn(
+        LogSource.webrtc,
+        'gagal memasang batas encoder link relay: $e',
+      );
     }
   }
 

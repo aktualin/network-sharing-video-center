@@ -64,6 +64,52 @@ Dari `stats` remote (loss, rtt) dan `getStats()` server (packetsLost, jitter, fr
 - `lossPct < 1` dan `rtt < 100` selama 10 sampel (20 s) → kembali ke profil yang ditetapkan Stage.
 - Penurunan karena jaringan tidak pernah melebihi batas bawah `low`.
 
+## Audio dari HP (share layar & kamera)
+
+### Share layar di Android tidak pernah membawa audio
+
+`getDisplayMedia` di Android **tidak pernah** mengembalikan track audio.
+Di `flutter_webrtc` → `GetUserMediaImpl.getDisplayMedia` array `audioTracks`
+selalu diisi kosong, jadi flag `'audio': true` pada constraints **diabaikan**.
+Konsekuensinya:
+
+- Flag `audio: true` di `getDisplayMedia` bukan bukti mikrofon aktif.
+- Capture audio mikrofon yang terpisah harus diminta eksplisit.
+
+### Cara yang benar: mikrofon dicapture terpisah lalu digabung
+
+Remote (`media_remote/lib/features/webrtc/peer_session_manager.dart`,
+`_ensureMicTrack`):
+
+1. `getDisplayMedia({'audio': useMic, 'video': ...})` → stream video.
+2. Bila stream belum punya track audio dan mikrofon diminta:
+   `getUserMedia({'audio': true, 'video': false})` → track mikrofon, lalu
+   `stream.addTrack(micTrack)` ke stream yang **sama**.
+3. `micEnabled` diisi dari hasil nyata (`stream.getAudioTracks().isNotEmpty`),
+   bukan dari flag yang diminta.
+
+Semua PC tujuan memakai `MediaStream` yang sama, jadi satu track mikrofon
+ter-encode di setiap PC (encoder audio jauh lebih murah daripada video).
+
+### Snapshot stream di server
+
+Server membuat snapshot `MediaStream` **per event `onTrack`**. Track audio
+biasanya tiba **setelah** video, jadi snapshot pertama hanya berisi video.
+Konsekuensi & penanganannya:
+
+- `PeerManager.onTrack` → `RendererPool.rebindSource(sourceId, stream)`
+  (arahkan renderer ke snapshot terbaru).
+- `RelayManager` menunggu `sourceSettleDelay` (400 ms) sebelum membangun link
+  relay, supaya link dibuat sekali dengan track lengkap.
+- `RelayLeaf._addSource` meng-update snapshot tiap track baru datang, bukan
+  berhenti di track pertama.
+- `MediaSource.hasAudio` dihitung dari track yang benar-benar ada — bukan
+  hardcode `true`.
+
+Tanpa `rebindSource`, `RTCVideoRenderer.setVolume` (yang iterasi
+`getAudioTracks()` dari snapshot) tidak pernah menyentuh track audio, jadi
+slider volume/dbisu tidak berpengaruh pada suara.
+
 ## Biaya Decode di PC
 
 - Perkiraan: 1080p30 H.264 ≈ 1 core modern/ 3–4 stream dengan hardware decode; 720p30 ≈ 2× lebih ringan; 480p ≈ 4×.

@@ -165,6 +165,9 @@ class PeerManager {
       );
       session.sources[streamId] = source;
       ref.read(liveSourcesProvider.notifier).add(source);
+      // Track audio bisa tiba setelah video — arahkan renderer ke snapshot
+      // terbaru supaya track audio ikut bisa diatur (volume/mute).
+      ref.read(rendererPoolProvider.notifier).rebindSource(source.sourceId, source.stream);
       ref.read(contentRegistryProvider.notifier).addLive(
             sourceId: source.sourceId,
             type: contentTypeOf(kind),

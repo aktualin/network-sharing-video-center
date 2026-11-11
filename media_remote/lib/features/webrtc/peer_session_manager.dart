@@ -236,10 +236,15 @@ class PeerSessionManager extends Notifier<PeerSessionManagerState> {
         'audio': useMic,
         'video': videoConstraints(width: w, height: h),
       });
+      // `getDisplayMedia` di Android **tidak pernah** mengembalikan track
+      // audio (`GetUserMediaImpl.getDisplayMedia` selalu mengisi array
+      // `audioTracks` kosong). Kalau user minta mikrofon, mikrofon harus
+      // dicapture terpisah lalu digabung ke stream yang sama.
+      final hasMic = await _ensureMicTrack(stream, wantMic: useMic);
       final ok = await _startStream(
         stream,
         kind: StreamKind.screen,
-        micEnabled: useMic,
+        micEnabled: hasMic,
       );
       if (!ok) await const MediaForegroundService().stop();
       return ok;
@@ -247,6 +252,41 @@ class PeerSessionManager extends Notifier<PeerSessionManagerState> {
       _log.error(LogSource.screen, 'gagal menangkap layar: $e');
       state = state.copyWith(error: 'Gagal menangkap layar: $e');
       await const MediaForegroundService().stop();
+      return false;
+    }
+  }
+
+  /// Pastikan stream punya track audio (mikrofon).
+  ///
+  /// `getDisplayMedia` di Android selalu mengembalikan stream **video-only**
+  /// — flag `audio: true` diabaikan (`GetUserMediaImpl.getDisplayMedia`
+  /// selalu mengisi array `audioTracks` kosong). Karena itu mikrofon harus
+  /// dicapture terpisah lewat `getUserMedia` dan track-nya digabung ke
+  /// stream yang sama, supaya ikut ter-encode dan terkirim ke server.
+  ///
+  /// Mengembalikan true bila stream akhirnya punya track audio.
+  Future<bool> _ensureMicTrack(
+    MediaStream stream, {
+    required bool wantMic,
+  }) async {
+    if (stream.getAudioTracks().isNotEmpty) return true;
+    if (!wantMic) return false;
+    try {
+      final mic = await navigator.mediaDevices.getUserMedia({
+        'audio': true,
+        'video': false,
+      });
+      final track = mic.getAudioTracks().firstOrNull;
+      if (track == null) {
+        _log.warn(LogSource.screen, 'microfon tidak menghasilkan track audio');
+        return false;
+      }
+      await stream.addTrack(track);
+      _log.info(LogSource.screen, 'track mikrofon digabung ke stream layar');
+      return true;
+    } catch (e) {
+      _log.error(LogSource.screen, 'gagal menangkap mikrofon: $e');
+      state = state.copyWith(error: 'Gagal menangkap mikrofon: $e');
       return false;
     }
   }

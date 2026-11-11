@@ -28,9 +28,14 @@ class MediaSource {
 
   bool get hasVideo => kind == StreamKind.screen || kind == StreamKind.camera;
 
-  /// Sumber membawa track audio. Sharing layar/kamera boleh menyertakan
-  /// mikrofon; tidak ada lagi stream audio-only.
-  bool get hasAudio => true;
+  /// Sumber membawa track audio?
+  ///
+  /// Dihitung dari track yang benar-benar ada di stream. Android
+  /// `getDisplayMedia` **tidak pernah** mengembalikan track audio
+  /// (`flutter_webrtc` → `GetUserMediaImpl.getDisplayMedia` selalu mengisi
+  /// array `audioTracks` kosong), jadi asumsi "selalu ada audio" pernah
+  /// berbohong ke UI.
+  bool get hasAudio => stream.getTracks().any((t) => t.kind == 'audio');
 }
 
 /// Peta sourceId → sumber live. Owner tunggal `MediaStream` (dokumen 04).

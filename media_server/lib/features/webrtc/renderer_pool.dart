@@ -58,13 +58,19 @@ class RendererPool extends Notifier<RendererPoolState> {
     final max = ref.read(rendererPoolLimitProvider);
     if (_entries.length >= max) {
       state = state.copyWith(rejected: state.rejected + 1);
-      _log.warn(LogSource.webrtc, 'pool renderer penuh ($max), tampilan "$viewKey" ditolak');
+      _log.warn(
+        LogSource.webrtc,
+        'pool renderer penuh ($max), tampilan "$viewKey" ditolak',
+      );
       return null;
     }
 
     final source = ref.read(liveSourcesProvider)[sourceId];
     if (source == null) {
-      _log.warn(LogSource.webrtc, 'sumber "$sourceId" tidak ada, renderer tidak dibuat');
+      _log.warn(
+        LogSource.webrtc,
+        'sumber "$sourceId" tidak ada, renderer tidak dibuat',
+      );
       return null;
     }
 
@@ -101,6 +107,27 @@ class RendererPool extends Notifier<RendererPoolState> {
   int countFor(String sourceId) =>
       _entries.values.where((e) => e.sourceId == sourceId).length;
 
+  /// Arahkan ulang renderer milik [sourceId] ke stream terbaru.
+  ///
+  /// Track audio biasanya tiba **setelah** track video, dan snapshot stream
+  /// di server dibuat per event `onTrack`. Tanpa arah ulang, renderer tetap
+  /// memegang snapshot video-only: audio tetap berbunyi (native mencari
+  /// stream lewat id) tapi volume/mute tidak bisa mengatur track audio.
+  void rebindSource(String sourceId, MediaStream stream) {
+    for (final entry in _entries.values.toList()) {
+      if (entry.sourceId != sourceId) continue;
+      if (identical(entry.renderer.srcObject, stream)) continue;
+      try {
+        entry.renderer.srcObject = stream;
+      } catch (e) {
+        _log.warn(
+          LogSource.webrtc,
+          'gagal arahkan ulang renderer $sourceId: $e',
+        );
+      }
+    }
+  }
+
   /// Set volume audio (0..1) untuk semua renderer milik satu sumber.
   void setSourceVolume(String sourceId, double volume) {
     for (final entry in _entries.values) {
@@ -114,8 +141,9 @@ class RendererPool extends Notifier<RendererPoolState> {
   }
 }
 
-final rendererPoolProvider =
-    NotifierProvider<RendererPool, RendererPoolState>(RendererPool.new);
+final rendererPoolProvider = NotifierProvider<RendererPool, RendererPoolState>(
+  RendererPool.new,
+);
 
 /// Batas renderer aktif (dari config server).
 final rendererPoolLimitProvider = Provider<int>((ref) {
