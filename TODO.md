@@ -1052,13 +1052,26 @@ Status: **kode selesai + uji unit hijau; penerimaan fisik TIDAK TERUJI**
    dijalankan tanpa WebRTC native; yang diuji adalah `sessionTargets()`
    (pure) + `relayTarget()`.
 
+**Yang benar-benar terverifikasi di sesi ini (bukan bukti media):**
+
+- `flutter analyze` bersih di 3 paket; `flutter test` 242 / 210 lulus.
+- Smoke runtime macOS dari build yang berisi kode Stage 2
+  (`tool/headless_server.dart`): server hidup di mode mesh
+  (`relayHubEnabled=false`) **dan** mode hub (`true`), config baru
+  terbaca/tertulis, tidak ada unhandled exception saat
+  `RelayManager.attach()` + `start()`. Smoke ini hanya membuktikan wiring
+  hidup, **bukan** video tampil.
+
 **TIDAK TERUJI (jangan diklaim lulus):**
 
 | Butir | Alasan |
 |---|---|
-| 2–3 PC nyata menampilkan video | butuh ≥ 2 mesin + media WebRTC |
-| CPU hub fan-out 8 | mesin uji kedua tidak ada |
-| `addTrack` track hasil `onTrack` ke PC lain | perilaku native libwebrtc — risiko #7; kalau ditolak perlu penerusan frame |
+| 2–3 PC nyata menampilkan video | butuh ≥ 2 mesin + media WebRTC native |
+| CPU hub fan-out 8 | mesin uji kedua tidak ada; belum diukur sama sekali |
+| `addTrack` track hasil `onTrack` ke PC lain | native libwebrtc; Dart hanya `invokeMethod('addTrack', {trackId, streamIds})` (flutter_webrtc 1.6.3) — tidak ada jaminan remote track diterima. Risiko #7: kalau ditolak, perlu penerusan frame |
+| Jalur signaling relay saat runtime | **nol** test otomatis untuk `RelayManager._onTopology/_createLink`, `RelayLeaf._onOffer`, `HubSelector.forwardRelay` (termasuk tulis ulang `from`/`to`), dan `PeerSessionManager._reconcileSessions`. Yang diuji hanya fungsi murni + serialisasi protokol |
+| Mesh default (relay mati) setelah refactor | `_reconcileSessions` mengubah jalur default; unit test hanya state/stop, media mesh belum dijalankan ulang secara fisik |
+| Toggle + slider relay di UI Jaringan | belum ada widget test; yang diuji hanya validasi angka di `NetworkDraft` |
 
 ## Yang di-supersede oleh v3
 

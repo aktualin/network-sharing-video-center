@@ -496,13 +496,27 @@ Kode Stage 2 sudah masuk di branch `feat/scale-100-pc`; angka di §4 masih
   (echo/tanpa `to`/tidak terhubung), `effectiveEncodeTargets`.
 - Serialisasi protokol `from`/`to`/`kind` + penolakan nilai tidak valid.
 
+### Yang terverifikasi di sesi ini (bukan bukti media)
+
+- `flutter analyze` bersih di `shared`, `media_server`, `media_remote`;
+  `flutter test` **242 / 210** lulus.
+- Smoke runtime macOS dari build yang memuat kode Stage 2
+  (`tool/headless_server.dart`): server hidup di mode mesh
+  (`relayHubEnabled=false`) dan mode hub (`true`), field config baru
+  terbaca/tertulis, tanpa unhandled exception saat `RelayManager.attach()`
+  + `start()`. Ini hanya membuktikan **wiring hidup**, bukan video tampil.
+
 ### Yang **TIDAK** teruji (jangan diklaim lulus)
 
 | Butir | Alasan |
 |---|---|
 | Video tampil di 2–3 PC leaf nyata | butuh ≥ 2 mesin + WebRTC native; `flutter test` tidak menjalankan media |
-| CPU hub saat fan-out 8 | belum ada mesin uji kedua / Windows |
-| `addTrack` track hasil `onTrack` ke PC lain | perilaku native libwebrtc; **risiko utama** — bila ditolak, perlu penerusan frame (bukan sekadar `addTrack`) |
+| CPU hub saat fan-out 8 | belum ada mesin uji kedua / Windows; angka belum diukur |
+| `addTrack` track hasil `onTrack` ke PC lain | native libwebrtc. Dart hanya `invokeMethod('addTrack', {trackId, streamIds})` (flutter_webrtc 1.6.3) sehingga tidak ada jaminan remote track diterima. **Risiko utama** — bila ditolak, perlu penerusan frame |
+| Jalur signaling relay runtime | **nol** test otomatis untuk `RelayManager._onTopology` / `_createLink`, `RelayLeaf._onOffer`, `HubSelector.forwardRelay` (termasuk tulis ulang `from`/`to`), `PeerSessionManager._reconcileSessions`. Yang diuji hanya keputusan murni + serialisasi |
+| Mesh default (relay mati) setelah refactor | `_reconcileSessions` mengubah jalur default; unit test hanya state/stop, media mesh belum dijalankan ulang secara fisik |
+| Toggle + slider relay di UI Jaringan | belum ada widget test; hanya validasi angka `NetworkDraft` yang diuji |
 | Failover / re-parent | Stage 4 |
 
-Status Stage 2: **implementasi selesai, penerimaan fisik TIDAK TERUJI.**
+Status Stage 2: **implementasi selesai; penerimaan fisik dan media TIDAK
+TERUJI.**
