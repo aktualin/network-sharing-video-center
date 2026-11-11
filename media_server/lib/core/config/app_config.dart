@@ -20,26 +20,30 @@ class IceServerConfig {
   final String? username;
   final String? credential;
 
-  bool get isTurn => urls.any((u) => u.startsWith('turn:') || u.startsWith('turns:'));
+  bool get isTurn =>
+      urls.any((u) => u.startsWith('turn:') || u.startsWith('turns:'));
 
   Map<String, dynamic> toJson() => {
-        'urls': urls,
-        'username': ?username,
-        'credential': ?credential,
-      };
+    'urls': urls,
+    'username': ?username,
+    'credential': ?credential,
+  };
 
   factory IceServerConfig.fromJson(Map<String, dynamic> j) => IceServerConfig(
-        urls: (j['urls'] as List?)?.cast<String>() ?? const [],
-        username: j['username'] as String?,
-        credential: j['credential'] as String?,
-      );
+    urls: (j['urls'] as List?)?.cast<String>() ?? const [],
+    username: j['username'] as String?,
+    credential: j['credential'] as String?,
+  );
 
-  IceServerConfig copyWith({List<String>? urls, String? username, String? credential}) =>
-      IceServerConfig(
-        urls: urls ?? this.urls,
-        username: username ?? this.username,
-        credential: credential ?? this.credential,
-      );
+  IceServerConfig copyWith({
+    List<String>? urls,
+    String? username,
+    String? credential,
+  }) => IceServerConfig(
+    urls: urls ?? this.urls,
+    username: username ?? this.username,
+    credential: credential ?? this.credential,
+  );
 }
 
 class QualityProfileSpec {
@@ -52,8 +56,14 @@ class QualityProfileSpec {
 
   final int width, height, fps, kbps;
 
-  Map<String, dynamic> toJson() => {'w': width, 'h': height, 'fps': fps, 'kbps': kbps};
-  factory QualityProfileSpec.fromJson(Map<String, dynamic> j) => QualityProfileSpec(
+  Map<String, dynamic> toJson() => {
+    'w': width,
+    'h': height,
+    'fps': fps,
+    'kbps': kbps,
+  };
+  factory QualityProfileSpec.fromJson(Map<String, dynamic> j) =>
+      QualityProfileSpec(
         width: j['w'] as int,
         height: j['h'] as int,
         fps: j['fps'] as int,
@@ -62,9 +72,24 @@ class QualityProfileSpec {
 }
 
 const defaultProfiles = <QualityProfile, QualityProfileSpec>{
-  QualityProfile.low: QualityProfileSpec(width: 854, height: 480, fps: 20, kbps: 600),
-  QualityProfile.medium: QualityProfileSpec(width: 1280, height: 720, fps: 30, kbps: 1500),
-  QualityProfile.high: QualityProfileSpec(width: 1920, height: 1080, fps: 30, kbps: 3500),
+  QualityProfile.low: QualityProfileSpec(
+    width: 854,
+    height: 480,
+    fps: 20,
+    kbps: 600,
+  ),
+  QualityProfile.medium: QualityProfileSpec(
+    width: 1280,
+    height: 720,
+    fps: 30,
+    kbps: 1500,
+  ),
+  QualityProfile.high: QualityProfileSpec(
+    width: 1920,
+    height: 1080,
+    fps: 30,
+    kbps: 3500,
+  ),
 };
 
 class AppConfig {
@@ -79,9 +104,9 @@ class AppConfig {
     this.defaultProfile = QualityProfile.medium,
     this.budgetKbps = 25000,
     this.maxStreams = 9,
-    // Relay hub (NSVC v3, Stage 2): PC ini meneruskan stream HP ke PC lain.
+    // Relay hub (NSVC v3, Stage 3): PC ini menjadi hub tree relay.
     this.relayHubEnabled = false,
-    this.maxRelayLeaves = 8,
+    this.maxRelayLeaves = 20,
     this.pauseHidden = false,
     this.autoApproveShowRequest = true,
     this.autoFill = false,
@@ -110,8 +135,8 @@ class AppConfig {
   /// menyalakannya di halaman Jaringan.
   final bool relayHubEnabled;
 
-  /// Batas jumlah PC anak yang dilayani hub. Berbeda dari [maxStreams]
-  /// (batas stream masuk dari HP).
+  /// Batas anak langsung per node relay (fan-out). Berbeda dari [maxStreams]
+  /// (batas stream masuk dari HP). Default 20 → 100 PC cukup 2 lapis.
   final int maxRelayLeaves;
 
   final bool pauseHidden;
@@ -129,32 +154,33 @@ class AppConfig {
   final Map<String, int> pairedDevices;
 
   bool get needsTurnWarning =>
-      (transportMode == TransportMode.tcpOnly || transportMode == TransportMode.relayOnly) &&
+      (transportMode == TransportMode.tcpOnly ||
+          transportMode == TransportMode.relayOnly) &&
       !iceServers.any((s) => s.isTurn);
 
   Map<String, dynamic> toJson() => {
-        'serverName': serverName,
-        'port': port,
-        'accentColor': accentColor,
-        'transportMode': transportMode.wire,
-        'iceServers': iceServers.map((e) => e.toJson()).toList(),
-        'defaultProfile': defaultProfile.name,
-        'budgetKbps': budgetKbps,
-        'maxStreams': maxStreams,
-        'relayHubEnabled': relayHubEnabled,
-        'maxRelayLeaves': maxRelayLeaves,
-        'pauseHidden': pauseHidden,
-        'autoApproveShowRequest': autoApproveShowRequest,
-        'autoFill': autoFill,
-        'lostGraceSec': lostGraceSec,
-        'labelsOnOutput': labelsOnOutput,
-        'rememberPairing': rememberPairing,
-        'maxRenderers': maxRenderers,
-        'blockedDevices': blockedDevices.toList(),
-        'operatorDevices': operatorDevices.toList(),
-        'deviceNames': deviceNames,
-        'pairedDevices': pairedDevices,
-      };
+    'serverName': serverName,
+    'port': port,
+    'accentColor': accentColor,
+    'transportMode': transportMode.wire,
+    'iceServers': iceServers.map((e) => e.toJson()).toList(),
+    'defaultProfile': defaultProfile.name,
+    'budgetKbps': budgetKbps,
+    'maxStreams': maxStreams,
+    'relayHubEnabled': relayHubEnabled,
+    'maxRelayLeaves': maxRelayLeaves,
+    'pauseHidden': pauseHidden,
+    'autoApproveShowRequest': autoApproveShowRequest,
+    'autoFill': autoFill,
+    'lostGraceSec': lostGraceSec,
+    'labelsOnOutput': labelsOnOutput,
+    'rememberPairing': rememberPairing,
+    'maxRenderers': maxRenderers,
+    'blockedDevices': blockedDevices.toList(),
+    'operatorDevices': operatorDevices.toList(),
+    'deviceNames': deviceNames,
+    'pairedDevices': pairedDevices,
+  };
 
   factory AppConfig.fromJson(Map<String, dynamic> j) {
     const d = AppConfig();
@@ -163,9 +189,12 @@ class AppConfig {
       port: j['port'] as int? ?? d.port,
       accentColor: j['accentColor'] as int? ?? d.accentColor,
       transportMode: TransportMode.fromWire(j['transportMode'] as String?),
-      iceServers: (j['iceServers'] as List?)
+      iceServers:
+          (j['iceServers'] as List?)
               ?.whereType<Map>()
-              .map((e) => IceServerConfig.fromJson(Map<String, dynamic>.from(e)))
+              .map(
+                (e) => IceServerConfig.fromJson(Map<String, dynamic>.from(e)),
+              )
               .toList() ??
           d.iceServers,
       defaultProfile: QualityProfile.fromWire(j['defaultProfile'] as String?),
@@ -174,16 +203,21 @@ class AppConfig {
       relayHubEnabled: j['relayHubEnabled'] as bool? ?? d.relayHubEnabled,
       maxRelayLeaves: j['maxRelayLeaves'] as int? ?? d.maxRelayLeaves,
       pauseHidden: j['pauseHidden'] as bool? ?? d.pauseHidden,
-      autoApproveShowRequest: j['autoApproveShowRequest'] as bool? ?? d.autoApproveShowRequest,
+      autoApproveShowRequest:
+          j['autoApproveShowRequest'] as bool? ?? d.autoApproveShowRequest,
       autoFill: j['autoFill'] as bool? ?? d.autoFill,
       lostGraceSec: j['lostGraceSec'] as int? ?? d.lostGraceSec,
       labelsOnOutput: j['labelsOnOutput'] as bool? ?? d.labelsOnOutput,
       rememberPairing: j['rememberPairing'] as bool? ?? d.rememberPairing,
       maxRenderers: j['maxRenderers'] as int? ?? d.maxRenderers,
-      blockedDevices: (j['blockedDevices'] as List?)?.cast<String>().toSet() ?? const {},
-      operatorDevices: (j['operatorDevices'] as List?)?.cast<String>().toSet() ?? const {},
-      deviceNames: (j['deviceNames'] as Map?)?.cast<String, String>() ?? const {},
-      pairedDevices: (j['pairedDevices'] as Map?)?.cast<String, int>() ?? const {},
+      blockedDevices:
+          (j['blockedDevices'] as List?)?.cast<String>().toSet() ?? const {},
+      operatorDevices:
+          (j['operatorDevices'] as List?)?.cast<String>().toSet() ?? const {},
+      deviceNames:
+          (j['deviceNames'] as Map?)?.cast<String, String>() ?? const {},
+      pairedDevices:
+          (j['pairedDevices'] as Map?)?.cast<String, int>() ?? const {},
     );
   }
 
@@ -209,36 +243,36 @@ class AppConfig {
     Set<String>? operatorDevices,
     Map<String, String>? deviceNames,
     Map<String, int>? pairedDevices,
-  }) =>
-      AppConfig(
-        serverName: serverName ?? this.serverName,
-        port: port ?? this.port,
-        accentColor: accentColor ?? this.accentColor,
-        transportMode: transportMode ?? this.transportMode,
-        iceServers: iceServers ?? this.iceServers,
-        defaultProfile: defaultProfile ?? this.defaultProfile,
-        budgetKbps: budgetKbps ?? this.budgetKbps,
-        maxStreams: maxStreams ?? this.maxStreams,
-        relayHubEnabled: relayHubEnabled ?? this.relayHubEnabled,
-        maxRelayLeaves: maxRelayLeaves ?? this.maxRelayLeaves,
-        pauseHidden: pauseHidden ?? this.pauseHidden,
-        autoApproveShowRequest: autoApproveShowRequest ?? this.autoApproveShowRequest,
-        autoFill: autoFill ?? this.autoFill,
-        lostGraceSec: lostGraceSec ?? this.lostGraceSec,
-        labelsOnOutput: labelsOnOutput ?? this.labelsOnOutput,
-        rememberPairing: rememberPairing ?? this.rememberPairing,
-        maxRenderers: maxRenderers ?? this.maxRenderers,
-        blockedDevices: blockedDevices ?? this.blockedDevices,
-        operatorDevices: operatorDevices ?? this.operatorDevices,
-        deviceNames: deviceNames ?? this.deviceNames,
-        pairedDevices: pairedDevices ?? this.pairedDevices,
-      );
+  }) => AppConfig(
+    serverName: serverName ?? this.serverName,
+    port: port ?? this.port,
+    accentColor: accentColor ?? this.accentColor,
+    transportMode: transportMode ?? this.transportMode,
+    iceServers: iceServers ?? this.iceServers,
+    defaultProfile: defaultProfile ?? this.defaultProfile,
+    budgetKbps: budgetKbps ?? this.budgetKbps,
+    maxStreams: maxStreams ?? this.maxStreams,
+    relayHubEnabled: relayHubEnabled ?? this.relayHubEnabled,
+    maxRelayLeaves: maxRelayLeaves ?? this.maxRelayLeaves,
+    pauseHidden: pauseHidden ?? this.pauseHidden,
+    autoApproveShowRequest:
+        autoApproveShowRequest ?? this.autoApproveShowRequest,
+    autoFill: autoFill ?? this.autoFill,
+    lostGraceSec: lostGraceSec ?? this.lostGraceSec,
+    labelsOnOutput: labelsOnOutput ?? this.labelsOnOutput,
+    rememberPairing: rememberPairing ?? this.rememberPairing,
+    maxRenderers: maxRenderers ?? this.maxRenderers,
+    blockedDevices: blockedDevices ?? this.blockedDevices,
+    operatorDevices: operatorDevices ?? this.operatorDevices,
+    deviceNames: deviceNames ?? this.deviceNames,
+    pairedDevices: pairedDevices ?? this.pairedDevices,
+  );
 
   /// Bagian config yang dikirim ke remote lewat `hello_ack.config` / `config_update`.
   Map<String, dynamic> toRemoteConfig() => {
-        'transportMode': transportMode.wire,
-        'iceServers': iceServers.map((e) => e.toJson()).toList(),
-        'defaultProfile': defaultProfile.name,
-        'maxStreams': maxStreams,
-      };
+    'transportMode': transportMode.wire,
+    'iceServers': iceServers.map((e) => e.toJson()).toList(),
+    'defaultProfile': defaultProfile.name,
+    'maxStreams': maxStreams,
+  };
 }

@@ -57,22 +57,27 @@ flowchart TB
 
 Semua komponen di `Features` dan `Core` adalah Riverpod provider (lihat `04-code-structure.md`). UI hanya membaca state dan memanggil aksi; tidak ada logika jaringan di widget.
 
-### Relay (v3 — Stage 2)
+### Relay (v3 — Stage 3)
 
-`RelayManager` (hub) menerima `MediaSource` yang sudah didecode `PeerManager`,
-lalu membuka satu `RTCPeerConnection` per PC anak dan meng-`addTrack` track
-dari stream yang sama. `RelayLeaf` adalah sisi sebaliknya: menerima
-`relay_offer`, menjawab, dan mendaftarkan stream masuk sebagai sumber live
+`RelayManager` menerima `MediaSource` yang sudah didecode `PeerManager`. Di
+**hub**, ia menghitung tree dari laporan HP (`topology_builder`), mengirim
+penugasan beralamat ke tiap node, lalu membuka satu `RTCPeerConnection` per
+anak langsung dan meng-`addTrack` track dari stream yang sama. Di
+**sub-relay**, ia memakai stream yang baru diterima dari induk sebagai sumber
+fan-out ke anak-anaknya. `RelayLeaf` adalah sisi penerima: menerima
+`relay_offer`, memvalidasi `from == parentId`, menjawab, dan mendaftarkan
+stream masuk sebagai sumber live
 (`sourceId` = `relay-<ip>_<port>:relay:<streamId>`) sehingga stage/auto-show
 berjalan sama seperti sumber HP biasa.
 
-Keduanya **bukan pengganti** `PeerManager`: hub tetap menampilkan stream yang
-sama di layarnya sendiri (tidak dirender dua kali). Sinyal relay tetap lewat
-HP karena PC belum punya kanal ke PC lain — lihat
+Keduanya **bukan pengganti** `PeerManager`: setiap node tetap menampilkan
+stream yang sama di layarnya sendiri (tidak dirender dua kali). Sinyal relay
+tetap lewat HP karena PC belum punya kanal ke PC lain — lihat
 [`03-protocol.md`](03-protocol.md) bagian "Hub/Relay Topology".
-Peran hub dipilih manual di halaman Jaringan (`relayHubEnabled`); leaf
-menerima otomatis selama bukan hub. Batas anak: `maxRelayLeaves` (default 8,
-terpisah dari `maxStreams`).
+Peran hub dipilih manual di halaman Jaringan (`relayHubEnabled`); node lain
+menerima penugasan otomatis. Batas anak per node: `maxRelayLeaves` (default
+20, terpisah dari `maxStreams`). PC yang tidak menerima penugasan tetap
+berperilaku seperti v2 (mesh).
 
 ## Komponen Remote (`media_remote`)
 

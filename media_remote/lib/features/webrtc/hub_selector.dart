@@ -176,9 +176,17 @@ class HubSelector extends Notifier<HubSelection> {
 
   /// Terapkan `topology_update` dari [serverId].
   ///
-  /// Kalau server menyatakan `role: hub`, ia menjadi hub. Kalau hub yang
-  /// sama menyatakan peran lain (hub dimatikan), HP kembali ke mesh.
+  /// Pesan **beralamat** (`to` terisi) adalah penugasan tree untuk satu PC
+  /// lain: teruskan, jangan ubah pilihan hub HP ini. Pesan tanpa `to` dengan
+  /// `role: hub` berarti server itu hub (hub tier-0); `role` lain dari hub
+  /// yang sama berarti relay dimatikan.
   void onTopology(String serverId, SignalMessage msg) {
+    final to = msg.str('to');
+    if (to != null && to.isNotEmpty) {
+      forwardRelay(serverId, msg);
+      return;
+    }
+
     final role = RelayRole.fromWire(msg.str('role'));
     final childIds = (msg.payload['childIds'] as List?)
         ?.whereType<String>()
@@ -228,7 +236,8 @@ class HubSelector extends Notifier<HubSelection> {
         role: RelayRole.none,
         childIds: peers,
         tier: 1,
-        fanOutMax: peers.length,
+        // Protokol menolak 0; laporan tanpa peer tetap harus terkirim.
+        fanOutMax: peers.isEmpty ? 1 : peers.length,
       ),
     );
     _log.info(

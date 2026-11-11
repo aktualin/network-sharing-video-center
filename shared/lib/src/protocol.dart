@@ -539,6 +539,23 @@ class SignalMessage {
             '"fanOutMax" wajib int positif',
           );
         }
+        // Topology beralamat (Stage 3): hub → satu node lewat HP penerus.
+        _optionalString('from');
+        _optionalString('to');
+        // HP penerus untuk tiap anak (anak → deviceId HP). Wajib ada bila
+        // node ini sub-relay: PC tidak punya kanal sinyal ke PC lain.
+        final childOwners = payload['childOwners'];
+        if (childOwners != null) {
+          if (childOwners is! Map ||
+              childOwners.entries.any(
+                (e) => e.key is! String || e.value is! String,
+              )) {
+            throw ProtocolException(
+              ErrorCode.badMessage,
+              '"childOwners" harus map string → string',
+            );
+          }
+        }
       case MessageType.relayOffer:
       case MessageType.relayAnswer:
         _requireString('streamId');
@@ -997,6 +1014,9 @@ class SignalMessage {
     List<String> childIds = const [],
     int tier = 0,
     int fanOutMax = 20,
+    String? from,
+    String? to,
+    Map<String, String> childOwners = const {},
   }) => SignalMessage(
     type: MessageType.topologyUpdate,
     payload: {
@@ -1006,6 +1026,10 @@ class SignalMessage {
       'childIds': childIds,
       'tier': tier,
       'fanOutMax': fanOutMax,
+      // `from`/`to` hanya diisi untuk penugasan beralamat (Stage 3).
+      'from': ?from,
+      'to': ?to,
+      if (childOwners.isNotEmpty) 'childOwners': childOwners,
     },
   );
 

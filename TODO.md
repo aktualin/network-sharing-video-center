@@ -968,7 +968,7 @@ forwarding), bukan ditolak selamanya.
 - [x] Stage 0 — Dokumen desain + perbandingan ✅ (2026-11-11)
 - [x] Stage 1 — Protokol v2 (`protocolVersion` 1 → 2, `RelayRole`, pesan relay/topology) ✅ (2026-11-11)
 - [x] Stage 2 — Hub tunggal, 1 HP → 8 PC (`RelayManager` + `hub_selector`) — implementasi ✅ (2026-11-11), **penerimaan fisik TIDAK TERUJI**
-- [ ] Stage 3 — Tree bertingkat 1 → 100 (`topology_builder`)
+- [x] Stage 3 — Tree bertingkat 1 → 100 (`topology_builder`) — implementasi ✅ (2026-11-11), **tree fisik TIDAK TERUJI**
 - [ ] Stage 4 — Failover hub < 3 s (`hub_election`, `hub_failover`)
 - [ ] Stage 5 — Upload berantai (checksum + resume)
 - [ ] Stage 6 — UI 100 PC + rate limiting + observability
@@ -1073,6 +1073,67 @@ Status: **kode selesai + uji unit hijau; penerimaan fisik TIDAK TERUJI**
 | Mesh default (relay mati) setelah refactor | `_reconcileSessions` mengubah jalur default; unit test hanya state/stop, media mesh belum dijalankan ulang secara fisik |
 | Toggle + slider relay di UI Jaringan | belum ada widget test; yang diuji hanya validasi angka di `NetworkDraft` |
 
+### Stage 3 — Tree bertingkat 1 → 100 (implementasi 2026-11-11)
+
+Status: **kode selesai + uji unit hijau; tree fisik 100 PC TIDAK TERUJI**
+(satu sesi, tanpa 100 proses headless/PC kedua).
+
+- Protokol: `topology_update` mendapat `from`/`to` opsional + `childOwners`
+  (anak → `deviceId` HP penerus) dengan validasi. Tidak menaikkan
+  `protocolVersion`.
+- Server `features/relay/topology_builder.dart` (baru, murni): laporan tiap
+  HP → adjacency (`hub↔PC`; `PC↔PC` hanya bila satu HP melihat keduanya) →
+  BFS deterministik dengan `fanOutMax` → `RelayTopology` + `TopologyNode`
+  (`parentId`, `childIds`, `childOwners`, `tier`, `role`) + `ownerByNode`.
+- Server `features/relay/relay_topology.dart` (baru): state penugasan PC ini,
+  `topologyNodeFromMessage` (validasi role ↔ anak, tier, jumlah anak, HP
+  penerus), controller + provider.
+- Server `relay_manager.dart` (refactor): hub menyimpan laporan per HP,
+  membangun tree saat laporan berubah, mengirim penugasan **beralamat** per
+  node lewat HP pelapor, dan hanya fan-out ke `childIds` sendiri. Sub-relay
+  memakai stream dari induk sebagai sumber fan-out. Link ditutup bila anak
+  atau HP penerus berubah.
+- Server `relay_leaf.dart`: validasi `from == parentId` setelah penugasan;
+  link dari induk lama ditutup; stream diteruskan ke `RelayManager`.
+- Remote `hub_selector.dart`: penugasan beralamat diteruskan, tidak mengubah
+  hub HP; laporan tanpa peer memakai `fanOutMax: 1` (protokol menolak 0).
+- Config/UI: `maxRelayLeaves` = fan-out per node, default **20** (1–25);
+  status hub menampilkan PC/kedalaman/link, status node menampilkan
+  role/tier/induk/anak.
+- Test: `topology_builder_test.dart` (21), `relay_topology_test.dart` (14),
+  protokol (2 baru × 2 app), `hub_selector_test.dart` (+2). Total
+  `media_server` **279 lulus**, `media_remote` **214 lulus**; analyze bersih
+  3 paket.
+
+**Penyimpangan / deviasi Stage 3:**
+
+1. Tree dibangun dari **laporan HP** (clique per HP), bukan daftar PC
+   terhubung yang netral. PC yang tidak pernah dilihat HP yang sama dengan
+   node lain bisa `unassigned` — dicatat eksplisit, bukan disembunyikan.
+2. `childOwners` ditambahkan ke wire; tanpa itu sub-relay tidak tahu HP mana
+   yang meneruskan sinyal ke anaknya.
+3. Penugasan tetap dihitung hub dan dikirim beralamat; node tidak menghitung
+   topologi sendiri.
+4. Satu sumber per node masih berlaku (multi-sumber belum masuk).
+5. Dua hub belum diselesaikan — PC yang menganggap dirinya hub mengabaikan
+   penugasan; `TOPOLOGY_CONFLICT` masuk Stage 4.
+6. Identitas `parentId`/`from` bergantung pada HP yang sama melaporkan dan
+   meneruskan; alias IP vs hostname antar-HP belum diselesaikan.
+7. Tidak ada pesan "keluar" untuk node yang hilang; anak mendapat induk baru
+   dan menutup link lama, tetapi node lama bisa mengirim sampai link gagal.
+
+**TIDAK TERUJI (jangan diklaim lulus):**
+
+| Butir | Alasan |
+|---|---|
+| 100 `headless_server` membentuk tree, fan-out terukur ≤ 25 | butuh 100 proses/mesin; fan-out baru diuji sebagai fungsi murni |
+| p95 latensi HP → leaf terdalam | butuh media WebRTC nyata; belum ada angka |
+| Matikan 1 sub-relay → hanya subtree hilang, reflow | butuh tree fisik; reflow baru diuji murni |
+| Video lewat hub → sub-relay → leaf (2 re-encode) | `addTrack` track hasil `onTrack` masih risiko native |
+| Pengiriman penugasan hub → HP → PC | nol test runtime `_sendAssignments`, forwarding `topology_update` oleh HP, dan `_onTopology` beralamat |
+| Konflik dua hub / failover | Stage 4 |
+| Panel topologi UI | Stage 6 |
+
 ## Yang di-supersede oleh v3
 
 | Lokasi | Isi lama | Status baru |
@@ -1084,8 +1145,8 @@ Status: **kode selesai + uji unit hijau; penerimaan fisik TIDAK TERUJI**
 | `docs/11-roadmap.md` Roadmap v2 | v2 multi-PC 8+ | Ditambah "Roadmap v3 — Skala 100" |
 
 Batas `maxStreams` (9, sumber stream yang masuk ke satu server) **tetap
-berlaku** dan berbeda resource dari `maxRelayLeaves` (leaf per hub, default 8,
-Stage 2).
+berlaku** dan berbeda resource dari `maxRelayLeaves` (fan-out anak per node,
+default **20** sejak Stage 3; 8 di Stage 2).
 
 ## Risiko terbuka (jangan disembunyikan)
 

@@ -34,8 +34,10 @@ lib/
 │   │   ├── rtc_stats.dart            parser getStats (identik di remote)
 │   │   └── ice_filter.dart           filter candidate per TransportMode
 │   ├── relay/
-│   │   ├── relay_manager.dart        (v3) hub: fan-out 1 stream HP → ≤ maxRelayLeaves PC
-│   │   ├── relay_leaf.dart           (v3) leaf: terima relay_offer, tampilkan sebagai sumber
+│   │   ├── relay_manager.dart        (v3) hub/sub-relay: tree, penugasan, fan-out 1 stream → ≤ maxRelayLeaves anak
+│   │   ├── topology_builder.dart     (v3) fungsi murni: laporan HP → tree BFS (fan-out, kedalaman, HP penerus)
+│   │   ├── relay_topology.dart       (v3) penugasan PC ini + validasi topology_update beralamat
+│   │   ├── relay_leaf.dart           (v3) penerima: relay_offer dari induk, validasi from == parentId
 │   │   └── relay_identity.dart       (v3) ip:port & hostname PC ini untuk field to
 │   ├── content/
 │   │   ├── shared_content.dart

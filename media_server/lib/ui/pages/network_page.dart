@@ -7,6 +7,7 @@ import '../../core/protocol/protocol.dart';
 import '../../features/network/network_settings.dart';
 import '../../features/relay/relay_leaf.dart';
 import '../../features/relay/relay_manager.dart';
+import '../../features/relay/relay_topology.dart';
 import '../theme/app_theme.dart';
 
 /// Halaman Jaringan (B10.1): mode transport, ICE server, kualitas.
@@ -25,12 +26,13 @@ class _NetworkPageState extends ConsumerState<NetworkPage> {
   bool _saving = false;
   String? _status;
 
-  NetworkDraft get draft => _draft ??= NetworkDraft.fromConfig(ref.read(configValueProvider));
+  NetworkDraft get draft =>
+      _draft ??= NetworkDraft.fromConfig(ref.read(configValueProvider));
 
   void _update(NetworkDraft next) => setState(() {
-        _draft = next;
-        _status = null;
-      });
+    _draft = next;
+    _status = null;
+  });
 
   Future<void> _save() async {
     setState(() => _saving = true);
@@ -48,7 +50,9 @@ class _NetworkPageState extends ConsumerState<NetworkPage> {
     await _save();
     if (draft.validate().isNotEmpty) return;
     final n = ref.read(networkSettingsServiceProvider).applyToDevices();
-    setState(() => _status = 'Tersimpan dan dikirim ke $n perangkat (ICE restart).');
+    setState(
+      () => _status = 'Tersimpan dan dikirim ke $n perangkat (ICE restart).',
+    );
   }
 
   @override
@@ -56,7 +60,8 @@ class _NetworkPageState extends ConsumerState<NetworkPage> {
     final d = draft;
     final errors = d.validate();
     final saved = ref.watch(configValueProvider);
-    final dirty = NetworkDraft.fromConfig(saved).applyTo(saved).toJson().toString() !=
+    final dirty =
+        NetworkDraft.fromConfig(saved).applyTo(saved).toJson().toString() !=
         d.applyTo(saved).toJson().toString();
 
     return ScaffoldPage.scrollable(
@@ -67,8 +72,10 @@ class _NetworkPageState extends ConsumerState<NetworkPage> {
             padding: EdgeInsets.only(bottom: AppSpacing.m),
             child: InfoBar(
               title: Text('Mode ini butuh TURN server'),
-              content: Text('TCP only / Relay only tanpa TURN hampir pasti gagal tersambung. '
-                  'Tambahkan TURN (mis. coturn di LAN) atau pakai mode Auto.'),
+              content: Text(
+                'TCP only / Relay only tanpa TURN hampir pasti gagal tersambung. '
+                'Tambahkan TURN (mis. coturn di LAN) atau pakai mode Auto.',
+              ),
               severity: InfoBarSeverity.warning,
               isLong: true,
             ),
@@ -126,8 +133,13 @@ class _NetworkPageState extends ConsumerState<NetworkPage> {
             const SizedBox(width: AppSpacing.m),
             if (_status != null)
               Expanded(
-                child: Text(_status!,
-                    style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                child: Text(
+                  _status!,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
               ),
           ],
         ),
@@ -211,18 +223,30 @@ class _IceServerSection extends ConsumerWidget {
         Row(
           children: [
             Button(
-              onPressed: () => onChanged(draft.copyWith(iceServers: [
-                ...draft.iceServers,
-                const IceServerConfig(urls: ['stun:']),
-              ])),
+              onPressed: () => onChanged(
+                draft.copyWith(
+                  iceServers: [
+                    ...draft.iceServers,
+                    const IceServerConfig(urls: ['stun:']),
+                  ],
+                ),
+              ),
               child: const Text('+ STUN'),
             ),
             const SizedBox(width: AppSpacing.s),
             Button(
-              onPressed: () => onChanged(draft.copyWith(iceServers: [
-                ...draft.iceServers,
-                const IceServerConfig(urls: ['turn:'], username: '', credential: ''),
-              ])),
+              onPressed: () => onChanged(
+                draft.copyWith(
+                  iceServers: [
+                    ...draft.iceServers,
+                    const IceServerConfig(
+                      urls: ['turn:'],
+                      username: '',
+                      credential: '',
+                    ),
+                  ],
+                ),
+              ),
               child: const Text('+ TURN'),
             ),
           ],
@@ -251,11 +275,14 @@ class _IceServerRow extends ConsumerStatefulWidget {
 class _IceServerRowState extends ConsumerState<_IceServerRow> {
   late final _url = TextEditingController(text: widget.server.urls.join(', '));
   late final _user = TextEditingController(text: widget.server.username ?? '');
-  late final _pass = TextEditingController(text: widget.server.credential ?? '');
+  late final _pass = TextEditingController(
+    text: widget.server.credential ?? '',
+  );
   String? _probe;
   bool _probing = false;
 
-  bool get _isTurn => widget.server.isTurn || _url.text.trim().startsWith('turn');
+  bool get _isTurn =>
+      widget.server.isTurn || _url.text.trim().startsWith('turn');
 
   @override
   void dispose() {
@@ -271,11 +298,13 @@ class _IceServerRowState extends ConsumerState<_IceServerRow> {
         .map((e) => e.trim())
         .where((e) => e.isNotEmpty)
         .toList();
-    widget.onChanged(IceServerConfig(
-      urls: urls,
-      username: _isTurn ? _user.text : null,
-      credential: _isTurn ? _pass.text : null,
-    ));
+    widget.onChanged(
+      IceServerConfig(
+        urls: urls,
+        username: _isTurn ? _user.text : null,
+        credential: _isTurn ? _pass.text : null,
+      ),
+    );
   }
 
   Future<void> _test() async {
@@ -287,7 +316,9 @@ class _IceServerRowState extends ConsumerState<_IceServerRow> {
     final results = <String>[];
     for (final u in widget.server.urls) {
       final r = await probe.probe(u);
-      results.add('${r.ok ? '✓' : '✗'} $u: ${r.message}${r.rttMs != null ? ' (${r.rttMs} ms)' : ''}');
+      results.add(
+        '${r.ok ? '✓' : '✗'} $u: ${r.message}${r.rttMs != null ? ' (${r.rttMs} ms)' : ''}',
+      );
     }
     if (!mounted) return;
     setState(() {
@@ -309,7 +340,8 @@ class _IceServerRowState extends ConsumerState<_IceServerRow> {
                 flex: 3,
                 child: TextBox(
                   controller: _url,
-                  placeholder: 'stun:192.168.1.10:3478 atau turn:…?transport=tcp',
+                  placeholder:
+                      'stun:192.168.1.10:3478 atau turn:…?transport=tcp',
                   onChanged: (_) => _emit(),
                 ),
               ),
@@ -349,8 +381,13 @@ class _IceServerRowState extends ConsumerState<_IceServerRow> {
           if (_probe != null)
             Padding(
               padding: const EdgeInsets.only(top: AppSpacing.xs),
-              child: Text(_probe!,
-                  style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+              child: Text(
+                _probe!,
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: AppColors.textSecondary,
+                ),
+              ),
             ),
         ],
       ),
@@ -358,7 +395,7 @@ class _IceServerRowState extends ConsumerState<_IceServerRow> {
   }
 }
 
-/// Peran relay PC ini (Stage 2: dipilih manual, auto-election menyusul).
+/// Peran relay PC ini (Stage 3: hub dipilih manual, tree dihitung hub).
 class _RelaySection extends ConsumerWidget {
   const _RelaySection({required this.draft, required this.onChanged});
 
@@ -379,25 +416,30 @@ class _RelaySection extends ConsumerWidget {
         ),
         const SizedBox(height: AppSpacing.s),
         Text(
-          'Maks PC leaf: ${draft.maxRelayLeaves}',
+          'Fan-out maksimum per node: ${draft.maxRelayLeaves} PC',
           style: const TextStyle(fontSize: 12),
         ),
         Slider(
           value: draft.maxRelayLeaves
-              .clamp(NetworkDraft.minRelayLeaves, NetworkDraft.maxRelayLeavesLimit)
+              .clamp(
+                NetworkDraft.minRelayLeaves,
+                NetworkDraft.maxRelayLeavesLimit,
+              )
               .toDouble(),
           min: NetworkDraft.minRelayLeaves.toDouble(),
           max: NetworkDraft.maxRelayLeavesLimit.toDouble(),
-          divisions: NetworkDraft.maxRelayLeavesLimit - NetworkDraft.minRelayLeaves,
-          label: '${draft.maxRelayLeaves} PC',
+          divisions:
+              NetworkDraft.maxRelayLeavesLimit - NetworkDraft.minRelayLeaves,
+          label: '${draft.maxRelayLeaves} anak',
           onChanged: draft.relayHubEnabled
-                ? (v) => onChanged(draft.copyWith(maxRelayLeaves: v.round()))
-                : null,
+              ? (v) => onChanged(draft.copyWith(maxRelayLeaves: v.round()))
+              : null,
         ),
         const Text(
-          'Hub menerima 1 stream dari HP lalu meneruskannya ke PC lain, '
-          'jadi HP hanya perlu 1 encoder. Simpan dulu untuk menerapkan '
-          'peran baru. Default mati: mesh biasa (v2).',
+          'Hub menerima 1 stream dari HP lalu menyusun tree ke PC lain, jadi HP '
+          'hanya perlu 1 encoder. PC non-hub meneruskan ke anaknya sesuai '
+          'penugasan hub; PC tidak pernah menghubungi PC lain langsung. '
+          'Simpan dulu untuk menerapkan peran baru. Default mati: mesh biasa.',
           style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
         ),
         const SizedBox(height: AppSpacing.s),
@@ -416,22 +458,49 @@ class _RelaySection extends ConsumerWidget {
       ];
     }
     if (hub.isHub) {
+      final tree = hub.topology;
       final children = hub.childIds;
       return [
         Text(
-          'Hub aktif — ${hub.linkCount} link, '
-          '${hub.pendingCandidates.length} kandidat menunggu.',
+          tree == null
+              ? 'Hub aktif — menunggu laporan HP.'
+              : 'Hub aktif — ${tree.pcCount} PC, kedalaman ${tree.depth}, '
+                    '${hub.linkCount} link, '
+                    '${hub.pendingCandidates.length} kandidat menunggu.',
           style: const TextStyle(fontSize: 12),
         ),
         if (children.isNotEmpty)
           Text(
-            'Anak: ${children.join(', ')}',
-            style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+            'Anak langsung: ${children.join(', ')}',
+            style: const TextStyle(
+              fontSize: 11,
+              color: AppColors.textSecondary,
+            ),
           ),
         if (hub.source == null)
           const Text(
             'Belum ada sumber: minta HP mulai share.',
             style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+          ),
+      ];
+    }
+    final assignment = ref.watch(relayTopologyProvider);
+    if (assignment.hasAssignment) {
+      final self = assignment.self!;
+      final role = self.isSubRelay ? 'Sub-relay' : 'Leaf';
+      return [
+        Text(
+          '$role tier ${self.tier} — induk ${self.parentId}, '
+          '${self.childIds.length} anak, ${leaf.linkCount} stream masuk.',
+          style: const TextStyle(fontSize: 12),
+        ),
+        if (self.childIds.isNotEmpty)
+          Text(
+            'Anak: ${self.childIds.join(', ')}',
+            style: const TextStyle(
+              fontSize: 11,
+              color: AppColors.textSecondary,
+            ),
           ),
       ];
     }
@@ -482,17 +551,24 @@ class _QualitySection extends StatelessWidget {
           ),
         ),
         const SizedBox(height: AppSpacing.m),
-        Text('Budget bitrate total: $mbps Mbps', style: const TextStyle(fontSize: 12)),
+        Text(
+          'Budget bitrate total: $mbps Mbps',
+          style: const TextStyle(fontSize: 12),
+        ),
         Slider(
           value: mbps.toDouble().clamp(5, 100),
           min: 5,
           max: 100,
           divisions: 95,
           label: '$mbps Mbps',
-          onChanged: (v) => onChanged(draft.copyWith(budgetKbps: v.round() * 1000)),
+          onChanged: (v) =>
+              onChanged(draft.copyWith(budgetKbps: v.round() * 1000)),
         ),
         const SizedBox(height: AppSpacing.s),
-        Text('Maks stream sekaligus: ${draft.maxStreams}', style: const TextStyle(fontSize: 12)),
+        Text(
+          'Maks stream sekaligus: ${draft.maxStreams}',
+          style: const TextStyle(fontSize: 12),
+        ),
         Slider(
           value: draft.maxStreams.toDouble().clamp(1, 16),
           min: 1,
@@ -509,5 +585,6 @@ class _QualitySection extends StatelessWidget {
     );
   }
 
-  static String _describe(QualityProfileSpec s) => '${s.height}p ${s.fps} fps ${s.kbps} kbps';
+  static String _describe(QualityProfileSpec s) =>
+      '${s.height}p ${s.fps} fps ${s.kbps} kbps';
 }

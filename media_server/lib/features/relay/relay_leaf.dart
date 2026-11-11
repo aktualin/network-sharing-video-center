@@ -15,6 +15,8 @@ import '../webrtc/ice_filter.dart';
 import '../webrtc/media_source.dart';
 import '../webrtc/renderer_pool.dart';
 import 'relay_identity.dart';
+import 'relay_manager.dart';
+import 'relay_topology.dart';
 
 /// Satu link masuk hub → leaf.
 class _InboundLink {
@@ -60,20 +62,28 @@ class _InboundLink {
   }
 }
 
-/// Sisi **leaf** dari relay: menerima satu stream dari hub dan menampilkannya
-/// seperti sumber lokal.
+/// Sisi **penerima** relay: menerima satu stream dari induk di tree dan
+/// menampilkannya seperti sumber lokal.
 ///
-/// Leaf tidak pernah membuka koneksi ke hub sendiri — offer selalu datang
-/// dari hub lewat `relay_offer`, diteruskan HP (PC tidak punya kanal ke PC
-/// lain). Leaf menjawab dengan `relay_answer` + `from`/`to` yang sama.
+/// Leaf/sub-relay tidak pernah membuka koneksi ke induk sendiri — offer
+/// selalu datang dari induk lewat `relay_offer`, diteruskan HP (PC tidak
+/// punya kanal ke PC lain). Node menjawab dengan `relay_answer` + `from`/`to`
+/// yang sama.
 ///
-/// PC yang berperan hub tidak menerima link masuk (Stage 2: satu hub datar,
-/// belum ada rantai sub-relay).
+/// Sub-relay memakai stream yang sama sebagai sumber fan-out ke anaknya
+/// (`RelayManager.onRelaySourceAvailable`). PC yang berperan hub tidak
+/// menerima link masuk.
 class RelayLeaf {
   RelayLeaf(this.ref);
 
   final Ref ref;
   final Map<String, _InboundLink> _links = {};
+
+  /// Induk yang ditetapkan hub (null = belum ada penugasan).
+  ///
+  /// Dipakai memvalidasi `from` pada `relay_offer`: node hanya menerima
+  /// stream dari induknya, bukan dari PC lain yang menyusup.
+  String? _parentId;
 
   /// streamId yang sedang dinegosiasikan (cegah offer ganda).
   final Set<String> _negotiating = {};
@@ -121,11 +131,24 @@ class RelayLeaf {
     final deviceId = conn.deviceId;
     final streamId = msg.str('streamId');
     final sdp = msg.str('sdp');
-    final hubId = msg.str('from');
-    if (deviceId == null || streamId == null || sdp == null || hubId == null) {
+    final parentId = msg.str('from');
+    if (deviceId == null ||
+        streamId == null ||
+        sdp == null ||
+        parentId == null) {
       _log.debug(
         LogSource.webrtc,
         'relay_offer tidak lengkap (from/streamId/sdp) — dibuang',
+      );
+      return;
+    }
+
+    // Penugasan tree (bila sudah diterima) menentukan induk yang sah.
+    final expected = _parentId;
+    if (expected != null && parentId != expected) {
+      _log.warn(
+        LogSource.webrtc,
+        'relay_offer dari $parentId bukan induk $expected — dibuang',
       );
       return;
     }
@@ -145,8 +168,8 @@ class RelayLeaf {
     if (!_negotiating.add(streamId)) return;
 
     try {
-      // Hub bisa mengulang offer untuk `streamId` yang sama setelah link lama
-      // mati di sisinya (mis. hub restart link). Buang link lama dulu supaya
+      // Induk bisa mengulang offer untuk `streamId` yang sama setelah link
+      // lama mati di sisinya (mis. restart link). Buang link lama dulu supaya
       // tidak ada dua PeerConnection untuk satu stream.
       final stale = _links.remove(streamId);
       if (stale != null) {
@@ -158,12 +181,12 @@ class RelayLeaf {
         await stale.close();
       }
 
-      // Satu sumber per hub di Stage 2: link lama dari hub yang sama ditutup.
+      // Satu sumber per induk: link lama dari induk yang sama ditutup.
       for (final old in _links.values.toList()) {
-        if (old.hubId != hubId || old.streamId == streamId) continue;
+        if (old.hubId != parentId || old.streamId == streamId) continue;
         _log.info(
           LogSource.webrtc,
-          'stream relay baru dari $hubId, link lama ditutup',
+          'stream relay baru dari $parentId, link lama ditutup',
         );
         await _closeLink(old.streamId);
       }
@@ -171,7 +194,7 @@ class RelayLeaf {
       final kind = StreamKind.fromWire(msg.str('kind')) ?? StreamKind.screen;
       final pc = await createPeerConnection(_buildRtcConfig());
       final link = _InboundLink(
-        hubId: hubId,
+        hubId: parentId,
         forwarderDeviceId: deviceId,
         streamId: streamId,
         pc: pc,
@@ -193,7 +216,7 @@ class RelayLeaf {
             sdpMid: candidate.sdpMid,
             sdpMLineIndex: candidate.sdpMLineIndex,
             from: self,
-            to: hubId,
+            to: parentId,
           ),
         );
       };
@@ -204,7 +227,7 @@ class RelayLeaf {
       };
 
       pc.onConnectionState = (state) {
-        _log.debug(LogSource.webrtc, 'link relay masuk dari $hubId: $state');
+        _log.debug(LogSource.webrtc, 'link relay masuk dari $parentId: $state');
         if (state == RTCPeerConnectionState.RTCPeerConnectionStateFailed ||
             state == RTCPeerConnectionState.RTCPeerConnectionStateClosed) {
           unawaited(_closeLink(streamId));
@@ -223,14 +246,17 @@ class RelayLeaf {
           streamId: streamId,
           sdp: text,
           from: self,
-          to: hubId,
+          to: parentId,
         ),
       );
-      _log.info(LogSource.webrtc, 'link relay masuk dari $hubId ($streamId)');
+      _log.info(
+        LogSource.webrtc,
+        'link relay masuk dari $parentId ($streamId)',
+      );
     } catch (e, st) {
       _log.error(
         LogSource.webrtc,
-        'gagal menerima relay_offer dari $hubId: $e\n$st',
+        'gagal menerima relay_offer dari $parentId: $e\n$st',
       );
     } finally {
       _negotiating.remove(streamId);
@@ -258,6 +284,25 @@ class RelayLeaf {
       );
     } catch (e) {
       _log.warn(LogSource.webrtc, 'gagal add candidate relay: $e');
+    }
+  }
+
+  /// Terapkan penugasan tree dari hub.
+  ///
+  /// Link yang datang dari PC selain induk baru ditutup supaya sisa tree lama
+  /// (PC yang dipindah/dihapus) tidak tampil dua kali.
+  void onAssignment(RelayTopologyState next) {
+    final parent = next.hasAssignment ? next.parentId : null;
+    if (parent == _parentId) return;
+    _parentId = parent;
+    if (parent == null) return;
+    for (final link in _links.values.toList()) {
+      if (link.hubId == parent) continue;
+      _log.info(
+        LogSource.webrtc,
+        'induk berubah ke $parent, link lama dari ${link.hubId} ditutup',
+      );
+      unawaited(_closeLink(link.streamId));
     }
   }
 
@@ -291,6 +336,8 @@ class RelayLeaf {
       'stream relay masuk: ${source.sourceId} (${source.kind.name})',
     );
     ref.read(stageSyncProvider).onSourceAdded(source.sourceId);
+    // Sub-relay memakai stream ini sebagai sumber fan-out ke anaknya.
+    ref.read(relayManagerProvider).onRelaySourceAvailable(source);
   }
 
   void _removeSource(_InboundLink link) {
@@ -301,6 +348,7 @@ class RelayLeaf {
     ref.read(contentRegistryProvider.notifier).remove(sourceId);
     ref.read(rendererPoolProvider.notifier).releaseSource(sourceId);
     ref.read(stageSyncProvider).onSourceLost(sourceId);
+    ref.read(relayManagerProvider).onSourceLost(sourceId);
     _log.info(LogSource.webrtc, 'stream relay hilang: $sourceId');
   }
 
@@ -348,6 +396,10 @@ final relayLeafProvider = Provider<RelayLeaf>((ref) {
   final leaf = RelayLeaf(ref);
   ref.keepAlive();
   ref.onDispose(leaf.closeAll);
+  // Penugasan tree menentukan induk yang sah dan menutup link sisa tree lama.
+  ref.listen<RelayTopologyState>(relayTopologyProvider, (_, next) {
+    leaf.onAssignment(next);
+  });
   // Berubah menjadi hub → link masuk tidak relevan lagi.
   ref.listen<AppConfig>(configValueProvider, (prev, next) {
     if (prev?.relayHubEnabled == next.relayHubEnabled) return;

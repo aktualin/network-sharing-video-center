@@ -386,18 +386,24 @@ sequenceDiagram
 - **Hub → child** memakai `relay_offer` / `relay_answer` / `relay_ice`.
   Dipisahkan dari `offer`/`answer`/`ice` supaya server tahu ini stream
   relay, bukan sumber dari HP.
-- **Stage 2 — PC belum punya kanal ke PC lain.** Sesuai diagram di atas,
-  pesan relay seolah dikirim langsung hub → child; di implementasi Stage 2
-  pesan itu **dititipkan lewat HP**: hub mengirim ke HP, HP meneruskan ke PC
-  tujuan berdasarkan field `to` (HP satu-satunya yang punya WebSocket ke
-  semua PC). HP juga menulis ulang `from`/`to` memakai `serverId` yang ia
-  kenal (host:port dari discovery), karena hub bisa mengenali dirinya
-  sebagai IP sedangkan HP menemukannya lewat hostname mDNS. Detail:
-  [`13-scale-100-design.md`](13-scale-100-design.md) §"Hasil awal Stage 2".
-- Hub mengumumkan perannya lewat `topology_update{role: "hub"}` segera
-  setelah HP terautentikasi (dan setiap kali bentuk tree berubah). Saat
-  toggle hub dimatikan, hub mengirim `topology_update{role: "none"}` dan HP
-  kembali ke mesh.
+- **PC belum punya kanal ke PC lain (berlaku Stage 2–3).** Sesuai diagram di
+  atas, pesan relay seolah dikirim langsung hub → child; di implementasi
+  pesan itu **dititipkan lewat HP**: pengirim mengirim ke HP yang melaporkan
+  PC tujuan, HP meneruskan ke PC tujuan berdasarkan field `to` (HP
+  satu-satunya yang punya WebSocket ke semua PC). HP juga menulis ulang
+  `from`/`to` memakai `serverId` yang ia kenal (host:port dari discovery),
+  karena hub bisa mengenali dirinya sebagai IP sedangkan HP menemukannya
+  lewat hostname mDNS. Detail:
+  [`13-scale-100-design.md`](13-scale-100-design.md) §"Hasil awal Stage 3".
+- Hub mengumumkan perannya lewat `topology_update{role: "hub"}` (tanpa `to`)
+  segera setelah HP terautentikasi (dan setiap kali bentuk tree berubah).
+  Saat toggle hub dimatikan, hub mengirim `topology_update{role: "none"}`
+  dan HP kembali ke mesh.
+- **Stage 3 — penugasan tree beralamat.** Hub menghitung tree dari laporan
+  tiap HP, lalu mengirim satu `topology_update` per node dengan `to` = node
+  tersebut. HP **tidak** mengubah pilihan hub-nya untuk pesan beralamat; ia
+  hanya meneruskan. Node non-hub menerapkan `role`/`parentId`/`childIds`/
+  `childOwners` dari pesan itu.
 - `topology_update` dikirim setiap kali bentuk tree berubah (set anak
   berubah, node masuk/keluar, re-parent saat failover).
 - `hub_heartbeat` dikirim hub tiap ~500 ms ke semua node & HP. 2–3 heartbeat
@@ -407,16 +413,31 @@ sequenceDiagram
 ```json
 { "hubId": "192.168.1.10:45678", "role": "sub_relay",
   "parentId": "192.168.1.10:45678", "childIds": ["192.168.1.30:45678"],
-  "tier": 1, "fanOutMax": 20 }
+  "tier": 1, "fanOutMax": 20,
+  "from": "192.168.1.10:45678", "to": "192.168.1.20:45678",
+  "childOwners": { "192.168.1.30:45678": "a1b2c3d4" } }
 ```
 `role` wajib salah satu dari `none` / `hub` / `sub_relay` / `leaf`.
 `parentId` null (tidak ditulis) untuk hub. `tier` = indeks lapis relay
-(0 = hub). `fanOutMax` = batas anak per node relay.
+(0 = hub, 1 = anak hub, dst). `fanOutMax` = batas anak per node relay.
 
-**Stage 2 — HP → hub:** HP mengirim `topology_update{role: "none",
-childIds: [...]}` berisi PC lain yang ia jumpai; hub memakai daftar itu
-sebagai kandidat leaf (dipotong `maxRelayLeaves`). Ini heuristik sementara —
-Stage 3 menggantinya dengan pertukaran kandidat antar-node.
+| Field | Opsional | Arti |
+|---|---|---|
+| `from` | ya | `host:port` pengirim asli; diisi hub |
+| `to` | ya | `host:port` node tujuan; **ada** = penugasan beralamat |
+| `childOwners` | ya | anak → `deviceId` HP yang meneruskan sinyal pengirim ke anak itu |
+
+- **HP → hub (laporan):** `topology_update{role: "none", childIds: [...]}` berisi
+  PC lain yang dijumpai HP itu. Hub memakai laporan ini untuk membangun
+  adjacency dan tree — bukan daftar leaf datar seperti Stage 2.
+- **Hub → node (penugasan):** `topology_update{role: "sub_relay"|"leaf",
+  parentId, childIds, childOwners, from: hub, to: node}`. Wajib `to`,
+  `parentId`, `tier ≥ 1`; `childOwners` wajib mencakup semua `childIds`.
+  Penerima menolak `relay_offer` yang `from`-nya bukan `parentId` setelah
+  penugasan diterima.
+- **`childOwners` dipakai sub-relay** untuk mengirim `relay_offer`/`relay_ice`
+  ke anaknya lewat HP yang terhubung ke keduanya (hub mengirim penugasan
+  lewat HP yang melaporkan node).
 
 ### `relay_offer` / `relay_answer` / `relay_ice` (node↔node)
 ```json

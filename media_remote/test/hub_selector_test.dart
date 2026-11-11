@@ -1,8 +1,19 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:media_remote/core/config/session_store.dart';
+import 'package:media_remote/core/protocol/protocol.dart';
 import 'package:media_remote/features/webrtc/hub_selector.dart';
 
 /// Bukti pemilihan hub & penerusan sinyal relay bisa diuji tanpa WebRTC.
 void main() {
+  ProviderContainer container() => ProviderContainer(
+    overrides: [
+      sessionStoreProvider.overrideWithValue(
+        SessionStore(MemorySessionBackend()),
+      ),
+      deviceIdProvider.overrideWith((ref) async => 'test-device'),
+    ],
+  );
   group('sessionTargets — jumlah PeerSession di HP', () {
     test('mesh: semua PC terhubung jadi target', () {
       expect(sessionTargets(connected: ['a', 'b', 'c']), ['a', 'b', 'c']);
@@ -80,6 +91,49 @@ void main() {
       );
       expect(s.relayActive, isTrue);
       expect(s.childIds, hasLength(1));
+    });
+  });
+
+  group('HubSelector.onTopology', () {
+    test('topology_update beralamat bukan pilihan hub HP ini', () {
+      final c = container();
+      addTearDown(c.dispose);
+      final selector = c.read(hubSelectorProvider.notifier);
+
+      // Penugasan hub → PC lain: HP hanya meneruskan, tidak mengubah hub.
+      selector.onTopology(
+        'hub:1',
+        SignalMessage.topologyUpdate(
+          hubId: 'hub:1',
+          role: RelayRole.leaf,
+          parentId: 'hub:1',
+          tier: 1,
+          fanOutMax: 20,
+          from: 'hub:1',
+          to: 'leaf-1:1',
+        ),
+      );
+      expect(c.read(hubSelectorProvider).relayActive, isFalse);
+    });
+
+    test('broadcast role hub menjadikan server itu hub', () {
+      final c = container();
+      addTearDown(c.dispose);
+      final selector = c.read(hubSelectorProvider.notifier);
+
+      selector.onTopology(
+        'hub:1',
+        SignalMessage.topologyUpdate(
+          hubId: 'hub:1',
+          role: RelayRole.hub,
+          childIds: const ['leaf-1:1'],
+          tier: 0,
+          fanOutMax: 20,
+        ),
+      );
+      final state = c.read(hubSelectorProvider);
+      expect(state.hubServerId, 'hub:1');
+      expect(state.childIds, ['leaf-1:1']);
     });
   });
 }

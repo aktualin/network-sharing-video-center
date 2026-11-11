@@ -21,14 +21,14 @@ class NetworkDraft {
   });
 
   factory NetworkDraft.fromConfig(AppConfig c) => NetworkDraft(
-        transportMode: c.transportMode,
-        iceServers: c.iceServers,
-        defaultProfile: c.defaultProfile,
-        budgetKbps: c.budgetKbps,
-        maxStreams: c.maxStreams,
-        relayHubEnabled: c.relayHubEnabled,
-        maxRelayLeaves: c.maxRelayLeaves,
-      );
+    transportMode: c.transportMode,
+    iceServers: c.iceServers,
+    defaultProfile: c.defaultProfile,
+    budgetKbps: c.budgetKbps,
+    maxStreams: c.maxStreams,
+    relayHubEnabled: c.relayHubEnabled,
+    maxRelayLeaves: c.maxRelayLeaves,
+  );
 
   final TransportMode transportMode;
   final List<IceServerConfig> iceServers;
@@ -39,7 +39,7 @@ class NetworkDraft {
   /// PC ini menjadi hub relay (Stage 2: dipilih manual oleh operator).
   final bool relayHubEnabled;
 
-  /// Batas jumlah PC anak di hub. Terpisah dari [maxStreams].
+  /// Batas anak langsung per node relay (fan-out). Terpisah dari [maxStreams].
   final int maxRelayLeaves;
 
   /// Batas yang ditampilkan UI (docs/09: budget 5–100 Mbps, stream 1–16).
@@ -54,7 +54,8 @@ class NetworkDraft {
 
   /// Mode TCP only / Relay only tanpa TURN hampir pasti gagal (docs/07).
   bool get needsTurnWarning =>
-      (transportMode == TransportMode.tcpOnly || transportMode == TransportMode.relayOnly) &&
+      (transportMode == TransportMode.tcpOnly ||
+          transportMode == TransportMode.relayOnly) &&
       !hasTurn;
 
   /// Daftar kesalahan validasi; kosong berarti boleh disimpan.
@@ -80,7 +81,7 @@ class NetworkDraft {
     }
     if (maxRelayLeaves < minRelayLeaves ||
         maxRelayLeaves > maxRelayLeavesLimit) {
-      errors.add('maks PC leaf harus 1–25');
+      errors.add('fan-out relay harus 1–25');
     }
     return errors;
   }
@@ -93,26 +94,25 @@ class NetworkDraft {
     int? maxStreams,
     bool? relayHubEnabled,
     int? maxRelayLeaves,
-  }) =>
-      NetworkDraft(
-        transportMode: transportMode ?? this.transportMode,
-        iceServers: iceServers ?? this.iceServers,
-        defaultProfile: defaultProfile ?? this.defaultProfile,
-        budgetKbps: budgetKbps ?? this.budgetKbps,
-        maxStreams: maxStreams ?? this.maxStreams,
-        relayHubEnabled: relayHubEnabled ?? this.relayHubEnabled,
-        maxRelayLeaves: maxRelayLeaves ?? this.maxRelayLeaves,
-      );
+  }) => NetworkDraft(
+    transportMode: transportMode ?? this.transportMode,
+    iceServers: iceServers ?? this.iceServers,
+    defaultProfile: defaultProfile ?? this.defaultProfile,
+    budgetKbps: budgetKbps ?? this.budgetKbps,
+    maxStreams: maxStreams ?? this.maxStreams,
+    relayHubEnabled: relayHubEnabled ?? this.relayHubEnabled,
+    maxRelayLeaves: maxRelayLeaves ?? this.maxRelayLeaves,
+  );
 
   AppConfig applyTo(AppConfig c) => c.copyWith(
-        transportMode: transportMode,
-        iceServers: iceServers,
-        defaultProfile: defaultProfile,
-        budgetKbps: budgetKbps,
-        maxStreams: maxStreams,
-        relayHubEnabled: relayHubEnabled,
-        maxRelayLeaves: maxRelayLeaves,
-      );
+    transportMode: transportMode,
+    iceServers: iceServers,
+    defaultProfile: defaultProfile,
+    budgetKbps: budgetKbps,
+    maxStreams: maxStreams,
+    relayHubEnabled: relayHubEnabled,
+    maxRelayLeaves: maxRelayLeaves,
+  );
 }
 
 /// Simpan pengaturan jaringan dan sebarkan ke perangkat aktif.
@@ -131,9 +131,11 @@ class NetworkSettingsService {
     // Peran hub / batas leaf berlaku segera (tanpa restart server).
     await ref.read(relayManagerProvider).onConfigChanged();
     // Kredensial TURN tidak ditulis ke log.
-    _log.info(LogSource.server,
-        'pengaturan jaringan disimpan: mode ${draft.transportMode.wire}, '
-        '${draft.iceServers.length} ICE server');
+    _log.info(
+      LogSource.server,
+      'pengaturan jaringan disimpan: mode ${draft.transportMode.wire}, '
+      '${draft.iceServers.length} ICE server',
+    );
   }
 
   /// Kirim `config_update` (dengan ICE restart) ke semua perangkat terhubung.
@@ -154,7 +156,10 @@ class NetworkSettingsService {
   }
 }
 
-final networkSettingsServiceProvider =
-    Provider<NetworkSettingsService>((ref) => NetworkSettingsService(ref));
+final networkSettingsServiceProvider = Provider<NetworkSettingsService>(
+  (ref) => NetworkSettingsService(ref),
+);
 
-final iceServerProbeProvider = Provider<IceServerProbe>((ref) => const IceServerProbe());
+final iceServerProbeProvider = Provider<IceServerProbe>(
+  (ref) => const IceServerProbe(),
+);

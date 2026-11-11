@@ -11,8 +11,10 @@ import '../../core/protocol/protocol.dart';
 import '../webrtc/ice_filter.dart';
 import '../webrtc/media_source.dart';
 import 'relay_identity.dart';
+import 'relay_topology.dart';
+import 'topology_builder.dart';
 
-/// Satu link keluar hub → PC anak.
+/// Satu link keluar node → PC anak.
 class _ChildLink {
   _ChildLink({
     required this.childId,
@@ -24,7 +26,7 @@ class _ChildLink {
   /// `host:port` PC anak (identitas yang dipakai HP).
   final String childId;
 
-  /// deviceId HP yang melaporkan alamat anak ini — satu-satunya jalur
+  /// deviceId HP yang meneruskan sinyal ke anak ini — satu-satunya jalur
   /// pengiriman sinyal, karena PC tidak terhubung langsung ke PC lain.
   final String ownerDeviceId;
 
@@ -44,29 +46,42 @@ class _ChildLink {
   }
 }
 
-/// Sisi **hub** dari relay: menerima 1 stream dari HP lalu mem-fan-out ke
-/// PC anak lewat `relay_offer` / `relay_ice`.
+/// Sisi **pengirim** relay: hub mem-fan-out stream HP ke anak langsung, dan
+/// sub-relay meneruskan stream dari induk ke anak-anaknya.
 ///
-/// Bukan pengganti `PeerManager` — hub tetap boleh menampilkan stream yang
-/// sama di stage-nya sendiri. Ini jalur tambahan (downstream) yang belum ada
-/// di v2.
+/// Bukan pengganti `PeerManager` — node tetap boleh menampilkan stream yang
+/// sama di stage-nya sendiri. Ini jalur tambahan (downstream).
 ///
 /// Catatan penting: `addTrack` dari `MediaStream` hasil decode **tetap
 /// melewati encoder** (lihat `docs/13-scale-100-design.md` §2.2). Yang
-/// dihemat adalah encoder di HP, bukan di hub.
+/// dihemat adalah encoder di HP, bukan di hub/sub-relay.
 class RelayManager {
   RelayManager(this.ref);
 
   final Ref ref;
   final Map<String, _ChildLink> _links = {};
-  final Map<String, String> _candidateOwner = {};
 
-  /// Anak yang link-nya gagal; tidak dicoba lagi sampai HP melaporkan
-  /// daftar kandidat baru (mencegah loop buat-gagal-buat).
+  /// Laporan tiap HP: `deviceId` → PC yang dijangkau HP itu (tanpa hub).
+  ///
+  /// Hub membangun tree dari laporan ini; HP adalah satu-satunya jalur sinyal
+  /// sehingga edge antar-PC hanya sah bila satu HP melaporkan keduanya.
+  final Map<String, List<String>> _reports = {};
+
+  /// Signature laporan terakhir per HP (hindari rebuild saat isinya sama).
+  final Map<String, String> _reportSignatures = {};
+
+  /// Anak yang link-nya gagal; tidak dicoba lagi sampai topologi berubah
+  /// (mencegah loop buat-gagal-buat).
   final Set<String> _failed = {};
 
-  /// Kandidat anak terakhir yang dilaporkan HP, sudah dibatasi.
-  List<String> _candidates = const [];
+  /// Tree lengkap — hanya diisi di hub.
+  RelayTopology? _topology;
+
+  /// Node hub ini di tree (hub).
+  TopologyNode? _selfNode;
+
+  /// Penugasan untuk PC ini bila bukan hub (sub-relay / leaf).
+  TopologyNode? _assignment;
 
   MediaSource? _source;
   bool _attached = false;
@@ -84,17 +99,34 @@ class RelayManager {
 
   bool get isHub => ref.read(configValueProvider).relayHubEnabled;
 
+  /// Batas anak per node (dulu "maks PC leaf"; di Stage 3 jadi fan-out).
   int get maxLeaves => ref.read(configValueProvider).maxRelayLeaves;
 
-  /// `host:port` anak yang sedang dilayani (urut, untuk UI & test).
-  List<String> get childIds => _links.keys.toList()..sort();
+  int get fanOutMax => maxLeaves;
+
+  /// Tree lengkap (hub) — null di sub-relay/leaf.
+  RelayTopology? get topology => _topology;
+
+  /// Node PC ini di tree: hub menghitung sendiri, non-hub dari penugasan.
+  TopologyNode? get selfNode => isHub ? _selfNode : _assignment;
+
+  /// Anak langsung yang sedang dilayani.
+  List<String> get childIds => selfNode?.childIds ?? const [];
+
+  Map<String, String> get childOwners => selfNode?.childOwners ?? const {};
 
   int get linkCount => _links.length;
 
-  /// Anak yang dilaporkan HP tapi belum dilayani (kena batas / belum ada
-  /// sumber / gagal). Dipakai UI untuk menjelaskan daftar anak.
-  List<String> get pendingCandidates =>
-      _candidates.where((id) => !_links.containsKey(id)).toList();
+  /// Kandidat yang belum mendapat tempat di tree / link-nya gagal.
+  List<String> get pendingCandidates {
+    final tree = _topology;
+    if (tree == null || !isHub) return const [];
+    final pending = <String>{...tree.unassigned};
+    for (final id in _failed) {
+      if (tree.nodeOf(id) != null) pending.add(id);
+    }
+    return pending.toList()..sort();
+  }
 
   MediaSource? get source => _source;
 
@@ -119,7 +151,8 @@ class RelayManager {
   }
 
   Future<void> _sendRoleTo(WsConnection conn) async {
-    conn.send(await _roleMessage(RelayRole.hub));
+    final message = await _roleMessage(RelayRole.hub);
+    if (message != null) conn.send(message);
   }
 
   /// Dipanggil setelah server listen (port terikat diketahui).
@@ -128,39 +161,60 @@ class RelayManager {
     _selfId = null;
     // Server di-restart saat HP sudah share: jangan menunggu stream baru.
     _adoptLiveSource();
-    await _announce();
+    if (isHub) {
+      await _rebuildTopology();
+    } else {
+      await _broadcastRole(RelayRole.none);
+    }
   }
 
   // -------------------------------------------------------------------------
   // Konfigurasi
   // -------------------------------------------------------------------------
 
-  /// Dipanggil setelah config disimpan (toggle hub / slider leaf).
+  /// Dipanggil setelah config disimpan (toggle hub / slider fan-out).
   Future<void> onConfigChanged() async {
     attach();
     _selfId = null;
     _failed.clear();
     if (!isHub) {
       await _closeAllLinks();
+      _reports.clear();
+      _reportSignatures.clear();
+      _topology = null;
+      _selfNode = null;
+      _assignment = null;
+      ref.read(relayTopologyProvider.notifier).clear();
       _log.info(LogSource.webrtc, 'peran hub dimatikan');
-      await _announce();
+      await _broadcastRole(RelayRole.none);
       return;
     }
-    _log.info(LogSource.webrtc, 'peran hub aktif (maks $maxLeaves leaf)');
+    _log.info(LogSource.webrtc, 'peran hub aktif (fan-out maks $maxLeaves)');
+    // Daftar kandidat lama dibuang: HP akan melapor ulang setelah menerima
+    // pengumuman hub, dan belajar peran baru tanpa menunggu restart.
+    _reports.clear();
+    _reportSignatures.clear();
+    ref.read(relayTopologyProvider.notifier).clear();
+    _assignment = null;
     // Toggle dinyalakan saat HP sudah share → langsung pakai sumber yang ada.
     _adoptLiveSource();
-    await _announce();
+    await _rebuildTopology();
   }
 
   /// Ambil satu sumber live yang **sudah** ada sebagai sumber fan-out.
   ///
   /// Tanpa ini, menyalakan toggle hub saat HP sudah mengirim stream tidak
-  /// melakukan apa pun sampai HP berhenti lalu mulai share lagi.
+  /// melakukan apa pun sampai HP berhenti lalu mulai share lagi. Di sub-relay
+  /// sumbernya adalah stream yang baru diterima dari induk.
   void _adoptLiveSource() {
-    if (_source != null || !isHub) return;
+    if (_source != null) return;
+    if (!isHub && _assignment == null) return;
     MediaSource? best;
     for (final s in ref.read(liveSourcesProvider).values) {
       if (!s.hasVideo) continue;
+      // Hub meneruskan stream HP; sub-relay/leaf meneruskan stream induk.
+      final relayed = isRelayedSource(s);
+      if (isHub == relayed) continue;
       if (best == null || s.sourceId.compareTo(best.sourceId) < 0) best = s;
     }
     if (best == null) return;
@@ -171,28 +225,89 @@ class RelayManager {
     );
   }
 
-  Future<void> _announce() async {
-    final role = isHub ? RelayRole.hub : RelayRole.none;
-    if (isHub) await _syncLinks();
-    await _broadcastRole(role);
+  /// Sumber buatan `RelayLeaf` (`deviceId` sintetis `relay-...`).
+  static bool isRelayedSource(MediaSource source) =>
+      source.deviceId.startsWith('relay-');
+
+  /// Bangun (ulang) tree dari laporan HP, lalu sebarkan penugasan.
+  Future<void> _rebuildTopology() async {
+    if (!isHub) return;
+    final self = await _selfIdOrNull();
+    if (self == null || self.isEmpty) {
+      _log.warn(LogSource.webrtc, 'hub belum punya alamat — tree ditunda');
+      return;
+    }
+    final tree = buildRelayTopology(
+      hubId: self,
+      reports: [
+        for (final entry in _reports.entries)
+          TopologyReport(phoneId: entry.key, pcIds: entry.value),
+      ],
+      fanOutMax: fanOutMax,
+    );
+    _topology = tree;
+    _selfNode = tree.nodeOf(self);
+    _log.info(LogSource.webrtc, 'tree relay: ${tree.summary}');
+    await _syncLinks();
+    await _broadcastRole(RelayRole.hub);
+    await _sendAssignments(tree);
+  }
+
+  /// Kirim `topology_update` beralamat ke setiap node non-hub lewat HP yang
+  /// melaporkannya. Node hanya perlu tahu induk, anak, dan HP penerus anak.
+  Future<void> _sendAssignments(RelayTopology tree) async {
+    for (final node in tree.ordered) {
+      if (node.isHub) continue;
+      final owner = tree.ownerByNode[node.id];
+      if (owner == null) continue;
+      final msg = SignalMessage.topologyUpdate(
+        hubId: tree.hubId,
+        role: node.role,
+        parentId: node.parentId,
+        childIds: node.childIds,
+        tier: node.tier,
+        fanOutMax: tree.fanOutMax,
+        from: tree.hubId,
+        to: node.id,
+        childOwners: node.childOwners,
+      );
+      if (!_hub.send(owner, msg)) {
+        _log.warn(
+          LogSource.webrtc,
+          'gagal mengirim penugasan ${node.role.wire} ke ${node.id} '
+          'lewat $owner',
+        );
+      }
+    }
   }
 
   // -------------------------------------------------------------------------
-  // Sumber (dari PeerManager)
+  // Sumber (dari PeerManager / RelayLeaf)
   // -------------------------------------------------------------------------
 
-  /// Stream HP tersedia di server ini — jadikan sumber fan-out.
+  /// Stream tersedia di node ini — jadikan sumber fan-out.
   ///
-  /// Stage 2 hanya meneruskan **satu** sumber (sesuai target "1 HP → 8 PC").
-  /// Sumber kedua diabaikan dengan peringatan; multi-sumber baru dibahas di
-  /// Stage 3.
+  /// Hub: satu sumber dari HP (Stage 2 tetap dipertahankan; sumber kedua
+  /// diabaikan). Sub-relay: satu sumber dari induk, diteruskan ke anak.
   void onSourceAvailable(MediaSource source) {
+    // Non-hub hanya meneruskan stream yang datang dari induknya (RelayLeaf).
     if (!isHub) return;
+    _acceptSource(source);
+  }
+
+  /// Stream hasil relay dari induk (dipanggil `RelayLeaf`) — hanya di node
+  /// non-hub. Sumber ini yang diteruskan ke anak pada sub-relay.
+  void onRelaySourceAvailable(MediaSource source) {
+    if (isHub) return;
+    _acceptSource(source);
+  }
+
+  void _acceptSource(MediaSource source) {
     final current = _source;
     if (current != null && current.sourceId != source.sourceId) {
       _log.warn(
         LogSource.webrtc,
-        'sumber relay kedua diabaikan (Stage 2: satu sumber): '
+        'sumber relay kedua diabaikan (satu sumber per node): '
         '${source.sourceId}',
       );
       return;
@@ -217,10 +332,10 @@ class RelayManager {
       LogSource.webrtc,
       'sumber relay tersedia: ${source.sourceId} (${source.kind.name})',
     );
-    unawaited(_syncLinks().then((_) => _broadcastRole(RelayRole.hub)));
+    unawaited(_syncLinks());
   }
 
-  /// Sumber hilang (HP berhenti share / putus).
+  /// Sumber hilang (HP berhenti share / induk putus).
   void onSourceLost(String sourceId) {
     final current = _source;
     if (current == null || current.sourceId != sourceId) return;
@@ -234,54 +349,88 @@ class RelayManager {
   }
 
   // -------------------------------------------------------------------------
-  // Kandidat anak (dari HP)
+  // Pesan dari HP
   // -------------------------------------------------------------------------
 
-  /// HP melaporkan PC lain yang bisa dijangkau.
-  ///
-  /// `topology_update` dengan `role: none` dari HP berarti "daftar PC yang
-  /// saya temui" — hub memakai `childIds` sebagai kandidat leaf. HP hanya
-  /// mengirim ulang bila daftarnya berubah.
+  /// `topology_update` dari HP bisa berarti dua hal:
+  /// - `role: none` → laporan kandidat PC untuk hub;
+  /// - `role: sub_relay/leaf` + `to` → penugasan tree untuk PC ini.
   Future<void> _onTopology(WsConnection conn, SignalMessage msg) async {
-    if (!isHub) return;
-    if (RelayRole.fromWire(msg.str('role')) != RelayRole.none) return;
+    final role = RelayRole.fromWire(msg.str('role'));
 
-    final deviceId = conn.deviceId;
-    if (deviceId == null) return;
-    final raw = (msg.payload['childIds'] as List?)
-        ?.whereType<String>()
-        .toList();
-    if (raw == null) return;
+    if (role == RelayRole.none) {
+      if (!isHub) return;
+      final deviceId = conn.deviceId;
+      if (deviceId == null) return;
+      final raw = (msg.payload['childIds'] as List?)
+          ?.whereType<String>()
+          .toList();
+      if (raw == null) return;
 
-    final self = await _selfIdOrNull();
-    final candidates = normalizeCandidates(raw, self: self);
-
-    // Daftar baru = izin mencoba lagi anak yang sebelumnya gagal.
-    _failed.clear();
-    for (final id in candidates) {
-      _candidateOwner[id] = deviceId;
+      final self = await _selfIdOrNull();
+      final candidates = normalizeCandidates(raw, self: self);
+      final signature = candidates.join(',');
+      if (_reportSignatures[deviceId] == signature) return;
+      _reportSignatures[deviceId] = signature;
+      if (candidates.isEmpty) {
+        _reports.remove(deviceId);
+      } else {
+        _reports[deviceId] = candidates;
+      }
+      // Daftar baru = izin mencoba lagi anak yang sebelumnya gagal.
+      _failed.clear();
+      _log.info(
+        LogSource.webrtc,
+        'laporan kandidat dari $deviceId: ${candidates.length} PC',
+      );
+      await _rebuildTopology();
+      return;
     }
-    _candidates = candidates;
-    _log.info(
-      LogSource.webrtc,
-      'kandidat leaf dari $deviceId: ${candidates.length} PC',
-    );
+
+    // Hub tidak menerima penugasan (ia yang menghitung tree).
+    if (isHub) return;
+    if (role != RelayRole.subRelay && role != RelayRole.leaf) return;
+
+    final to = msg.str('to');
+    if (to == null || to.isEmpty) return;
+    final selfIds = await selfNodeIds(ref);
+    if (!selfIds.contains(to)) return;
+
+    final node = topologyNodeFromMessage(msg);
+    final hubId = msg.str('hubId');
+    if (node == null || hubId == null) {
+      _log.warn(
+        LogSource.webrtc,
+        'penugasan topologi tidak sah (to: $to) — dibuang',
+      );
+      return;
+    }
+
+    _assignment = node;
+    _failed.clear();
+    ref
+        .read(relayTopologyProvider.notifier)
+        .applyNode(hubId: hubId, node: node);
+    // Sumber bisa datang sebelum penugasan (offer induk lebih dulu).
+    _adoptLiveSource();
     await _syncLinks();
-    await _broadcastRole(RelayRole.hub);
   }
 
   void _onDeviceDisconnected(String deviceId) {
-    final lost = [
-      for (final e in _candidateOwner.entries)
-        if (e.value == deviceId) e.key,
-    ];
-    if (lost.isEmpty) return;
-    for (final id in lost) {
-      _candidateOwner.remove(id);
-      _failed.remove(id);
+    // HP penerus putus → link keluar yang lewat HP itu tidak bisa dilanjutkan.
+    for (final link in _links.values.toList()) {
+      if (link.ownerDeviceId != deviceId) continue;
+      unawaited(_dropLink(link.childId, failed: false));
     }
-    _candidates = _candidates.where((id) => !lost.contains(id)).toList();
-    unawaited(_syncLinks().then((_) => _broadcastRole(RelayRole.hub)));
+    if (!isHub) return;
+    if (!_reports.containsKey(deviceId) &&
+        !_reportSignatures.containsKey(deviceId)) {
+      return;
+    }
+    _reports.remove(deviceId);
+    _reportSignatures.remove(deviceId);
+    _failed.clear();
+    unawaited(_rebuildTopology());
   }
 
   // -------------------------------------------------------------------------
@@ -300,27 +449,34 @@ class RelayManager {
   }
 
   Future<void> _syncLinksNow() async {
-    if (!isHub) return;
-    final desired = plannedLinks(
-      candidates: _candidates,
-      failed: _failed,
-      maxLeaves: maxLeaves,
-    ).toSet();
+    final desired = childIds.toSet();
 
     for (final id in _links.keys.toList()) {
-      if (desired.contains(id)) continue;
-      final link = _links.remove(id);
-      if (link != null) await link.close();
+      final link = _links[id]!;
+      // HP penerus bisa berganti saat topologi dibangun ulang: link lama
+      // tidak bisa dipakai karena sinyal balasan datang lewat HP itu.
+      if (desired.contains(id) && childOwners[id] == link.ownerDeviceId) {
+        continue;
+      }
+      _links.remove(id);
+      await link.close();
       _log.info(LogSource.webrtc, 'link relay ke $id ditutup');
     }
 
     final source = _source;
-    if (source == null) return;
+    if (source == null || desired.isEmpty) return;
     final self = await _selfIdOrNull();
     for (final id in desired) {
       if (_links.containsKey(id)) continue;
-      final owner = _candidateOwner[id];
-      if (owner == null) continue;
+      if (_failed.contains(id)) continue;
+      final owner = childOwners[id];
+      if (owner == null) {
+        _log.warn(
+          LogSource.webrtc,
+          'anak $id tidak punya HP penerus — link dilewati',
+        );
+        continue;
+      }
       try {
         final link = await _createLink(id, owner, source, self);
         _links[id] = link;
@@ -338,7 +494,7 @@ class RelayManager {
     String childId,
     String ownerDeviceId,
     MediaSource source,
-    String? hubId,
+    String? selfId,
   ) async {
     final pc = await createPeerConnection(_buildRtcConfig());
     final streamId = '$streamIdPrefix${source.sourceId}';
@@ -362,7 +518,7 @@ class RelayManager {
           candidate: text,
           sdpMid: candidate.sdpMid,
           sdpMLineIndex: candidate.sdpMLineIndex,
-          from: hubId,
+          from: selfId,
           to: childId,
         ),
       );
@@ -391,7 +547,7 @@ class RelayManager {
       SignalMessage.relayOffer(
         streamId: streamId,
         sdp: sdp,
-        from: hubId,
+        from: selfId,
         to: childId,
         kind: source.kind.name,
       ),
@@ -409,19 +565,19 @@ class RelayManager {
     return link;
   }
 
-  Future<void> _dropLink(String childId) async {
+  Future<void> _dropLink(String childId, {bool failed = true}) async {
     final link = _links.remove(childId);
-    _failed.add(childId);
+    if (failed) _failed.add(childId);
     if (link == null) return;
     await link.close();
-    await _broadcastRole(RelayRole.hub);
+    if (isHub) await _broadcastRole(RelayRole.hub);
   }
 
   /// Tutup semua link lalu buat ulang untuk sumber saat ini.
   Future<void> _rebuildLinks() async {
     await _closeAllLinks();
     await _syncLinks();
-    await _broadcastRole(RelayRole.hub);
+    if (isHub) await _broadcastRole(RelayRole.hub);
   }
 
   Future<void> _closeAllLinks() async {
@@ -476,7 +632,7 @@ class RelayManager {
   // Util
   // -------------------------------------------------------------------------
 
-  /// Kirim pesan relay ke anak lewat HP pemilik alamat itu.
+  /// Kirim pesan relay ke anak lewat HP penerusnya.
   bool _sendTo(_ChildLink link, SignalMessage msg) {
     if (_hub.send(link.ownerDeviceId, msg)) return true;
     _log.warn(
@@ -488,17 +644,19 @@ class RelayManager {
   }
 
   Future<void> _broadcastRole(RelayRole role) async {
-    _hub.broadcast(await _roleMessage(role));
+    final message = await _roleMessage(role);
+    if (message != null) _hub.broadcast(message);
   }
 
-  Future<SignalMessage> _roleMessage(RelayRole role) async {
+  Future<SignalMessage?> _roleMessage(RelayRole role) async {
     final hubId = await _selfIdOrNull();
+    if (hubId == null || hubId.isEmpty) return null;
     return SignalMessage.topologyUpdate(
-      hubId: hubId ?? '',
+      hubId: hubId,
       role: role,
       childIds: role == RelayRole.hub ? childIds : const [],
       tier: 0,
-      fanOutMax: maxLeaves,
+      fanOutMax: fanOutMax,
     );
   }
 
@@ -525,7 +683,7 @@ class RelayManager {
     };
   }
 
-  /// Kandidat leaf dari laporan HP: buang alamat sendiri, dedupe, urutkan.
+  /// Kandidat dari laporan HP: buang alamat sendiri, dedupe, urutkan.
   ///
   /// Fungsi murni supaya batas dan penyaringan bisa diuji tanpa WebRTC.
   static List<String> normalizeCandidates(
@@ -540,6 +698,9 @@ class RelayManager {
   }
 
   /// Anak yang harus punya link aktif: lewati yang gagal, batasi [maxLeaves].
+  ///
+  /// Dipertahankan untuk kompatibilitas test Stage 2; tree Stage 3 memakai
+  /// `buildRelayTopology` di `topology_builder.dart`.
   static List<String> plannedLinks({
     required List<String> candidates,
     required Set<String> failed,
@@ -552,10 +713,13 @@ class RelayManager {
   /// Tutup semua link (server berhenti).
   Future<void> closeAll() async {
     await _closeAllLinks();
-    _candidates = const [];
-    _candidateOwner.clear();
+    _reports.clear();
+    _reportSignatures.clear();
     _failed.clear();
     _source = null;
+    _topology = null;
+    _selfNode = null;
+    _assignment = null;
   }
 }
 

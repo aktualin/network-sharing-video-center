@@ -156,6 +156,22 @@ Uji di PC Windows asli (bukan hanya CI) dan HP fisik.
 | N8 | Matikan mikrofon di Pengaturan, lalu mulai share layar | Share **tanpa** audio mikrofon; nyalakan lagi lalu share → audio ikut | |
 | N9 | Bandingkan isi tab Daftar PC dengan ServerListSheet dari kartu "N PC" | Isi daftar identik (sumber widget sama): status, transport, minimize/restore, putus | |
 
+### R — Tree relay v3 (Stage 3–4, dijalankan di Stage 7)
+
+Semua baris di bawah **belum dijalankan**; isi kolom Hasil apa adanya.
+
+| # | Langkah | Harapan | Hasil |
+|---|---|---|---|
+| R1 | Satu hub + 2 sub-relay + 2 leaf (5 PC/VM), satu HP | `topology_update` beralamat diterima tiap node; hub menampilkan `PC / kedalaman / link` | |
+| R2 | Cek log tiap node | Sub-relay mencatat induk + anak; leaf mencatat induk; tidak ada `from` ≠ `parentId` yang diterima | |
+| R3 | Mainkan video di leaf terdalam | Video tampil; `addTrack` hasil `onTrack` diterima (risiko utama) | |
+| R4 | 100 `headless_server` (skrip Stage 7) | Tree terbentuk; fan-out tiap node ≤ 25; kedalaman ≤ 3 | |
+| R5 | Ukur latensi HP → leaf terdalam | Catat p95 angka nyata (target < 500 ms) | |
+| R6 | Kill 1 sub-relay | Hanya subtree-nya hilang; hub reflow; sisa tree tetap tampil | |
+| R7 | `perf_snapshot` di hub + 1 sub-relay selama 5 menit | Catat CPU/RAM/bitrate nyata (bukan estimasi) | |
+| R8 | Nyalakan toggle hub di PC kedua saat hub aktif | `TOPOLOGY_CONFLICT` terdeteksi; tidak ada dua hub melayani tree (Stage 4) | |
+| R9 | Kill proses hub saat streaming (Stage 4) | Ukur wall-clock sampai leaf tampil lagi; target < 3 s | |
+
 ## 3. Tabel performa
 
 | Stream | Layout | Profil (main/kecil) | CPU % | GPU % | RAM MB | Bitrate total | fps Program | Latensi | Hasil |

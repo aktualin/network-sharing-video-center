@@ -55,15 +55,16 @@ Rencana eksekusi: `.claude/plans/scale-100-pc.md` (branch `feat/scale-100-pc`).
 | **V3.0** | Dokumen desain | `docs/13` ada: perbandingan opsi, topologi, estimasi CPU/bandwidth/latensi, daftar yang di-supersede | Angka masih estimasi |
 | **V3.1** | Protokol v2 | `protocolVersion = 2`; `RelayRole{none,hub,subRelay,leaf}`; `topology_update`, `relay_offer/answer/ice`, `hub_failover`, `hub_elect`, `hub_heartbeat`; error `HUB_UNREACHABLE`, `TOPOLOGY_CONFLICT` | Bump versi memutus APK/server lama — ship bersamaan |
 | **V3.2** | Hub tunggal, 1 HP → 8 PC | `RelayManager` di server, `hub_selector` di remote; HP buka 1 `PeerSession`; config `maxRelayLeaves` (default 8); toggle "Jadikan Hub" di UI Jaringan | `addTrack` per child mungkin tetap 1 encoder/child → fan-out diturunkan |
-| **V3.3** | Tree 1 → 100 | `topology_builder` (pure logic, deterministik) + unit test 1/8/20/21/50/100 PC; fan-out ≤ 25; kedalaman ≤ 3 lapis node | CPU sub-relay saat fan-out 20 |
+| **V3.3** | Tree 1 → 100 | `topology_builder` (pure logic, deterministik) + unit test 1/8/20/21/50/100 PC; fan-out ≤ 25; kedalaman ≤ 3 lapis node; penugasan beralamat `topology_update` lewat HP | CPU sub-relay saat fan-out 20 |
 | **V3.4** | Failover hub < 3 s | `hub_heartbeat` 500 ms; 2–3 heartbeat hilang → pilih backup; `hub_failover` + re-parent | Election dinamis ditunda (backup di-pin manual) |
 | **V3.5** | Upload berantai | Upload HP 1× ke hub; SHA-256 streaming; node pull dari parent; resume `Range:`; verifikasi checksum | Total trafik LAN tetap ±200 GB, tapi tersebar & paralel |
 | **V3.6** | UI 100 PC + observability | `ListView.builder` + search + multi-select "Hubungkan semua"; rate limit broadcast 50/s; panel topologi (bitrate/loss per edge) | mDNS Android 100 server belum terbukti |
 | **V3.7** | Load & chaos test | `docs/14`: N = 20/50/100; latensi p95; CPU HP & hub; failover; chaos (kill hub / putus Wi-Fi 10 s / kill 10 node) | Angka gagal ditulis apa adanya, target tidak diturunkan diam-diam |
 
-Status per 2026-11-11: **V3.0, V3.1, V3.2** sudah diimplementasikan di branch
-`feat/scale-100-pc`. V3.2 lolos uji unit, tetapi penerimaan fisik (2–3 PC
-nyata, CPU hub) **belum dijalankan** — lihat `docs/13` §11.
+Status per 2026-11-11: **V3.0, V3.1, V3.2, V3.3** sudah diimplementasikan di
+branch `feat/scale-100-pc`. V3.3 lolos uji unit (bentuk tree, fan-out,
+kedalaman, reflow), tetapi tree fisik 100 PC dan p95 latensi **belum
+dijalankan** — lihat `docs/13` §12. Fan-out default naik 8 → **20** di V3.3.
 
 ### Target v3 (angka, wajib dilaporkan apa adanya)
 

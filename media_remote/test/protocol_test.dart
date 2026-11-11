@@ -523,6 +523,45 @@ void main() {
       expect(back.payload.containsKey('parentId'), isFalse);
     });
 
+    test('topology_update beralamat (Stage 3) round-trip', () {
+      final m = SignalMessage.topologyUpdate(
+        hubId: 'hub-1',
+        role: RelayRole.subRelay,
+        parentId: 'hub-1',
+        childIds: ['leaf-a'],
+        tier: 1,
+        fanOutMax: 20,
+        from: 'hub-1',
+        to: 'relay-1',
+        childOwners: {'leaf-a': 'phone-1'},
+      );
+      final back = SignalMessage.decode(m.encode());
+      expect(back.str('from'), 'hub-1');
+      expect(back.str('to'), 'relay-1');
+      expect(back.payload['childOwners'], {'leaf-a': 'phone-1'});
+    });
+
+    test('topology_update childOwners tidak valid ditolak', () {
+      final json = {
+        'v': protocolVersion,
+        'type': 'topology_update',
+        'id': 'x',
+        'payload': {
+          'hubId': 'hub-1',
+          'role': 'leaf',
+          'parentId': 'hub-1',
+          'childIds': <String>[],
+          'tier': 1,
+          'fanOutMax': 20,
+          'childOwners': {'leaf-a': 1},
+        },
+      };
+      expect(
+        () => SignalMessage.fromJson(json),
+        throwsA(isA<ProtocolException>()),
+      );
+    });
+
     test('topology_update role tidak valid ditolak', () {
       final json = {
         'v': protocolVersion,
