@@ -953,7 +953,7 @@ Hasil load/chaos test: `docs/14-scale-load-test-results.md` (Stage 7).
 | Opsi B — SFU native (LiveKit/mediasoup/ion-sfu) | **Ditunda** — revisit setelah Stage 7 |
 | Opsi C — RTP multicast LAN (IGMP) | **Ditolak** sebagai jalur utama |
 | Fan-out default | 20 anak per node (rentang 16–25) |
-| Kedalaman maks 100 PC | 3 hop (1 hub + 5 sub-relay + 99–100 leaf) |
+| Kedalaman maks 100 PC | 3 lapis node (1 hub + 5 sub-relay + 94–100 leaf) |
 | Pemilihan hub (Stage 2) | Manual via toggle UI server; auto-election (Stage 4) pakai backup yang di-pin manual |
 
 **Koreksi penting:** `flutter_webrtc ^1.6.3` tidak punya primitive forwarding

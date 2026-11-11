@@ -96,17 +96,18 @@ Yang benar-benar dicapai:
 | Encoder di HP | N (N = jumlah PC) | **1** (hanya ke hub) |
 | Encode di PC | 0 (PC hanya decode) | **1 set per node relay** (dihitung di §4) |
 | Decode di PC | 1 per PC | 1 per PC leaf + 1 per node relay |
-| Hop latensi | 1 (HP → PC) | 1..3 (HP → hub → sub-relay → leaf) |
+| Hop latensi | 1 (HP → PC) | 2..4 (HP → hub → sub-relay → leaf) |
 
-Per tier, biaya encode **tidak menumpuk per kedalaman per node** — tapi
-latensi bertambah satu hop per tier.
+Per lapis, biaya encode **tidak menumpuk per kedalaman per node** — tapi
+latensi bertambah satu hop jaringan per lapis.
 
 ### 2.3 Konsekuensi yang harus diuji di Stage 2
 
 `addTrack` dari `MediaStream` yang sama ke banyak PC **mungkin** tetap
 menjalankan satu encoder per child di libwebrtc (bukan 1 encode dibagi).
 Kalau terbukti, fan-out per node harus diturunkan dan tree diperdalam.
-Ini peroxid **Stage 2** (sebelum Stage 3) — lihat §7 risiko 1.
+Ini peroxid **Stage 2** (sebelum Stage 3) — lihat §7 risiko 1 dan matriks
+CPU di §4.3b (Skenario B vs A).
 
 ---
 
@@ -117,47 +118,61 @@ Ini peroxid **Stage 2** (sebelum Stage 3) — lihat §7 risiko 1.
 ```mermaid
 flowchart TB
   subgraph HP[HP — 1 encoder]
-    S[Stream HP 720p/480p]
+    S[Stream HP 480p/720p]
   end
 
-  HUB[Hub PC — tier 0\n1 decode + 1 set encode\nfan-out ≤ 20]
-  R1[Sub-relay 1 — tier 1\n1 decode + 1 set encode]
-  R2[Sub-relay 2 — tier 1]
-  R3[Sub-relay 3 — tier 1]
-  R4[Sub-relay 4 — tier 1]
-  R5[Sub-relay 5 — tier 1]
-  L[Leaf PC × 100\n1 decode, tanpa encode]
+  HUB[Hub PC — lapis 0\n1 decode + 1 set encode\nfan-out ≤ 20]
+  A1[Sub-relay A — lapis 1\n1 decode + 1 set encode]
+  A2[Sub-relay B — lapis 1]
+  A3[Sub-relay C — lapis 1]
+  A4[Sub-relay D — lapis 1]
+  A5[Sub-relay E — lapis 1]
+  L[Leaf PC — 100 node\n1 decode, tanpa encode]
 
   S -->|offer/answer/ice — media| HUB
-  HUB -->|relay_offer/answer/ice| R1 & R2 & R3 & R4 & R5
-  R1 --> L
-  R2 --> L
-  R3 --> L
-  R4 --> L
-  R5 --> L
+  HUB -->|relay_offer/answer/ice| A1 & A2 & A3 & A4 & A5
+  A1 --> L
+  A2 --> L
+  A3 --> L
+  A4 --> L
+  A5 --> L
 
-  HUB -.->|topology_update| R1 & R2 & R3 & R4 & R5
+  HUB -.->|topology_update| A1 & A2 & A3 & A4 & A5
   HUB -.->|topology_update| S
-  HUB -.->|hub_heartbeat 500ms| S & R1 & R2 & R3 & R4 & R5
+  HUB -.->|hub_heartbeat 500ms| S & A1 & A2 & A3 & A4 & A5
 ```
+
+> Diagram menampilkan tree **kedalaman minimum** untuk 100 leaf (fan-out 20):
+> HP → hub → 5 sub-relay → 100 leaf. Bentuk yang lebih dalam (4 lapis) adalah
+> perluasan — dipakai kalau fan-out diturunkan, lihat §3.2.
 
 ### 3.2 Angka fan-out
 
 - Fan-out default: **20** node anak per node relay (rentang yang diizinkan
   16–25).
-- Kedalaman maksimum: **3 hop** untuk 100 PC.
+- Kedalaman maksimum: **3 lapis node** — hub (lapis 0) + sub-relay (lapis 1)
+  + leaf (lapis 2). Bentuk yang lebih dalam (4 lapis) hanya boleh bila
+  `topology_builder` tidak bisa memenuhi fan-out dengan 3 lapis — dan itu
+  perlu dicatat sebagai deviasi.
 
 Dua cara membaca "100 PC", keduanya dicatat supaya tidak ambigu:
 
-| Makna | Bentuk tree | Total node | Kedalaman |
+| Makna | Bentuk tree minimum (fan-out 20) | Total node | Lapis |
 |---|---|---|---|
-| **100 PC sebagai leaf** (100 PC yang *menampilkan* video) | 1 hub + 5 sub-relay + 100 leaf | **106** | 3 |
-| **100 PC total** (termasuk hub & sub-relay) | 1 hub + 5 sub-relay + 94 leaf | **100** | 3 |
+| **100 PC sebagai leaf** (100 PC yang *menampilkan* video) | 1 hub + 5 sub-relay + 100 leaf | **106** | 2 |
+| **100 PC total** (termasuk hub & sub-relay) | 1 hub + 5 sub-relay + 94 leaf | **100** | 2 |
 
-Perhitungan untuk 100 leaf (fan-out 20): tier 1 = `ceil(100 / 20)` = **5
-sub-relay**; tier 2 = 100 leaf (4 sub-relay berisi 20 leaf, 1 berisi 20).
-Tiap node relay tidak boleh punya > `fanOutMax` anak — dijamin `topology_builder`
-(Stage 3).
+Perhitungan 100 leaf (fan-out 20): lapis 1 = `ceil(100 / 20)` = **5
+sub-relay**; tiap sub-relay punya ≤ 20 leaf → total 100 leaf. **Lapis 2 sudah
+cukup.**
+
+Lapis 3 (4 lapis node total) dipakai hanya bila fan-out diturunkan. Contoh
+100 leaf dengan fan-out 8: 1 hub → 13 sub-relay (lapis 1) → sebagian punya
+sub-relay lapis 2 → 100 leaf, total node ≈ 114, latensi +1 lapis.
+
+Tiap node relay tidak boleh punya > `fanOutMax` anak — dijamin
+`topology_builder` (Stage 3), yang juga ditegaskan memilih **kedalaman
+minimum** (bukan 3) bila cukup.
 
 - Node leaf: hanya decode, tidak encode, tidak punya PC ke HP.
 
@@ -168,8 +183,8 @@ Enum peran (akan ditambahkan di Stage 1 ke `shared/lib/src/protocol.dart`):
 | Peran | Deskripsi | PC ke HP | PC ke anak | Encode ke anak |
 |---|---|---|---|---|
 | `none` | PC biasa, hanya menerima stream & menjalankan stage | tidak | tidak | tidak |
-| `hub` | tier 0, menerima stream HP, fan-out ke sub-relay | tidak | ya | ya |
-| `subRelay` | tier ≥ 1, menerima dari parent, fan-out ke leaf | tidak | ya | ya |
+| `hub` | lapis 0, menerima stream HP, fan-out ke sub-relay | tidak | ya | ya |
+| `subRelay` | lapis ≥ 1, menerima dari parent, fan-out ke leaf | tidak | ya | ya |
 | `leaf` | ujung tree, hanya decode & tampil | tidak | tidak | tidak |
 
 ### 3.4 Siapa pegang signaling ke siapa
@@ -238,8 +253,8 @@ BW_in    = b
 
 | Node | F | Skenario A (CPU) | Skenario B (CPU) | BW in | BW out |
 |---|---|---|---|---|---|
-| Hub (tier 0) | 5 | 6 % + 25 % = **31 %** | 6 % + 5×25 % = **131 %** | 1,5 Mbps | 7,5 Mbps |
-| Sub-relay (tier 1) | 20 | 6 % + 25 % = **31 %** | 6 % + 20×25 % = **506 %** | 1,5 Mbps | 30 Mbps |
+| Hub (lapis 0) | 5 | 6 % + 25 % = **31 %** | 6 % + 5×25 % = **131 %** | 1,5 Mbps | 7,5 Mbps |
+| Sub-relay (lapis 1) | 20 | 6 % + 25 % = **31 %** | 6 % + 20×25 % = **506 %** | 1,5 Mbps | 30 Mbps |
 | Leaf | 0 | 6 % = **6 %** | 6 % = **6 %** | 1,5 Mbps | — |
 
 ### 4.3b Matriks resolusi × bitrate × fan-out
@@ -257,45 +272,37 @@ satu encode per node):
 | 540p30 | 1000 | ~15 % | ~2 % | 4 + 15 = **19 %** | 4 + 20×15 = **304 %** | 20 Mbps |
 | 720p30 | 1500 | ~25 % | ~3 % | 6 + 25 = **31 %** | 6 + 20×25 = **506 %** | 30 Mbps |
 
-**Decode leaf** (tier 2): 480p ~2 % · 540p ~4 % · 720p ~6 % dari satu inti.
+**Decode leaf** (lapis 2): 480p ~2 % · 540p ~4 % · 720p ~6 % dari satu inti.
 
 **Bacaan penting dari matriks:**
 
 - Di **480p** (resolusi `auto` pada ≥5 PC tujuan — dan ini yang dipakai di
   skenario 100 PC!), Skenario B dengan fan-out 20 = 162 % dari satu inti →
-  **tidak layak tanpa encoder hardware**, dan dengan HW (162 % → 2 + 20×1 =
-  **22 %**) **layak**.
-- Artinya: **gpu tidak boleh jadi bottleneck fan-out**, dan skenario yang
-  harus dikejar di Stage 2 adalah **Skenario A** (1 encode per node),
-  karena kalau Skenario B terbukti, fan-out efektif turun ke ~8–12 dan
-  kedalaman naik ke 4 — yang mengikatkan latensi p95.
+  **tidak layak tanpa encoder hardware**, dan dengan HW (2 + 20×1 = **22 %**)
+  **layak**.
+- Di **720p**, Skenario B = 506 % dari satu inti → tidak layak sama sekali,
+  bahkan dengan HW (2 + 20×3 = 66 %, sudah di atas 1 inti).
+- Skenario A pada fan-out 20 **layak** di semua resolusi (10–31 % dari satu inti).
+- Karena itu **Stage 2 wajib mengukur** mana yang terjadi (A atau B), dan
+  Stage 3 menentukan fan-out final (16–25) dari hasil itu.
 - Bandwidth per link (12–30 Mbps) selalu di bawah 1 Gbps, jadi **link bukan
   bottleneck**; CPU adalah.
 
-**Bacaan:**
-
-- Skenario B pada fan-out 20 **tidak layak** tanpa encoder hardware
-  (506 % dari satu inti untuk satu sub-relay; dengan HW encode ~6 % + 20×3 % =
-  66 % — masih di atas 1 inti, jadi butuh fan-out lebih kecil atau lebih
-  banyak inti).
-- Skenario A pada fan-out 20 **layak** (31 % dari satu inti).
-- Karena itu **Stage 2 wajib mengukur** mana yang terjadi, dan Stage 3
-  menentukan fan-out final (16–25) dari hasil itu.
-
-Dengan encoder hardware (Skenario B, HW):
+Dengan encoder hardware (Skenario B, HW, resolusi 720p):
 
 | Node | F | CPU (HW encode) |
 |---|---|---|
 | Hub | 5 | 6 % + 5×3 % = **21 %** |
 | Sub-relay | 20 | 6 % + 20×3 % = **66 %** |
 
-### 4.4 Latensi per tier
+### 4.4 Latensi per lapis
 
-Definisi: **tier** = jumlah node relay yang dilalui. Tier 1 = HP → hub → leaf.
-Total hop jaringan = tier + 1 (HP→tier0, tier0→tier1, …, tierN→leaf).
+Definisi: **lapis** = indeks node relay pada tree (0 = hub, 1 = sub-relay
+lapis 1, 2 = sub-relay lapis 2). **Hop jaringan** = jumlah tautan media =
+`lapis + 1` (HP→lapis0, lapsis0→lapis1, …, lapsisN→leaf).
 
 ```
-latensi_total = encode_HP + Σ_tier (decode + encode + jaringan) + decode_leaf
+latensi_total = encode_HP + Σ_lapis (decode + encode + jaringan) + decode_leaf
 ```
 
 | Komponen | Estimasi (LAN kabel gigabit) |
@@ -306,15 +313,15 @@ latensi_total = encode_HP + Σ_tier (decode + encode + jaringan) + decode_leaf
 | Jaringan per hop | 1–5 ms |
 | Decode di leaf | 3–8 ms |
 
-| Tier ( kedalaman tree ) | Jalur | Estimasi p50 | Estimasi p95 | Target v3 |
-|---|---|---|---|---|
-| 1 | HP → hub → leaf | 40–80 ms | 80–140 ms | — |
-| 2 | HP → hub → sub-relay → leaf | 70–130 ms | 140–220 ms | — |
-| 3 | HP → hub → sub-relay → sub-relay → leaf | 100–180 ms | 200–320 ms | **p95 < 500 ms** |
+| Lapis | Jalur | Hop | Estimasi p50 | Estimasi p95 | Target v3 |
+|---|---|---|---|---|---|
+| 0 | HP → hub → leaf | 2 | 40–80 ms | 80–140 ms | — |
+| 1 | HP → hub → sub-relay → leaf | 3 | 70–130 ms | 140–220 ms | — |
+| 2 | HP → hub → sub-relay → sub-relay → leaf | 4 | 100–180 ms | 200–320 ms | **p95 < 500 ms** |
 
-Target p95 < 500 ms tetap tercapai pada tier 3 menurut estimasi ini —
+Target p95 < 500 ms tetap tercapai pada lapis 2 menurut estimasi ini —
 **dengan margin**. Margin ini hilang kalau ternyata per-child encode (Skenario
-B) memaksa fan-out turun dan tier naik ke 4–5.
+B) memaksa fan-out turun dan kedalaman naik (lapis 3–4).
 
 ### 4.5 Total bandwidth LAN (100 leaf)
 
@@ -331,8 +338,8 @@ satu kabel — tiap node punya uplink ~0,6 Mbps dan downlink ~F×b. Yang perlu
 dijaga: link sub-relay → leaf membawa 20 × 0,6 = **12 Mbps** (dalam skenario
 720p: 30 Mbps) — masih jauh di bawah 1 Gbps.
 
-Kalau tree diperdalam (fan-out 8, tier 4): total edge ≈ 112, BW per link
-turun ke 8 × 0,6 = 4,8 Mbps, latensi naik 1 tier. Trade-off yang harus
+Kalau tree diperdalam (fan-out 8, 4 lapis): total edge ≈ 114, BW per link
+turun ke 8 × 0,6 = 4,8 Mbps, latensi naik 1 lapis. Trade-off yang harus
 diukur, bukan ditebak.
 
 ---
