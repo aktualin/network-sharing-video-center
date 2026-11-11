@@ -1,4 +1,5 @@
 import 'package:fluent_ui/fluent_ui.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_server/core/protocol/protocol.dart';
@@ -98,7 +99,7 @@ void main() {
     expect(find.text('Jadikan operator'), findsOneWidget);
 
     // Tombol tutup menyembunyikan panel lagi.
-    await tester.tap(find.byIcon(FluentIcons.chrome_close));
+    await tester.tap(find.byIcon(LucideIcons.x));
     // HoverButton fluent menyisakan timer 100 ms setelah tap.
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('Stream aktif'), findsNothing);

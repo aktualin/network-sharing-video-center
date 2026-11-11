@@ -27,11 +27,18 @@ abstract final class AppSpacing {
 }
 
 abstract final class AppRadius {
-  static const card = 8.0;
   static const chip = 4.0;
+  static const control = 6.0;
+  static const card = 8.0;
+  static const panel = 12.0;
 }
 
-const _fontFallback = <String>['Segoe UI Variable', 'Segoe UI', 'SF Pro Text', 'Roboto'];
+const _fontFallback = <String>[
+  'Segoe UI Variable',
+  'Segoe UI',
+  'SF Pro Text',
+  'Roboto',
+];
 
 /// Pilihan aksen yang ditawarkan di Pengaturan.
 const accentSwatches = <int>[

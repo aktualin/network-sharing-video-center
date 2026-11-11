@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/config/session_store.dart';
@@ -303,232 +304,241 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
             IconButton(
               tooltip: 'Hubungkan semua yang dipilih',
               onPressed: () => _connectSelected(saved, servers),
-              icon: const Icon(Icons.link),
+              icon: const Icon(LucideIcons.link),
             ),
             IconButton(
               tooltip: 'Batal pilih',
               onPressed: _clearSelection,
-              icon: const Icon(Icons.close),
+              icon: const Icon(LucideIcons.x),
             ),
           ] else
             IconButton(
               tooltip: 'Scan ulang',
               onPressed: () => ref.read(mdnsScannerProvider.notifier).refresh(),
-              icon: const Icon(Icons.refresh),
+              icon: const Icon(LucideIcons.refreshCw),
             ),
         ],
       ),
       body: SafeArea(
         // Sliver supaya 100+ server dibangun lazily — hanya item yang terlihat
         // yang di-build.
-        child: CustomScrollView(
-          slivers: [
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.lg,
-                  AppSpacing.lg,
-                  AppSpacing.lg,
-                  0,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _StatusCard(connection: connection),
-                    const SizedBox(height: AppSpacing.md),
-                    TextField(
-                      key: DiscoveryScreen.searchFieldKey,
-                      controller: _searchController,
-                      style: const TextStyle(color: AppColors.text),
-                      decoration: const InputDecoration(
-                        hintText: 'Cari nama atau IP…',
-                        hintStyle: TextStyle(color: AppColors.textSecondary),
-                        prefixIcon: Icon(
-                          Icons.search,
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                      onChanged: (_) => setState(() {}),
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: CustomScrollView(
+              slivers: [
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.lg,
+                      AppSpacing.lg,
+                      AppSpacing.lg,
+                      0,
                     ),
-                  ],
-                ),
-              ),
-            ),
-
-            // ── PC Tersimpan ──────────────────────────────────────────────
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.lg,
-                  AppSpacing.lg,
-                  AppSpacing.lg,
-                  AppSpacing.sm,
-                ),
-                child: Text(
-                  'PC Tersimpan',
-                  style: Theme.of(context).textTheme.titleMedium
-                      ?.copyWith(color: AppColors.text),
-                ),
-              ),
-            ),
-            if (saved.isEmpty)
-              const SliverToBoxAdapter(child: SizedBox.shrink())
-            else
-              SliverList.builder(
-                itemCount: saved.length,
-                itemBuilder: (context, index) {
-                  final s = saved[index];
-                  if (!_matches(query, s.name ?? '', s.host)) {
-                    return const SizedBox.shrink();
-                  }
-                  final id = '${s.host}:${s.port}';
-                  return _SavedServerTile(
-                    server: s,
-                    selected: _selected.contains(id),
-                    selectionMode: _multiSelect,
-                    onTap: () =>
-                        _multiSelect ? _toggleSelect(id) : _connectSaved(s),
-                    onLongPress: () => _toggleSelect(id),
-                    onDelete: () => _deleteSaved(s),
-                  );
-                },
-              ),
-
-            // ── Ditemukan di Jaringan ─────────────────────────────────────
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.lg,
-                  AppSpacing.lg,
-                  AppSpacing.lg,
-                  AppSpacing.sm,
-                ),
-                child: Text(
-                  'Server di jaringan',
-                  style: Theme.of(context).textTheme.titleMedium
-                      ?.copyWith(color: AppColors.text),
-                ),
-              ),
-            ),
-            if (scan.state == MdnsScanState.scanning && servers.isEmpty)
-              const SliverToBoxAdapter(
-                child: Padding(
-                  padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
-                  child: Center(child: CircularProgressIndicator()),
-                ),
-              )
-            else if (servers.isEmpty)
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.lg,
-                  ),
-                  child: Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(AppSpacing.lg),
-                      child: Column(
-                        children: [
-                          const Icon(
-                            Icons.wifi_find_outlined,
-                            size: 36,
-                            color: AppColors.textSecondary,
-                          ),
-                          const SizedBox(height: AppSpacing.sm),
-                          const Text(
-                            'Server tidak ditemukan.\n'
-                            'Pastikan HP dan server di Wi-Fi yang sama, lalu ketik IP manual di bawah.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: AppColors.textSecondary,
-                              fontSize: 13,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              )
-            else
-              SliverList.builder(
-                itemCount: servers.length,
-                itemBuilder: (context, index) {
-                  final s = servers[index];
-                  if (!_matches(query, s.displayName, s.host)) {
-                    return const SizedBox.shrink();
-                  }
-                  final id = '${s.host}:${s.port}';
-                  return _ServerTile(
-                    server: s,
-                    selected: _selected.contains(id),
-                    selectionMode: _multiSelect,
-                    onTap: () => _multiSelect ? _toggleSelect(id) : _connect(s),
-                    onLongPress: () => _toggleSelect(id),
-                  );
-                },
-              ),
-
-            // ── Hubungkan Manual ──────────────────────────────────────────
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.lg,
-                  AppSpacing.xl,
-                  AppSpacing.lg,
-                  AppSpacing.lg,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Hubungkan manual',
-                      style: Theme.of(context).textTheme.titleMedium
-                          ?.copyWith(color: AppColors.text),
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    Row(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _manualController,
-                            style: const TextStyle(color: AppColors.text),
-                            keyboardType: TextInputType.url,
-                            decoration: const InputDecoration(
-                              hintText: '192.168.1.10:45678',
-                              hintStyle: TextStyle(
-                                color: AppColors.textSecondary,
-                              ),
+                        _StatusCard(connection: connection),
+                        const SizedBox(height: AppSpacing.md),
+                        TextField(
+                          key: DiscoveryScreen.searchFieldKey,
+                          controller: _searchController,
+                          style: const TextStyle(color: AppColors.text),
+                          decoration: const InputDecoration(
+                            hintText: 'Cari nama atau IP…',
+                            hintStyle: TextStyle(
+                              color: AppColors.textSecondary,
                             ),
-                            onSubmitted: (_) => _submitManual(),
+                            prefixIcon: Icon(
+                              LucideIcons.search,
+                              color: AppColors.textSecondary,
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: AppSpacing.sm),
-                        FilledButton(
-                          onPressed: _submitManual,
-                          child: const Text('Hubungkan'),
+                          onChanged: (_) => setState(() {}),
                         ),
                       ],
                     ),
-                    const SizedBox(height: AppSpacing.sm),
-                    OutlinedButton.icon(
-                      icon: const Icon(Icons.qr_code_scanner),
-                      label: const Text('Pindai QR dari server'),
-                      onPressed: _scanQr,
+                  ),
+                ),
+
+                // ── PC Tersimpan ──────────────────────────────────────────────
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.lg,
+                      AppSpacing.lg,
+                      AppSpacing.lg,
+                      AppSpacing.sm,
                     ),
-                    const SizedBox(height: AppSpacing.md),
-                    const Text(
-                      'Catatan: emulator Android tidak bisa melihat mDNS di LAN. '
-                      'Gunakan input IP manual.',
-                      style: TextStyle(
-                        color: AppColors.textSecondary,
-                        fontSize: 12,
+                    child: Text(
+                      'PC Tersimpan',
+                      style: Theme.of(context).textTheme.titleMedium
+                          ?.copyWith(color: AppColors.text),
+                    ),
+                  ),
+                ),
+                if (saved.isEmpty)
+                  const SliverToBoxAdapter(child: SizedBox.shrink())
+                else
+                  SliverList.builder(
+                    itemCount: saved.length,
+                    itemBuilder: (context, index) {
+                      final s = saved[index];
+                      if (!_matches(query, s.name ?? '', s.host)) {
+                        return const SizedBox.shrink();
+                      }
+                      final id = '${s.host}:${s.port}';
+                      return _SavedServerTile(
+                        server: s,
+                        selected: _selected.contains(id),
+                        selectionMode: _multiSelect,
+                        onTap: () =>
+                            _multiSelect ? _toggleSelect(id) : _connectSaved(s),
+                        onLongPress: () => _toggleSelect(id),
+                        onDelete: () => _deleteSaved(s),
+                      );
+                    },
+                  ),
+
+                // ── Ditemukan di Jaringan ─────────────────────────────────────
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.lg,
+                      AppSpacing.lg,
+                      AppSpacing.lg,
+                      AppSpacing.sm,
+                    ),
+                    child: Text(
+                      'Server di jaringan',
+                      style: Theme.of(context).textTheme.titleMedium
+                          ?.copyWith(color: AppColors.text),
+                    ),
+                  ),
+                ),
+                if (scan.state == MdnsScanState.scanning && servers.isEmpty)
+                  const SliverToBoxAdapter(
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
+                      child: Center(child: CircularProgressIndicator()),
+                    ),
+                  )
+                else if (servers.isEmpty)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.lg,
+                      ),
+                      child: Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(AppSpacing.lg),
+                          child: Column(
+                            children: [
+                              const Icon(
+                                LucideIcons.radar,
+                                size: 36,
+                                color: AppColors.textSecondary,
+                              ),
+                              const SizedBox(height: AppSpacing.sm),
+                              const Text(
+                                'Server tidak ditemukan.\n'
+                                'Pastikan HP dan server di Wi-Fi yang sama, lalu ketik IP manual di bawah.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: AppColors.textSecondary,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
-                  ],
+                  )
+                else
+                  SliverList.builder(
+                    itemCount: servers.length,
+                    itemBuilder: (context, index) {
+                      final s = servers[index];
+                      if (!_matches(query, s.displayName, s.host)) {
+                        return const SizedBox.shrink();
+                      }
+                      final id = '${s.host}:${s.port}';
+                      return _ServerTile(
+                        server: s,
+                        selected: _selected.contains(id),
+                        selectionMode: _multiSelect,
+                        onTap: () =>
+                            _multiSelect ? _toggleSelect(id) : _connect(s),
+                        onLongPress: () => _toggleSelect(id),
+                      );
+                    },
+                  ),
+
+                // ── Hubungkan Manual ──────────────────────────────────────────
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.lg,
+                      AppSpacing.xl,
+                      AppSpacing.lg,
+                      AppSpacing.lg,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Hubungkan manual',
+                          style: Theme.of(context).textTheme.titleMedium
+                              ?.copyWith(color: AppColors.text),
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: _manualController,
+                                style: const TextStyle(color: AppColors.text),
+                                keyboardType: TextInputType.url,
+                                decoration: const InputDecoration(
+                                  hintText: '192.168.1.10:45678',
+                                  hintStyle: TextStyle(
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                                onSubmitted: (_) => _submitManual(),
+                              ),
+                            ),
+                            const SizedBox(width: AppSpacing.sm),
+                            FilledButton(
+                              onPressed: _submitManual,
+                              child: const Text('Hubungkan'),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                        OutlinedButton.icon(
+                          icon: const Icon(LucideIcons.qrCode),
+                          label: const Text('Pindai QR dari server'),
+                          onPressed: _scanQr,
+                        ),
+                        const SizedBox(height: AppSpacing.md),
+                        const Text(
+                          'Catatan: emulator Android tidak bisa melihat mDNS di LAN. '
+                          'Gunakan input IP manual.',
+                          style: TextStyle(
+                            color: AppColors.textSecondary,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
-              ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -637,7 +647,7 @@ class _SavedServerTile extends StatelessWidget {
             color: AppColors.onAir,
             borderRadius: BorderRadius.circular(12),
           ),
-          child: const Icon(Icons.delete_outline, color: Colors.white),
+          child: const Icon(LucideIcons.trash, color: Colors.white),
         ),
         confirmDismiss: (_) async {
           onDelete();
@@ -646,7 +656,7 @@ class _SavedServerTile extends StatelessWidget {
         child: Card(
           child: ListTile(
             leading: Icon(
-              selectionMode ? Icons.check_box : Icons.check_box_outline_blank,
+              selectionMode ? LucideIcons.checkSquare : LucideIcons.square,
               color: selected ? AppColors.accent : AppColors.textSecondary,
             ),
             title: Text(
@@ -664,7 +674,7 @@ class _SavedServerTile extends StatelessWidget {
             trailing: selectionMode
                 ? null
                 : const Icon(
-                    Icons.chevron_right,
+                    LucideIcons.chevronRight,
                     color: AppColors.textSecondary,
                   ),
             onTap: onTap,
@@ -701,7 +711,7 @@ class _ServerTile extends StatelessWidget {
       child: Card(
         child: ListTile(
           leading: Icon(
-            selectionMode ? Icons.check_box : Icons.check_box_outline_blank,
+            selectionMode ? LucideIcons.checkSquare : LucideIcons.square,
             color: selected ? AppColors.accent : AppColors.textSecondary,
           ),
           title: Text(
@@ -717,7 +727,10 @@ class _ServerTile extends StatelessWidget {
           ),
           trailing: selectionMode
               ? null
-              : const Icon(Icons.chevron_right, color: AppColors.textSecondary),
+              : const Icon(
+                  LucideIcons.chevronRight,
+                  color: AppColors.textSecondary,
+                ),
           onTap: onTap,
           onLongPress: onLongPress,
         ),

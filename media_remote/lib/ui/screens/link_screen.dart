@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/protocol/protocol.dart';
 import '../../features/signaling/connection_manager.dart';
 import '../../features/youtube/youtube_url.dart';
 import '../theme/app_theme.dart';
+import '../theme/responsive.dart';
 
 /// Entri link yang sudah dikirim dari HP ini.
 class _OpenedLink {
@@ -120,7 +122,7 @@ class _LinkScreenState extends ConsumerState<LinkScreen> {
   Widget build(BuildContext context) {
     final report = ref.watch(connectionManagerProvider).lastBroadcast;
     final body = ListView(
-      padding: const EdgeInsets.all(AppSpacing.lg),
+      padding: Responsive.pagePadding(context),
       children: [
         TextField(
           controller: _url,
@@ -139,7 +141,7 @@ class _LinkScreenState extends ConsumerState<LinkScreen> {
         ),
         const SizedBox(height: AppSpacing.md),
         FilledButton.icon(
-          icon: const Icon(Icons.play_arrow),
+          icon: const Icon(LucideIcons.play),
           label: const Text('Tampilkan di PC'),
           onPressed: _open,
         ),
@@ -170,7 +172,7 @@ class _LinkScreenState extends ConsumerState<LinkScreen> {
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: Icon(
-                link.isYoutube ? Icons.smart_display_outlined : Icons.public,
+                link.isYoutube ? LucideIcons.monitorPlay : LucideIcons.globe,
               ),
               title: Text(
                 link.label,
@@ -194,10 +196,11 @@ class _LinkScreenState extends ConsumerState<LinkScreen> {
     );
 
     if (widget.embedded) return body;
+    final constrained = Responsive.constrain(body);
 
     return Scaffold(
       appBar: AppBar(title: const Text('YouTube & Web')),
-      body: body,
+      body: constrained,
     );
   }
 }

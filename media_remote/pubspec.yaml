@@ -28,6 +28,10 @@ environment:
 # the latest version available on pub.dev. To see which dependencies have newer
 # versions available, run `flutter pub outdated`.
 dependencies:
+  # Ikon bergaya Lucide (outline modern) untuk UI server & remote.
+  # Dipakai lewat `LucideIcons.*` — menggantikan IconData bawaan yang
+  # terlihat "berat"/tidak konsisten.
+  lucide_icons_flutter: ^4.0.3
   flutter:
     sdk: flutter
 

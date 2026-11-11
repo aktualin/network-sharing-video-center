@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import 'link_screen.dart';
 import 'upload_screen.dart';
@@ -19,9 +20,9 @@ class MediaScreen extends StatelessWidget {
           title: const Text('Media'),
           bottom: const TabBar(
             tabs: [
-              Tab(icon: Icon(Icons.folder_outlined), text: 'File'),
+              Tab(icon: Icon(LucideIcons.folder), text: 'File'),
               Tab(
-                icon: Icon(Icons.smart_display_outlined),
+                icon: Icon(LucideIcons.monitorPlay),
                 text: 'YouTube & Web',
               ),
             ],

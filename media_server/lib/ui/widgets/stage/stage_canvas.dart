@@ -1,4 +1,5 @@
 import 'package:fluent_ui/fluent_ui.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' hide MessageType;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -227,7 +228,7 @@ class _Placeholder extends StatelessWidget {
     return Container(
       color: const Color(0xFF151515),
       alignment: Alignment.center,
-      child: const Icon(FluentIcons.add, size: 22, color: AppColors.textSecondary),
+      child: const Icon(LucideIcons.plus, size: 22, color: AppColors.textSecondary),
     );
   }
 }

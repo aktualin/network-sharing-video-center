@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' hide MessageType;
 import 'package:wakelock_plus/wakelock_plus.dart';
@@ -6,6 +7,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import '../../core/protocol/protocol.dart';
 import '../../features/signaling/connection_manager.dart';
 import '../../features/webrtc/rtc_sender.dart';
+import '../theme/responsive.dart';
 import '../widgets/connection_bar.dart';
 import 'dashboard_screen.dart';
 import 'media_screen.dart';
@@ -80,6 +82,8 @@ class _MainNavScreenState extends ConsumerState<MainNavScreen>
       }
     });
 
+    final destinations = _destinations;
+
     return PopScope(
       canPop: !sender.active && _tabIndex == MainNavScreen.shareTab,
       onPopInvokedWithResult: (didPop, _) {
@@ -95,54 +99,86 @@ class _MainNavScreenState extends ConsumerState<MainNavScreen>
         // Tidak sedang berbagi: Back dari tab lain kembali ke tab Bagikan.
         setState(() => _tabIndex = MainNavScreen.shareTab);
       },
-      child: Scaffold(
-        body: Column(
-          children: [
-            ConnectionBar(
-              onDisconnect: () =>
-                  ref.read(connectionManagerProvider.notifier).disconnectAll(),
-            ),
-            Expanded(
-              child: IndexedStack(
-                index: _tabIndex,
-                children: const [
-                  ServersScreen(),
-                  ShareScreen(),
-                  StudioScreen(),
-                  MediaScreen(),
-                  SettingsScreen(),
+      child: LayoutBuilder(
+        builder: (context, c) {
+          // Layar lebar (tablet landscape / monitor) memakai rail di kiri;
+          // HP tetap memakai bottom navigation bar.
+          final wide = c.maxWidth >= Responsive.mediumMax;
+
+          final content = Column(
+            children: [
+              ConnectionBar(
+                onDisconnect: () => ref
+                    .read(connectionManagerProvider.notifier)
+                    .disconnectAll(),
+              ),
+              Expanded(
+                child: IndexedStack(
+                  index: _tabIndex,
+                  children: const [
+                    ServersScreen(),
+                    ShareScreen(),
+                    StudioScreen(),
+                    MediaScreen(),
+                    SettingsScreen(),
+                  ],
+                ),
+              ),
+            ],
+          );
+
+          if (wide) {
+            return Scaffold(
+              body: Row(
+                children: [
+                  NavigationRail(
+                    selectedIndex: _tabIndex,
+                    onDestinationSelected: (i) => setState(() => _tabIndex = i),
+                    labelType: NavigationRailLabelType.all,
+                    destinations: [
+                      for (final d in destinations)
+                        NavigationRailDestination(
+                          icon: Icon(d.icon),
+                          label: Text(d.label),
+                        ),
+                    ],
+                  ),
+                  const VerticalDivider(width: 1),
+                  Expanded(child: content),
                 ],
               ),
+            );
+          }
+
+          return Scaffold(
+            body: content,
+            bottomNavigationBar: NavigationBar(
+              selectedIndex: _tabIndex,
+              onDestinationSelected: (i) => setState(() => _tabIndex = i),
+              destinations: [
+                for (final d in destinations)
+                  NavigationDestination(icon: Icon(d.icon), label: d.label),
+              ],
             ),
-          ],
-        ),
-        bottomNavigationBar: NavigationBar(
-          selectedIndex: _tabIndex,
-          onDestinationSelected: (i) => setState(() => _tabIndex = i),
-          destinations: const [
-            NavigationDestination(
-              icon: Icon(Icons.cast_connected),
-              label: 'Daftar PC',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.screen_share_outlined),
-              label: 'Bagikan',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.dashboard_customize_outlined),
-              label: 'Kontrol Studio',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.perm_media_outlined),
-              label: 'Media',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.settings_outlined),
-              label: 'Pengaturan',
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }
 }
+
+/// Definisi tab + ikon, dipakai bersama rail (lebar) dan navigation bar.
+class _NavItem {
+  const _NavItem(this.icon, this.label);
+
+  final IconData icon;
+  final String label;
+}
+
+const _destinations = <_NavItem>[
+  _NavItem(LucideIcons.cast, 'Daftar PC'),
+  _NavItem(LucideIcons.screenShare, 'Bagikan'),
+  _NavItem(LucideIcons.sliders, 'Kontrol Studio'),
+  _NavItem(LucideIcons.images, 'Media'),
+  _NavItem(LucideIcons.settings, 'Pengaturan'),
+];

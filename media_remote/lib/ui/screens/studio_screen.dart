@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/protocol/protocol.dart';
@@ -7,6 +8,7 @@ import '../../features/stage/stage_status.dart';
 import '../../features/stage/studio_control.dart';
 import '../../features/stage/studio_snapshot.dart';
 import '../theme/app_theme.dart';
+import '../theme/responsive.dart';
 
 /// Kontrol studio untuk HP operator (B8.4).
 ///
@@ -52,34 +54,33 @@ class StudioScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Kontrol Studio')),
-      body: ListView(
-        padding: const EdgeInsets.all(AppSpacing.md),
-        children: [
-          _StatusCard(
-            serverName: connection.serverName,
-            status: status.status,
-            layoutId: snapshot.program.layoutId,
-          ),
-          const SizedBox(height: AppSpacing.md),
-          _TakeCard(
-            previewLayout: snapshot.preview.layoutId,
-            programLayout: snapshot.program.layoutId,
-            control: control,
-          ),
-          const SizedBox(height: AppSpacing.md),
-          _LayoutCard(
-            layoutId: snapshot.program.layoutId,
-            control: control,
-          ),
-          const SizedBox(height: AppSpacing.md),
-          _SourcesCard(snapshot: snapshot, control: control),
-          if (snapshot.scenes.isNotEmpty) ...[
+      body: Responsive.constrain(
+        ListView(
+          padding: Responsive.pagePadding(context),
+          children: [
+            _StatusCard(
+              serverName: connection.serverName,
+              status: status.status,
+              layoutId: snapshot.program.layoutId,
+            ),
             const SizedBox(height: AppSpacing.md),
-            _ScenesCard(snapshot: snapshot, control: control),
+            _TakeCard(
+              previewLayout: snapshot.preview.layoutId,
+              programLayout: snapshot.program.layoutId,
+              control: control,
+            ),
+            const SizedBox(height: AppSpacing.md),
+            _LayoutCard(layoutId: snapshot.program.layoutId, control: control),
+            const SizedBox(height: AppSpacing.md),
+            _SourcesCard(snapshot: snapshot, control: control),
+            if (snapshot.scenes.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.md),
+              _ScenesCard(snapshot: snapshot, control: control),
+            ],
+            const SizedBox(height: AppSpacing.md),
+            _MasterCard(snapshot: snapshot, control: control),
           ],
-          const SizedBox(height: AppSpacing.md),
-          _MasterCard(snapshot: snapshot, control: control),
-        ],
+        ),
       ),
     );
   }
@@ -113,25 +114,40 @@ class _StatusCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Server: ${serverName ?? '-'}',
-                      style: const TextStyle(
-                          color: AppColors.textSecondary, fontSize: 12)),
+                  Text(
+                    'Server: ${serverName ?? '-'}',
+                    style: const TextStyle(
+                      color: AppColors.textSecondary,
+                      fontSize: 12,
+                    ),
+                  ),
                   const SizedBox(height: AppSpacing.xs),
-                  Text('Layout program: $layoutId',
-                      style:
-                          const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
+                  Text(
+                    'Layout program: $layoutId',
+                    style: const TextStyle(
+                      color: AppColors.textSecondary,
+                      fontSize: 12,
+                    ),
+                  ),
                 ],
               ),
             ),
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm, vertical: 4),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.sm,
+                vertical: 4,
+              ),
               decoration: BoxDecoration(
                 color: color.withValues(alpha: 0.2),
                 borderRadius: BorderRadius.circular(4),
               ),
               child: Text(
                 status.wire,
-                style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w700),
+                style: TextStyle(
+                  color: color,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
           ],
@@ -168,8 +184,10 @@ class _TakeCard extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(vertical: AppSpacing.lg),
               ),
               onPressed: () => control.take(),
-              child: const Text('TAKE',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+              child: const Text(
+                'TAKE',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+              ),
             ),
             const SizedBox(height: AppSpacing.sm),
             Row(
@@ -194,7 +212,10 @@ class _TakeCard extends StatelessWidget {
                 padding: EdgeInsets.only(top: AppSpacing.sm),
                 child: Text(
                   'Preview berbeda dari Program.',
-                  style: TextStyle(color: AppColors.textSecondary, fontSize: 11),
+                  style: TextStyle(
+                    color: AppColors.textSecondary,
+                    fontSize: 11,
+                  ),
                 ),
               ),
           ],
@@ -219,8 +240,10 @@ class _LayoutCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Layout program',
-                style: TextStyle(color: AppColors.text, fontSize: 13)),
+            const Text(
+              'Layout program',
+              style: TextStyle(color: AppColors.text, fontSize: 13),
+            ),
             const SizedBox(height: AppSpacing.sm),
             Wrap(
               spacing: AppSpacing.sm,
@@ -228,7 +251,10 @@ class _LayoutCard extends StatelessWidget {
               children: [
                 for (final entry in StudioScreen.layouts.entries)
                   ChoiceChip(
-                    label: Text(entry.value, style: const TextStyle(fontSize: 12)),
+                    label: Text(
+                      entry.value,
+                      style: const TextStyle(fontSize: 12),
+                    ),
                     selected: entry.key == layoutId,
                     onSelected: (_) => control.setLayout('program', entry.key),
                   ),
@@ -237,8 +263,10 @@ class _LayoutCard extends StatelessWidget {
             const SizedBox(height: AppSpacing.sm),
             TextButton(
               onPressed: () => control.setLayout('preview', layoutId),
-              child: const Text('Terapkan juga ke Preview',
-                  style: TextStyle(fontSize: 12)),
+              child: const Text(
+                'Terapkan juga ke Preview',
+                style: TextStyle(fontSize: 12),
+              ),
             ),
           ],
         ),
@@ -267,35 +295,46 @@ class _SourcesCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Sumber',
-                style: TextStyle(color: AppColors.text, fontSize: 13)),
+            const Text(
+              'Sumber',
+              style: TextStyle(color: AppColors.text, fontSize: 13),
+            ),
             const SizedBox(height: AppSpacing.sm),
             if (snapshot.sources.isEmpty)
-              const Text('Belum ada sumber.',
-                  style: TextStyle(color: AppColors.textSecondary, fontSize: 12)),
+              const Text(
+                'Belum ada sumber.',
+                style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+              ),
             for (final source in snapshot.sources)
               ListTile(
                 dense: true,
                 contentPadding: EdgeInsets.zero,
-                title: Text(source.deviceName,
-                    style: const TextStyle(color: AppColors.text, fontSize: 13)),
+                title: Text(
+                  source.deviceName,
+                  style: const TextStyle(color: AppColors.text, fontSize: 13),
+                ),
                 subtitle: Text(
                   '${source.type}${usedSlots.contains(source.sourceId) ? ' · di program' : ''}',
-                  style:
-                      const TextStyle(color: AppColors.textSecondary, fontSize: 11),
+                  style: const TextStyle(
+                    color: AppColors.textSecondary,
+                    fontSize: 11,
+                  ),
                 ),
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     IconButton(
                       tooltip: 'Preview',
-                      icon: const Icon(Icons.visibility, size: 18),
+                      icon: const Icon(LucideIcons.eye, size: 18),
                       onPressed: () => control.assignSlot(
-                          'preview', _firstFreeSlot(snapshot.preview), source.sourceId),
+                        'preview',
+                        _firstFreeSlot(snapshot.preview),
+                        source.sourceId,
+                      ),
                     ),
                     IconButton(
                       tooltip: 'Program',
-                      icon: const Icon(Icons.play_arrow, size: 18),
+                      icon: const Icon(LucideIcons.play, size: 18),
                       onPressed: () => control.showSingle(source.sourceId),
                     ),
                   ],
@@ -308,7 +347,10 @@ class _SourcesCard extends StatelessWidget {
   }
 
   int _firstFreeSlot(StudioBusSnapshot bus) {
-    final used = bus.slots.where((s) => s.sourceId != null).map((s) => s.index).toSet();
+    final used = bus.slots
+        .where((s) => s.sourceId != null)
+        .map((s) => s.index)
+        .toSet();
     var i = 0;
     while (used.contains(i)) {
       i++;
@@ -332,7 +374,10 @@ class _ScenesCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Scene', style: TextStyle(color: AppColors.text, fontSize: 13)),
+            const Text(
+              'Scene',
+              style: TextStyle(color: AppColors.text, fontSize: 13),
+            ),
             const SizedBox(height: AppSpacing.sm),
             Wrap(
               spacing: AppSpacing.sm,
@@ -340,7 +385,9 @@ class _ScenesCard extends StatelessWidget {
                 for (final scene in snapshot.scenes)
                   ActionChip(
                     label: Text(
-                      scene.hotkey != null ? '${scene.hotkey}. ${scene.name}' : scene.name,
+                      scene.hotkey != null
+                          ? '${scene.hotkey}. ${scene.name}'
+                          : scene.name,
                       style: const TextStyle(fontSize: 12),
                     ),
                     onPressed: () => control.recallScene(scene.id),
@@ -371,12 +418,18 @@ class _MasterCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                const Text('Volume master',
-                    style: TextStyle(color: AppColors.text, fontSize: 13)),
+                const Text(
+                  'Volume master',
+                  style: TextStyle(color: AppColors.text, fontSize: 13),
+                ),
                 const Spacer(),
-                Text('${(snapshot.master * 100).round()}%',
-                    style: const TextStyle(
-                        color: AppColors.textSecondary, fontSize: 12)),
+                Text(
+                  '${(snapshot.master * 100).round()}%',
+                  style: const TextStyle(
+                    color: AppColors.textSecondary,
+                    fontSize: 12,
+                  ),
+                ),
               ],
             ),
             Slider(

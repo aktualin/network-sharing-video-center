@@ -1,4 +1,5 @@
 import 'package:fluent_ui/fluent_ui.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -14,6 +15,7 @@ import '../../features/stage/stage_state.dart';
 import '../../features/webrtc/live_view.dart';
 import '../../features/webrtc/media_source.dart';
 import '../theme/app_theme.dart';
+import '../theme/responsive.dart';
 import '../widgets/widgets.dart';
 import '../widgets/stage/audio_mixer_panel.dart';
 import '../widgets/stage/stage_canvas.dart';
@@ -82,98 +84,123 @@ class _StagePageState extends ConsumerState<StagePage> {
           commandBar: const _OutputToggle(),
         ),
         padding: const EdgeInsets.all(AppSpacing.l),
-        content: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SizedBox(
-              width: 260,
-              child: Column(
+        content: LayoutBuilder(
+          builder: (context, c) {
+            // Lebar area konten menentukan tata letak: di bawah ambang
+            // Stage disusun vertikal (bus di atas, sumber + mixer di bawah).
+            final stack = c.maxWidth < Responsive.stageStackMax;
+
+            final busRow = Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: _BusPanel(
+                    title: 'Preview',
+                    bus: state.preview,
+                    viewKey: 'preview',
+                    selectedSlot: _previewSlot,
+                    onSelect: (i) => setState(() => _previewSlot = i),
+                    onDrop: (index, sourceId) {
+                      controller.assignSlot(
+                        StageBusId.preview,
+                        index,
+                        sourceId,
+                      );
+                      setState(() => _previewSlot = index);
+                    },
+                    layoutChanged: (layoutId) =>
+                        controller.setLayout(StageBusId.preview, layoutId),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.m),
+                _TakeColumn(
+                  canTake: canTake,
+                  transition: state.transition,
+                  onTake: () {
+                    controller.take();
+                    _ensureOutput();
+                  },
+                  onTransition: controller.setTransition,
+                ),
+                const SizedBox(width: AppSpacing.m),
+                Expanded(
+                  child: _BusPanel(
+                    title: 'Program',
+                    bus: state.program,
+                    viewKey: 'program',
+                    isProgram: true,
+                    transition: state.transition,
+                    selectedSlot: _programSlot,
+                    onSelect: (i) => setState(() => _programSlot = i),
+                    layoutChanged: (layoutId) =>
+                        controller.setLayout(StageBusId.program, layoutId),
+                  ),
+                ),
+              ],
+            );
+
+            final mainColumn = Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: busRow),
+                const SizedBox(height: AppSpacing.m),
+                const _ShowRequestBar(),
+                const SizedBox(height: AppSpacing.m),
+                _SceneBar(
+                  state: state,
+                  controller: controller,
+                  onRecall: _recallScene,
+                ),
+                const SizedBox(height: AppSpacing.m),
+                _SlotInspector(
+                  state: state,
+                  previewSlot: _previewSlot,
+                  programSlot: _programSlot,
+                  controller: controller,
+                ),
+              ],
+            );
+
+            if (stack) {
+              return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Expanded(child: _SourceList(controller: controller)),
+                  Expanded(child: mainColumn),
                   const SizedBox(height: AppSpacing.m),
-                  const SizedBox(height: 230, child: AudioMixerPanel()),
-                ],
-              ),
-            ),
-            const SizedBox(width: AppSpacing.l),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(
+                  SizedBox(
+                    height: 240,
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Expanded(
-                          child: _BusPanel(
-                            title: 'Preview',
-                            bus: state.preview,
-                            viewKey: 'preview',
-                            selectedSlot: _previewSlot,
-                            onSelect: (i) => setState(() => _previewSlot = i),
-                            onDrop: (index, sourceId) {
-                              controller.assignSlot(
-                                StageBusId.preview,
-                                index,
-                                sourceId,
-                              );
-                              setState(() => _previewSlot = index);
-                            },
-                            layoutChanged: (layoutId) => controller.setLayout(
-                              StageBusId.preview,
-                              layoutId,
-                            ),
-                          ),
-                        ),
+                        Expanded(child: _SourceList(controller: controller)),
                         const SizedBox(width: AppSpacing.m),
-                        _TakeColumn(
-                          canTake: canTake,
-                          transition: state.transition,
-                          onTake: () {
-                            controller.take();
-                            _ensureOutput();
-                          },
-                          onTransition: controller.setTransition,
-                        ),
-                        const SizedBox(width: AppSpacing.m),
-                        Expanded(
-                          child: _BusPanel(
-                            title: 'Program',
-                            bus: state.program,
-                            viewKey: 'program',
-                            isProgram: true,
-                            transition: state.transition,
-                            selectedSlot: _programSlot,
-                            onSelect: (i) => setState(() => _programSlot = i),
-                            layoutChanged: (layoutId) => controller.setLayout(
-                              StageBusId.program,
-                              layoutId,
-                            ),
-                          ),
-                        ),
+                        const SizedBox(width: 240, child: AudioMixerPanel()),
                       ],
                     ),
                   ),
-                  const SizedBox(height: AppSpacing.m),
-                  const _ShowRequestBar(),
-                  const SizedBox(height: AppSpacing.m),
-                  _SceneBar(
-                    state: state,
-                    controller: controller,
-                    onRecall: _recallScene,
-                  ),
-                  const SizedBox(height: AppSpacing.m),
-                  _SlotInspector(
-                    state: state,
-                    previewSlot: _previewSlot,
-                    programSlot: _programSlot,
-                    controller: controller,
-                  ),
                 ],
-              ),
-            ),
-          ],
+              );
+            }
+
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  width: 260,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(child: _SourceList(controller: controller)),
+                      const SizedBox(height: AppSpacing.m),
+                      const SizedBox(height: 230, child: AudioMixerPanel()),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.l),
+                Expanded(child: mainColumn),
+              ],
+            );
+          },
         ),
       ),
     );
@@ -618,54 +645,58 @@ class _TakeColumn extends StatelessWidget {
   Widget build(BuildContext context) {
     return SizedBox(
       width: 150,
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          FilledButton(
-            onPressed: canTake ? onTake : null,
-            style: ButtonStyle(
-              padding: WidgetStateProperty.all(
-                const EdgeInsets.symmetric(vertical: AppSpacing.xl),
+      // Kolom ini bisa terjepit di layout sempit (tinggi bus panel kecil),
+      // jadi isinya boleh digulir, bukan memaksa overflow.
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            FilledButton(
+              onPressed: canTake ? onTake : null,
+              style: ButtonStyle(
+                padding: WidgetStateProperty.all(
+                  const EdgeInsets.symmetric(vertical: AppSpacing.xl),
+                ),
+                backgroundColor: WidgetStateProperty.all(AppColors.onAir),
+                foregroundColor: WidgetStateProperty.all(Colors.white),
               ),
-              backgroundColor: WidgetStateProperty.all(AppColors.onAir),
-              foregroundColor: WidgetStateProperty.all(Colors.white),
+              child: const Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(LucideIcons.play, size: 22),
+                  SizedBox(height: 4),
+                  Text(
+                    'TAKE',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                  ),
+                ],
+              ),
             ),
-            child: const Column(
-              mainAxisSize: MainAxisSize.min,
+            const SizedBox(height: AppSpacing.m),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(FluentIcons.play, size: 22),
-                SizedBox(height: 4),
-                Text(
-                  'TAKE',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                ToggleButton(
+                  checked: transition == Transition.cut,
+                  onChanged: (_) => onTransition(Transition.cut),
+                  child: const Text('Cut', style: TextStyle(fontSize: 11)),
+                ),
+                const SizedBox(width: AppSpacing.xs),
+                ToggleButton(
+                  checked: transition == Transition.fade,
+                  onChanged: (_) => onTransition(Transition.fade),
+                  child: const Text('Fade', style: TextStyle(fontSize: 11)),
                 ),
               ],
             ),
-          ),
-          const SizedBox(height: AppSpacing.m),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              ToggleButton(
-                checked: transition == Transition.cut,
-                onChanged: (_) => onTransition(Transition.cut),
-                child: const Text('Cut', style: TextStyle(fontSize: 11)),
-              ),
-              const SizedBox(width: AppSpacing.xs),
-              ToggleButton(
-                checked: transition == Transition.fade,
-                onChanged: (_) => onTransition(Transition.fade),
-                child: const Text('Fade', style: TextStyle(fontSize: 11)),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.m),
-          const Text(
-            'Preview dipindahkan ke Program saat TAKE.',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
-          ),
-        ],
+            const SizedBox(height: AppSpacing.m),
+            const Text(
+              'Preview dipindahkan ke Program saat TAKE.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -727,7 +758,7 @@ class _SourceList extends ConsumerWidget {
         Expanded(
           child: items.isEmpty
               ? const EmptyState(
-                  icon: FluentIcons.video,
+                  icon: LucideIcons.video,
                   title: 'Tidak ada sumber',
                   message: 'Bagikan layar atau kamera dari HP.',
                 )
@@ -775,8 +806,8 @@ class _SourceTile extends ConsumerWidget {
                     alignment: Alignment.center,
                     child: Icon(
                       item.type == ContentType.youtube
-                          ? FluentIcons.play
-                          : FluentIcons.document,
+                          ? LucideIcons.play
+                          : LucideIcons.fileText,
                       size: 18,
                       color: AppColors.textSecondary,
                     ),
@@ -809,14 +840,14 @@ class _SourceTile extends ConsumerWidget {
           Tooltip(
             message: 'Kirim ke Preview',
             child: IconButton(
-              icon: const Icon(FluentIcons.eye_shadow, size: 14),
+              icon: const Icon(LucideIcons.eye, size: 14),
               onPressed: () => controller.sendToPreview(item.sourceId),
             ),
           ),
           Tooltip(
             message: 'Tampilkan langsung di Program',
             child: IconButton(
-              icon: const Icon(FluentIcons.play, size: 14),
+              icon: const Icon(LucideIcons.play, size: 14),
               onPressed: () {
                 controller.showSingleNow(item.sourceId);
                 final output = ref.read(outputManagerProvider);
@@ -907,7 +938,7 @@ class _SlotInspector extends StatelessWidget {
           const SizedBox(width: AppSpacing.l),
           _InspectorButton(
             label: slot.fit == SlotFit.cover ? 'Cover' : 'Contain',
-            icon: FluentIcons.fit_page,
+            icon: LucideIcons.maximize,
             onPressed: () => controller.setSlotFit(
               busId,
               index,
@@ -917,15 +948,13 @@ class _SlotInspector extends StatelessWidget {
           const SizedBox(width: AppSpacing.s),
           _InspectorButton(
             label: slot.muted ? 'Bisukan' : 'Aktifkan suara',
-            icon: slot.muted
-                ? FluentIcons.volume_disabled
-                : FluentIcons.volume3,
+            icon: slot.muted ? LucideIcons.volumeX : LucideIcons.volume2,
             onPressed: () => controller.setSlotMuted(busId, index, !slot.muted),
           ),
           const SizedBox(width: AppSpacing.s),
           _InspectorButton(
             label: 'Kosongkan',
-            icon: FluentIcons.clear,
+            icon: LucideIcons.eraser,
             onPressed: () => controller.clearSlot(busId, index),
           ),
           const SizedBox(width: AppSpacing.s),
@@ -974,7 +1003,7 @@ class _SwapButton extends StatelessWidget {
             padding: const EdgeInsets.only(right: AppSpacing.xs),
             child: _InspectorButton(
               label: '$target',
-              icon: FluentIcons.sync,
+              icon: LucideIcons.refreshCw,
               onPressed: () => controller.swapSlots(busId, index, target),
             ),
           ),

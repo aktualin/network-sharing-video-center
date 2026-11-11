@@ -1,4 +1,5 @@
 import 'package:fluent_ui/fluent_ui.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../features/audio/audio_mixer.dart';
@@ -113,8 +114,8 @@ class AudioMixerPanel extends ConsumerWidget {
                       child: IconButton(
                         icon: Icon(
                           muted
-                              ? FluentIcons.volume_disabled
-                              : FluentIcons.volume3,
+                              ? LucideIcons.volumeX
+                              : LucideIcons.volume2,
                           size: 13,
                         ),
                         onPressed: () =>

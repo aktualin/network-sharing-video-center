@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:fluent_ui/fluent_ui.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../core/protocol/protocol.dart';
 import '../theme/app_theme.dart';
@@ -47,13 +48,13 @@ class _DemoPageState extends State<DemoPage> {
         const SectionHeader('StatCard'),
         Row(
           children: [
-            Expanded(child: StatCard(label: 'HP online', value: '4', icon: FluentIcons.cell_phone, onTap: () {})),
+            Expanded(child: StatCard(label: 'HP online', value: '4', icon: LucideIcons.smartphone, onTap: () {})),
             const SizedBox(width: AppSpacing.m),
-            const Expanded(child: StatCard(label: 'Stream aktif', value: '5', icon: FluentIcons.streaming)),
+            const Expanded(child: StatCard(label: 'Stream aktif', value: '5', icon: LucideIcons.radio)),
             const SizedBox(width: AppSpacing.m),
-            const Expanded(child: StatCard(label: 'Rata-rata ping', value: '23 ms', icon: FluentIcons.speed_high, caption: 'maks 88 ms')),
+            const Expanded(child: StatCard(label: 'Rata-rata ping', value: '23 ms', icon: LucideIcons.gauge, caption: 'maks 88 ms')),
             const SizedBox(width: AppSpacing.m),
-            const Expanded(child: StatCard(label: 'ON AIR', value: '2', icon: FluentIcons.circle_fill, accent: AppColors.onAir)),
+            const Expanded(child: StatCard(label: 'ON AIR', value: '2', icon: LucideIcons.circleDot, accent: AppColors.onAir)),
           ],
         ),
         const SizedBox(height: AppSpacing.xl),
@@ -78,7 +79,7 @@ class _DemoPageState extends State<DemoPage> {
             SizedBox(width: AppSpacing.m),
             DeviceAvatar(name: 'HP Sari', online: false),
             SizedBox(width: AppSpacing.m),
-            DeviceAvatar(name: 'HP Andi', size: 48, icon: FluentIcons.tablet),
+            DeviceAvatar(name: 'HP Andi', size: 48, icon: LucideIcons.tablet),
           ],
         ),
         const SizedBox(height: AppSpacing.xl),
@@ -108,7 +109,7 @@ class _DemoPageState extends State<DemoPage> {
         const SizedBox(
           height: 160,
           child: EmptyState(
-            icon: FluentIcons.plug_disconnected,
+            icon: LucideIcons.unplug,
             title: 'Belum ada perangkat',
             message: 'Buka aplikasi NSVC Remote di HP dan masukkan PIN.',
           ),

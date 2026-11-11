@@ -1,4 +1,5 @@
 import 'package:fluent_ui/fluent_ui.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../core/protocol/protocol.dart';
 import '../theme/app_theme.dart';
@@ -22,6 +23,23 @@ class _Chip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final style = TextStyle(
+      color: outlined ? color : foreground,
+      fontSize: 11,
+      fontWeight: FontWeight.w600,
+      letterSpacing: 0.3,
+    );
+
+    // Teks dipotong (ellipsis) bila ruangnya mepet — mis. badge di kolom
+    // tabel yang sempit — supaya chip tidak pernah overflow.
+    Widget label() => Text(
+      text,
+      maxLines: 1,
+      softWrap: false,
+      overflow: TextOverflow.ellipsis,
+      style: style,
+    );
+
     final chip = Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
@@ -29,23 +47,32 @@ class _Chip extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppRadius.chip),
         border: outlined ? Border.all(color: color) : null,
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (icon != null) ...[
-            Icon(icon, size: 10, color: outlined ? color : foreground),
-            const SizedBox(width: 4),
-          ],
-          Text(
-            text,
-            style: TextStyle(
-              color: outlined ? color : foreground,
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 0.3,
-            ),
-          ),
-        ],
+      child: LayoutBuilder(
+        builder: (context, c) {
+          final iconWidget = icon == null
+              ? null
+              : Icon(icon, size: 10, color: outlined ? color : foreground);
+          if (!c.maxWidth.isFinite) {
+            // Lebar tak terbatas (mis. di dalam `Wrap`): tanpa widget flex.
+            return Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (iconWidget != null) ...[
+                  iconWidget,
+                  const SizedBox(width: 4),
+                ],
+                label(),
+              ],
+            );
+          }
+          return Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (iconWidget != null) ...[iconWidget, const SizedBox(width: 4)],
+              Flexible(child: label()),
+            ],
+          );
+        },
       ),
     );
     return pulse ? _Pulse(child: chip) : chip;
@@ -73,9 +100,9 @@ class _PulseState extends State<_Pulse> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) => FadeTransition(
-        opacity: Tween(begin: 0.7, end: 1.0).animate(_c),
-        child: widget.child,
-      );
+    opacity: Tween(begin: 0.7, end: 1.0).animate(_c),
+    child: widget.child,
+  );
 }
 
 /// Hijau < 50 ms, kuning 50–150, merah > 150. `null` = tidak ada data.
@@ -96,10 +123,19 @@ class PingBadge extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Container(width: 8, height: 8, decoration: BoxDecoration(shape: BoxShape.circle, color: c)),
+        Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(shape: BoxShape.circle, color: c),
+        ),
         const SizedBox(width: 6),
-        Text(ms == null ? '—' : '$ms ms',
-            style: TextStyle(fontFeatures: const [FontFeature.tabularFigures()], color: ms == null ? AppColors.textSecondary : null)),
+        Text(
+          ms == null ? '—' : '$ms ms',
+          style: TextStyle(
+            fontFeatures: const [FontFeature.tabularFigures()],
+            color: ms == null ? AppColors.textSecondary : null,
+          ),
+        ),
       ],
     );
   }
@@ -118,7 +154,11 @@ class TransportChip extends StatelessWidget {
       return const _Chip(text: '—', color: AppColors.standby, outlined: true);
     }
     if (relay) {
-      return _Chip(text: 'RELAY ${protocol!.toUpperCase()}', color: AppColors.preview, outlined: true);
+      return _Chip(
+        text: 'RELAY ${protocol!.toUpperCase()}',
+        color: AppColors.preview,
+        outlined: true,
+      );
     }
     final isUdp = protocol!.toLowerCase() == 'udp';
     return _Chip(
@@ -136,26 +176,30 @@ class OnAirBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => switch (status) {
-        StageStatus.onAir => _Chip(
-            text: compact ? 'AIR' : 'ON AIR',
-            color: AppColors.onAir,
-            icon: FluentIcons.circle_fill,
-            pulse: true,
-          ),
-        StageStatus.preview => _Chip(text: 'PREVIEW', color: AppColors.preview),
-        StageStatus.standby => const _Chip(
-            text: 'STANDBY',
-            color: AppColors.standby,
-            foreground: AppColors.text,
-          ),
-      };
+    StageStatus.onAir => _Chip(
+      text: compact ? 'AIR' : 'ON AIR',
+      color: AppColors.onAir,
+      icon: LucideIcons.circleDot,
+      pulse: true,
+    ),
+    StageStatus.preview => _Chip(text: 'PREVIEW', color: AppColors.preview),
+    StageStatus.standby => const _Chip(
+      text: 'STANDBY',
+      color: AppColors.standby,
+      foreground: AppColors.text,
+    ),
+  };
 }
 
 class LiveBadge extends StatelessWidget {
   const LiveBadge({super.key});
   @override
-  Widget build(BuildContext context) =>
-      const _Chip(text: 'LIVE', color: AppColors.onAir, icon: FluentIcons.circle_fill, pulse: true);
+  Widget build(BuildContext context) => const _Chip(
+    text: 'LIVE',
+    color: AppColors.onAir,
+    icon: LucideIcons.circleDot,
+    pulse: true,
+  );
 }
 
 class RoleBadge extends StatelessWidget {

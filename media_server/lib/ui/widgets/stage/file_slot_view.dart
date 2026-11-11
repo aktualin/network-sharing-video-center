@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:fluent_ui/fluent_ui.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
@@ -141,7 +142,7 @@ class _FileSlotViewState extends ConsumerState<FileSlotView> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(FluentIcons.music_note, size: 28, color: Color(0xFFBDBDBD)),
+              const Icon(LucideIcons.music, size: 28, color: Color(0xFFBDBDBD)),
               const SizedBox(height: 4),
               Text(audio,
                   maxLines: 1,

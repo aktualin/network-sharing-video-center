@@ -1676,3 +1676,52 @@ Target **tidak** diturunkan. Angka hasil uji beban ada di
 | Ramp fan-out chunked (20 anak) | < 10 s | belum diukur (butuh ≥2 PC) | **belum terukur** |
 | CPU hub saat fan-out 20 anak | laporkan angka nyata | belum diukur (butuh encode nyata) | **belum terukur** |
 
+
+## Sesi 12 Nov 2026 — Re-layout UI responsif + ikon Lucide
+
+Tujuan sesi: membuat UI **server** dan **remote** rapi di semua ukuran layar
+(800×600 → 4K, HP 360 px → monitor), modern, minimal, dengan ikon gaya Lucide.
+Tahap ini **tidak mengubah protokol** (`protocolVersion` tetap 2) — jadi tidak
+ada sinkron 4 file protokol.
+
+### Yang dikerjakan
+
+| Area | File | Isi |
+|---|---|---|
+| Ikon | `media_server/pubspec.yaml`, `media_remote/pubspec.yaml` | Dependensi baru `lucide_icons_flutter: ^4.0.3` (alasan: ikon outline modern & konsisten; menggantikan `FluentIcons.*` / `Icons.*` yang terlihat berat) |
+| Ikon | server 36 varian, remote 42 varian | `FluentIcons.*` → `LucideIcons.*`, `Icons.*` → `LucideIcons.*` |
+| Helper | `media_server/lib/ui/theme/responsive.dart` | `statColumns`, `contentColumns`, `cardWidth`, `pagePadding`, `ofWidth`, `tableCompactMax` 1180, `detailPanelMax` 1320, `stageStackMax` 1100, enum `Breakpoint` |
+| Helper | `media_remote/lib/ui/theme/responsive.dart` | `ofWidth`/`of`, `actionColumns`, `pagePadding`, `constrain`, `ResponsiveBody`, extension `ResponsiveContext` |
+| Shell server | `app_shell.dart`, `title_bar.dart` | `NavigationView` + `PaneDisplayMode.auto` (≤640 minimal / 641–1007 compact / ≥1008 expanded), tombol ☰ → `NavigationViewState.togglePane()`, `leadingInset` 48 px |
+| Beranda | `home_page.dart` | Grid statistik responsif + area 1/2/3 kolom (`_qrCard`, `_devicesCard`, `_programCard`) |
+| Perangkat | `devices_page.dart` | Dua set kolom tabel (penuh 11 / ringkas 6) + panel detail menggantikan tabel saat sempit (`_DetailPanel.onClose`) |
+| Stage | `stage_page.dart` | Susunan vertikal di bawah 1100 px; kolom TAKE dibungkus `SingleChildScrollView` (regresi overflow diperbaiki) |
+| Halaman lain | `log_page.dart`, `content_page.dart`, `network_page.dart` | Baris kontrol → `Wrap` |
+| Remote | `main_nav_screen.dart` | `NavigationRail` di layar ≥ 1200 px, `NavigationBar` di HP; daftar tab diekstrak ke `_destinations` |
+| Remote | `dashboard_screen.dart` | Grid aksi ikut `Responsive.actionColumns`; selector resolusi/skala → `Wrap` |
+| Remote | `settings_screen.dart`, `upload_screen.dart`, `studio_screen.dart`, `servers_screen.dart`, `link_screen.dart`, `discovery_screen.dart` | Padding responsif + `Responsive.constrain` / `ResponsiveBody` |
+| Tema | kedua `app_theme.dart` | Token radius konsisten (`chip`/`control`/`card`/`panel`), garis tipis, tema navigasi (bar + rail) remote |
+
+### Bug nyata yang ditemukan & diperbaiki
+
+1. **Chip badge overflow** (`media_server/lib/ui/widgets/badges.dart`) — chip
+   `Row` meluber 1–2 px di kolom STAGE/ROLE yang sempit. Label chip kini
+   memakai `Flexible` + `TextOverflow.ellipsis` (dilewati bila lebarnya tak
+   terbatas, mis. di dalam `Wrap`), sehingga tidak pernah overflow.
+2. **`MdnsBroadcaster` mengubah `state` saat dispose**
+   (`media_server/lib/features/discovery/mdns_broadcaster.dart`) — Riverpod
+   melempar `Cannot use Ref or modify other providers inside life-cycles`
+   saat provider dibuang (terlihat di widget test). `onDispose` kini hanya
+   melepas registrasi (`_unregister`) tanpa menyentuh `state`.
+
+### Status verifikasi
+
+| Item | Status |
+|---|---|
+| `flutter analyze` `media_server` | LULUS (No issues found) |
+| `flutter analyze` `media_remote` | LULUS (No issues found) |
+| `flutter test` `media_server` | LULUS — 453 test (442 lama + 11 baru responsif); **452 pass / 1 fail** saat suite penuh: `multi_pc_e2e_test.dart` (flaky paralel) — **lolos** bila dijalankan sendiri (`flutter test test/multi_pc_e2e_test.dart` → 5/5) |
+| `flutter test` `media_remote` | LULUS — 290 test (285 lama + 5 baru responsif), 0 fail |
+| Tampilan nyata di layar 4K / HP | **TIDAK TERUJI** — hanya widget test pada 360–1920 px |
+| Tampilan di perangkat Android sungguhan | **TIDAK TERUJI** |
+| Job CI GitHub | **TIDAK TERUJI** — repo belum pernah ada run |

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_remote/core/config/session_store.dart';
@@ -161,7 +162,7 @@ void main() {
     expect(find.text('2 dipilih'), findsOneWidget);
 
     // Tombol hubungkan semua (ikon link).
-    await tester.tap(find.byIcon(Icons.link));
+    await tester.tap(find.byIcon(LucideIcons.link));
     await tester.pumpAndSettle();
 
     expect(mgr.batches.length, 1);

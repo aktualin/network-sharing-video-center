@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/protocol/protocol.dart';
@@ -9,6 +10,7 @@ import '../../features/webrtc/rtc_sender.dart';
 import '../../features/webrtc/talkback_receiver.dart';
 import '../../features/stage/stage_status.dart';
 import '../theme/app_theme.dart';
+import '../theme/responsive.dart';
 import '../widgets/local_preview.dart';
 import '../widgets/server_list_sheet.dart';
 import '../widgets/stage_banner.dart';
@@ -71,7 +73,7 @@ class _IdleView extends ConsumerWidget {
                     '$pcCount PC',
                     style: const TextStyle(fontSize: 12),
                   ),
-                  avatar: const Icon(Icons.cast, size: 14),
+                  avatar: const Icon(LucideIcons.cast, size: 14),
                 ),
               ],
             ),
@@ -81,7 +83,8 @@ class _IdleView extends ConsumerWidget {
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
           child: GridView.count(
-            crossAxisCount: 2,
+            // Jumlah kolom ikut lebar layar: 1 (HP kecil) – 4 (tablet).
+            crossAxisCount: Responsive.actionColumns(context.screenWidth),
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             childAspectRatio: 1.7,
@@ -89,12 +92,12 @@ class _IdleView extends ConsumerWidget {
             crossAxisSpacing: AppSpacing.sm,
             children: [
               _ActionButton(
-                icon: Icons.screen_share_outlined,
+                icon: LucideIcons.screenShare,
                 label: 'Share Screen',
                 onTap: () => _toggleScreen(ref, sender),
               ),
               _ActionButton(
-                icon: Icons.videocam_outlined,
+                icon: LucideIcons.video,
                 label: 'Share Kamera',
                 onTap: () => _toggleCamera(ref, sender),
               ),
@@ -182,7 +185,7 @@ class _SharingView extends ConsumerWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(Icons.volume_up, color: AppColors.success, size: 16),
+                Icon(LucideIcons.volume2, color: AppColors.success, size: 16),
                 const SizedBox(width: AppSpacing.xs),
                 const Text(
                   'Talkback aktif dari server',
@@ -199,7 +202,7 @@ class _SharingView extends ConsumerWidget {
               if (sender.isCamera) ...[
                 Expanded(
                   child: OutlinedButton.icon(
-                    icon: const Icon(Icons.flip_camera_android),
+                    icon: const Icon(LucideIcons.rotateCcw),
                     label: const Text('Ganti Kamera'),
                     onPressed: () =>
                         ref.read(rtcSenderProvider.notifier).switchCamera(),
@@ -212,7 +215,7 @@ class _SharingView extends ConsumerWidget {
                   style: FilledButton.styleFrom(
                     backgroundColor: AppColors.onAir,
                   ),
-                  icon: const Icon(Icons.stop_circle_outlined),
+                  icon: const Icon(LucideIcons.circleStop),
                   label: const Text('Stop'),
                   onPressed: () => ref.read(rtcSenderProvider.notifier).stop(),
                 ),
@@ -235,22 +238,22 @@ class _ShowRequestCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final (IconData icon, String label, Color color) = switch (state.status) {
       ShowRequestStatus.pending => (
-        Icons.hourglass_top,
+        LucideIcons.hourglass,
         'Menunggu persetujuan operator',
         AppColors.warning,
       ),
       ShowRequestStatus.approved => (
-        Icons.check_circle_outline,
+        LucideIcons.circleCheck,
         'Disetujui — masuk ke Preview',
         AppColors.success,
       ),
       ShowRequestStatus.rejected => (
-        Icons.cancel_outlined,
+        LucideIcons.circleX,
         'Ditolak${state.reason != null ? ': ${state.reason}' : ''}',
         AppColors.onAir,
       ),
       ShowRequestStatus.none => (
-        Icons.tv_outlined,
+        LucideIcons.tv,
         'Belum requesting',
         AppColors.textSecondary,
       ),
@@ -282,7 +285,7 @@ class _ShowRequestCard extends ConsumerWidget {
               ),
               const SizedBox(height: AppSpacing.md),
               FilledButton.icon(
-                icon: const Icon(Icons.pan_tool_alt_outlined),
+                icon: const Icon(LucideIcons.hand),
                 label: Text(state.isPending ? 'Minta lagi' : 'Minta Tampil'),
                 onPressed: state.isPending
                     ? null
@@ -353,27 +356,26 @@ class _ResolutionSelector extends ConsumerWidget {
       settingsControllerProvider.select((s) => s.resolutionPreset),
     );
 
-    return Row(
+    return Wrap(
+      spacing: AppSpacing.sm,
+      runSpacing: AppSpacing.xs,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         const Text(
           'Resolusi:',
           style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
         ),
-        const SizedBox(width: AppSpacing.sm),
         for (final entry in _labels.entries)
-          Padding(
-            padding: const EdgeInsets.only(right: AppSpacing.xs),
-            child: ChoiceChip(
-              label: Text(entry.value, style: const TextStyle(fontSize: 12)),
-              selected: preset == entry.key,
-              onSelected: (v) {
-                if (!v) return;
-                // setResolution: constraint lokal + resolution_request ke server.
-                ref
-                    .read(settingsControllerProvider.notifier)
-                    .setResolutionPreset(entry.key);
-              },
-            ),
+          ChoiceChip(
+            label: Text(entry.value, style: const TextStyle(fontSize: 12)),
+            selected: preset == entry.key,
+            onSelected: (v) {
+              if (!v) return;
+              // setResolution: constraint lokal + resolution_request ke server.
+              ref
+                  .read(settingsControllerProvider.notifier)
+                  .setResolutionPreset(entry.key);
+            },
           ),
       ],
     );
@@ -391,27 +393,24 @@ class _ScaleSelector extends ConsumerWidget {
       settingsControllerProvider.select((s) => s.captureScale),
     );
 
-    return Row(
+    return Wrap(
+      spacing: AppSpacing.sm,
+      runSpacing: AppSpacing.xs,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         const Text(
           'Skala:',
           style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
         ),
-        const SizedBox(width: AppSpacing.sm),
         for (final s in CaptureScale.values)
-          Padding(
-            padding: const EdgeInsets.only(right: AppSpacing.xs),
-            child: ChoiceChip(
-              label: Text(s.label, style: const TextStyle(fontSize: 12)),
-              selected: scale == s,
-              onSelected: (v) {
-                if (!v) return;
-                // setCaptureScale: turunkan ukuran di encoder semua PC tujuan.
-                ref
-                    .read(settingsControllerProvider.notifier)
-                    .setCaptureScale(s);
-              },
-            ),
+          ChoiceChip(
+            label: Text(s.label, style: const TextStyle(fontSize: 12)),
+            selected: scale == s,
+            onSelected: (v) {
+              if (!v) return;
+              // setCaptureScale: turunkan ukuran di encoder semua PC tujuan.
+              ref.read(settingsControllerProvider.notifier).setCaptureScale(s);
+            },
           ),
       ],
     );

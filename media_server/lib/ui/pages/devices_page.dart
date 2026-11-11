@@ -1,11 +1,13 @@
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../core/protocol/protocol.dart';
 import '../../features/devices/connected_device.dart';
 import '../../features/devices/device_registry.dart';
 import '../theme/app_theme.dart';
+import '../theme/responsive.dart';
 import '../widgets/widgets.dart';
 
 final selectedDeviceProvider = NotifierProvider<SelectedDevice, String?>(
@@ -49,47 +51,172 @@ class DevicesPage extends ConsumerWidget {
       ),
       content: devices.isEmpty
           ? const EmptyState(
-              icon: FluentIcons.plug_disconnected,
+              icon: LucideIcons.unplug,
               title: 'Belum ada perangkat',
               message: 'Buka NSVC Remote di HP, pilih server ini, lalu masukkan PIN.',
             )
-          : Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: Column(
-                    children: [
-                      const _TableHeader(),
-                      const SizedBox(height: AppSpacing.xs),
-                      Expanded(
-                        child: ListView.separated(
-                          itemCount: devices.length,
-                          separatorBuilder: (_, _) =>
-                              const SizedBox(height: AppSpacing.xs),
-                          itemBuilder: (_, i) => _DeviceRow(
-                            id: devices[i].deviceId,
-                            selected: devices[i].deviceId == selectedId,
+          : LayoutBuilder(
+              builder: (context, c) {
+                // Lebar area konten menentukan berapa kolom tabel yang muat
+                // dan apakah panel detail tampil di samping tabel atau
+                // menggantikannya.
+                final fullTable = c.maxWidth >= Responsive.tableCompactMax;
+                final sidePanel = c.maxWidth >= Responsive.detailPanelMax;
+                final columns = fullTable ? _fullColumns : _compactColumns;
+
+                if (!sidePanel && selected != null) {
+                  // Layout sempit: panel detail menggantikan tabel.
+                  return _DetailPanel(
+                    device: selected,
+                    onClose: () =>
+                        ref.read(selectedDeviceProvider.notifier).select(null),
+                  );
+                }
+
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        children: [
+                          _TableHeader(columns: columns),
+                          const SizedBox(height: AppSpacing.xs),
+                          Expanded(
+                            child: ListView.separated(
+                              itemCount: devices.length,
+                              separatorBuilder: (_, _) =>
+                                  const SizedBox(height: AppSpacing.xs),
+                              itemBuilder: (_, i) => _DeviceRow(
+                                id: devices[i].deviceId,
+                                selected: devices[i].deviceId == selectedId,
+                                columns: columns,
+                              ),
+                            ),
                           ),
-                        ),
+                        ],
+                      ),
+                    ),
+                    if (sidePanel && selected != null) ...[
+                      const SizedBox(width: AppSpacing.l),
+                      SizedBox(
+                        width: 320,
+                        child: _DetailPanel(device: selected),
                       ),
                     ],
-                  ),
-                ),
-                if (selected != null) ...[
-                  const SizedBox(width: AppSpacing.l),
-                  SizedBox(width: 320, child: _DetailPanel(device: selected)),
-                ],
-              ],
+                  ],
+                );
+              },
             ),
     );
   }
 }
 
-// Lebar kolom tetap agar baris tidak bergeser saat angka berubah.
-const _colWidths = <double>[0, 120, 70, 90, 70, 60, 80, 50, 90, 104, 90];
+/// Definisi satu kolom tabel perangkat.
+///
+/// [width] `0` berarti kolom fleksibel (mengisi sisa ruang).
+class _Col {
+  const _Col(this.label, this.width, this.cell);
+
+  final String label;
+  final double width;
+  final Widget Function(BuildContext, ConnectedDevice) cell;
+}
+
+/// Gaya angka tabular agar kolom tidak bergeser.
+const _mono = TextStyle(
+  fontFeatures: [FontFeature.tabularFigures()],
+  fontSize: 13,
+);
+
+const _fullColumns = <_Col>[
+  _Col('PERANGKAT', 0, _deviceCell),
+  _Col('IP', 120, _ipCell),
+  _Col('SEJAK', 70, _sinceCell),
+  _Col('PING WS', 90, _pingCell),
+  _Col('RTT RTC', 70, _rttCell),
+  _Col('LOSS', 60, _lossCell),
+  _Col('BITRATE', 80, _bitrateCell),
+  _Col('FPS', 50, _fpsCell),
+  _Col('TRANSPORT', 90, _transportCell),
+  _Col('STAGE', 104, _stageCell),
+  _Col('ROLE', 90, _roleCell),
+];
+
+/// Versi tabel untuk area sempit: hanya kolom yang paling penting.
+const _compactColumns = <_Col>[
+  _Col('PERANGKAT', 0, _deviceCell),
+  _Col('IP', 110, _ipCell),
+  _Col('PING WS', 80, _pingCell),
+  _Col('TRANSPORT', 80, _transportCell),
+  _Col('STAGE', 90, _stageCell),
+  _Col('ROLE', 80, _roleCell),
+];
+
+Widget _deviceCell(BuildContext context, ConnectedDevice d) => Row(
+  children: [
+    DeviceAvatar(name: d.name, online: d.online, size: 28),
+    const SizedBox(width: AppSpacing.s),
+    Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            d.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+          Text(
+            d.model,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: AppColors.textSecondary,
+              fontSize: 11,
+            ),
+          ),
+        ],
+      ),
+    ),
+  ],
+);
+
+Widget _ipCell(BuildContext context, ConnectedDevice d) =>
+    Text(d.ip, style: _mono);
+
+Widget _sinceCell(BuildContext context, ConnectedDevice d) =>
+    Text(DateFormat.Hm().format(d.connectedAt), style: _mono);
+
+Widget _pingCell(BuildContext context, ConnectedDevice d) =>
+    PingBadge(d.online ? d.wsPingMs : null);
+
+Widget _rttCell(BuildContext context, ConnectedDevice d) =>
+    Text(d.rtcRttMs == null ? '—' : '${d.rtcRttMs} ms', style: _mono);
+
+Widget _lossCell(BuildContext context, ConnectedDevice d) => Text(
+  d.packetLoss == null ? '—' : '${d.packetLoss!.toStringAsFixed(1)}%',
+  style: _mono,
+);
+
+Widget _bitrateCell(BuildContext context, ConnectedDevice d) =>
+    Text(d.bitrateKbps == null ? '—' : '${d.bitrateKbps} k', style: _mono);
+
+Widget _fpsCell(BuildContext context, ConnectedDevice d) =>
+    Text(d.fps?.toString() ?? '—', style: _mono);
+
+Widget _transportCell(BuildContext context, ConnectedDevice d) =>
+    TransportChip(protocol: d.transport, relay: d.isRelay);
+
+Widget _stageCell(BuildContext context, ConnectedDevice d) =>
+    OnAirBadge(d.stageStatus);
+
+Widget _roleCell(BuildContext context, ConnectedDevice d) => RoleBadge(d.role);
 
 class _TableHeader extends StatelessWidget {
-  const _TableHeader();
+  const _TableHeader({required this.columns});
+
+  final List<_Col> columns;
 
   @override
   Widget build(BuildContext context) {
@@ -98,49 +225,40 @@ class _TableHeader extends StatelessWidget {
       fontSize: 11,
       fontWeight: FontWeight.w600,
     );
-    Widget cell(int i, String t) => i == 0
-        ? Expanded(child: Text(t, style: style))
-        : SizedBox(
-            width: _colWidths[i],
-            child: Text(t, style: style),
-          );
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: AppSpacing.m),
       child: Row(
         children: [
-          cell(0, 'PERANGKAT'),
-          cell(1, 'IP'),
-          cell(2, 'SEJAK'),
-          cell(3, 'PING WS'),
-          cell(4, 'RTT RTC'),
-          cell(5, 'LOSS'),
-          cell(6, 'BITRATE'),
-          cell(7, 'FPS'),
-          cell(8, 'TRANSPORT'),
-          cell(9, 'STAGE'),
-          cell(10, 'ROLE'),
+          for (final col in columns)
+            col.width == 0
+                ? Expanded(child: Text(col.label, style: style))
+                : SizedBox(
+                    width: col.width,
+                    child: Text(col.label, style: style),
+                  ),
         ],
       ),
     );
   }
 }
 
-/// Baris memakai `select` per sel agar hanya sel yang berubah yang rebuild.
+/// Baris memakai `select` per perangkat agar hanya baris berubah yang
+/// rebuild.
 class _DeviceRow extends ConsumerWidget {
-  const _DeviceRow({required this.id, required this.selected});
+  const _DeviceRow({
+    required this.id,
+    required this.selected,
+    required this.columns,
+  });
   final String id;
   final bool selected;
+  final List<_Col> columns;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final d = ref.watch(deviceRegistryProvider.select((m) => m[id]));
     if (d == null) return const SizedBox.shrink();
     final dim = d.online ? 1.0 : 0.45;
-    Widget fixed(int i, Widget w) => SizedBox(width: _colWidths[i], child: w);
-    final mono = const TextStyle(
-      fontFeatures: [FontFeature.tabularFigures()],
-      fontSize: 13,
-    );
 
     return Opacity(
       opacity: dim,
@@ -155,64 +273,10 @@ class _DeviceRow extends ConsumerWidget {
             .select(selected ? null : id),
         child: Row(
           children: [
-            Expanded(
-              child: Row(
-                children: [
-                  DeviceAvatar(name: d.name, online: d.online, size: 28),
-                  const SizedBox(width: AppSpacing.s),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          d.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                        Text(
-                          d.model,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: AppColors.textSecondary,
-                            fontSize: 11,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            fixed(1, Text(d.ip, style: mono)),
-            fixed(2, Text(DateFormat.Hm().format(d.connectedAt), style: mono)),
-            fixed(3, PingBadge(d.online ? d.wsPingMs : null)),
-            fixed(
-              4,
-              Text(d.rtcRttMs == null ? '—' : '${d.rtcRttMs} ms', style: mono),
-            ),
-            fixed(
-              5,
-              Text(
-                d.packetLoss == null
-                    ? '—'
-                    : '${d.packetLoss!.toStringAsFixed(1)}%',
-                style: mono,
-              ),
-            ),
-            fixed(
-              6,
-              Text(
-                d.bitrateKbps == null ? '—' : '${d.bitrateKbps} k',
-                style: mono,
-              ),
-            ),
-            fixed(7, Text(d.fps?.toString() ?? '—', style: mono)),
-            fixed(8, TransportChip(protocol: d.transport, relay: d.isRelay)),
-            fixed(9, OnAirBadge(d.stageStatus)),
-            fixed(10, RoleBadge(d.role)),
+            for (final col in columns)
+              col.width == 0
+                  ? Expanded(child: col.cell(context, d))
+                  : SizedBox(width: col.width, child: col.cell(context, d)),
           ],
         ),
       ),
@@ -221,8 +285,12 @@ class _DeviceRow extends ConsumerWidget {
 }
 
 class _DetailPanel extends ConsumerWidget {
-  const _DetailPanel({required this.device});
+  const _DetailPanel({required this.device, this.onClose});
   final ConnectedDevice device;
+
+  /// Aksi menutup panel (dipakai saat panel menggantikan tabel di layout
+  /// sempit). Null = tutup lewat provider.
+  final VoidCallback? onClose;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -262,9 +330,14 @@ class _DetailPanel extends ConsumerWidget {
                   ),
                 ),
                 IconButton(
-                  icon: const Icon(FluentIcons.chrome_close, size: 12),
-                  onPressed: () =>
-                      ref.read(selectedDeviceProvider.notifier).select(null),
+                  icon: const Icon(LucideIcons.x, size: 12),
+                  onPressed: () {
+                    if (onClose != null) {
+                      onClose!();
+                      return;
+                    }
+                    ref.read(selectedDeviceProvider.notifier).select(null);
+                  },
                 ),
               ],
             ),
@@ -330,8 +403,8 @@ class _DetailPanel extends ConsumerWidget {
                   child: Row(
                     children: [
                       Icon(switch (s.kind) {
-                        StreamKind.screen => FluentIcons.screen_cast,
-                        StreamKind.camera => FluentIcons.camera,
+                        StreamKind.screen => LucideIcons.screenShare,
+                        StreamKind.camera => LucideIcons.camera,
                       }, size: 14),
                       const SizedBox(width: AppSpacing.s),
                       Expanded(
@@ -345,7 +418,7 @@ class _DetailPanel extends ConsumerWidget {
                             ? 'Tersedia di Fase 7'
                             : 'Tampilkan di Program',
                         child: IconButton(
-                          icon: const Icon(FluentIcons.t_v_monitor, size: 14),
+                          icon: const Icon(LucideIcons.monitor, size: 14),
                           onPressed: stage == null
                               ? null
                               : () => stage.showInProgram(
@@ -358,7 +431,7 @@ class _DetailPanel extends ConsumerWidget {
                             ? 'Tersedia di Fase 7'
                             : 'Kirim ke Preview',
                         child: IconButton(
-                          icon: const Icon(FluentIcons.preview, size: 14),
+                          icon: const Icon(LucideIcons.eye, size: 14),
                           onPressed: stage == null
                               ? null
                               : () => stage.sendToPreview(

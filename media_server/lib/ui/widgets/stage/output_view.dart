@@ -1,4 +1,5 @@
 import 'package:fluent_ui/fluent_ui.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/config/config_store.dart';
@@ -69,7 +70,7 @@ class _EmptyProgramHint extends StatelessWidget {
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        Icon(FluentIcons.t_v_monitor, size: 48, color: Color(0xFF3A3A3A)),
+        Icon(LucideIcons.monitor, size: 48, color: Color(0xFF3A3A3A)),
         const SizedBox(height: AppSpacing.m),
         Text(
           'Program kosong',

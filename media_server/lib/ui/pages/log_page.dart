@@ -36,11 +36,11 @@ class _LogPageState extends ConsumerState<LogPage> {
   }
 
   static Color colorOf(LogLevel level) => switch (level) {
-        LogLevel.debug => AppColors.textSecondary,
-        LogLevel.info => AppColors.text,
-        LogLevel.warn => const Color(0xFFFFB900),
-        LogLevel.error => const Color(0xFFFF6B6B),
-      };
+    LogLevel.debug => AppColors.textSecondary,
+    LogLevel.info => AppColors.text,
+    LogLevel.warn => const Color(0xFFFFB900),
+    LogLevel.error => const Color(0xFFFF6B6B),
+  };
 
   void _scrollToEnd() {
     if (!_autoScroll) return;
@@ -53,14 +53,17 @@ class _LogPageState extends ConsumerState<LogPage> {
   Future<void> _export(List<LogEntry> entries) async {
     final path = await ref.read(loggerProvider.notifier).exportToFile(entries);
     if (!mounted) return;
-    setState(() => _status = path == null
-        ? 'Gagal mengekspor: folder data belum siap'
-        : 'Diekspor ${entries.length} baris ke $path');
+    setState(
+      () => _status = path == null
+          ? 'Gagal mengekspor: folder data belum siap'
+          : 'Diekspor ${entries.length} baris ke $path',
+    );
   }
 
   Future<void> _copy(List<LogEntry> entries) async {
     await Clipboard.setData(
-        ClipboardData(text: ref.read(loggerProvider.notifier).export(entries)));
+      ClipboardData(text: ref.read(loggerProvider.notifier).export(entries)),
+    );
     if (!mounted) return;
     setState(() => _status = '${entries.length} baris disalin ke clipboard');
   }
@@ -75,35 +78,10 @@ class _LogPageState extends ConsumerState<LogPage> {
     return ScaffoldPage(
       header: PageHeader(
         title: const Text('Log'),
-        commandBar: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ToggleSwitch(
-              checked: _autoScroll,
-              content: const Text('Auto-scroll', style: TextStyle(fontSize: 12)),
-              onChanged: (v) => setState(() => _autoScroll = v),
-            ),
-            const SizedBox(width: AppSpacing.m),
-            Button(
-              onPressed: entries.isEmpty ? null : () => _copy(entries),
-              child: const Text('Salin'),
-            ),
-            const SizedBox(width: AppSpacing.s),
-            Button(
-              onPressed: entries.isEmpty ? null : () => _export(entries),
-              child: const Text('Ekspor .txt'),
-            ),
-            const SizedBox(width: AppSpacing.s),
-            Button(
-              onPressed: all.isEmpty
-                  ? null
-                  : () {
-                      ref.read(loggerProvider.notifier).clear();
-                      setState(() => _status = 'Log di layar dikosongkan (file harian tetap)');
-                    },
-              child: const Text('Bersihkan'),
-            ),
-          ],
+        commandBar: ToggleSwitch(
+          checked: _autoScroll,
+          content: const Text('Auto-scroll', style: TextStyle(fontSize: 12)),
+          onChanged: (v) => setState(() => _autoScroll = v),
         ),
       ),
       content: Padding(
@@ -120,45 +98,91 @@ class _LogPageState extends ConsumerState<LogPage> {
                   value: _filter.minLevel,
                   items: [
                     for (final l in LogLevel.values)
-                      ComboBoxItem(value: l, child: Text('≥ ${l.name.toUpperCase()}')),
+                      ComboBoxItem(
+                        value: l,
+                        child: Text('≥ ${l.name.toUpperCase()}'),
+                      ),
                   ],
-                  onChanged: (l) => setState(() => _filter = _filter.copyWith(minLevel: l)),
+                  onChanged: (l) =>
+                      setState(() => _filter = _filter.copyWith(minLevel: l)),
                 ),
                 ComboBox<String?>(
                   value: _filter.source,
                   items: [
-                    const ComboBoxItem(value: null, child: Text('Semua sumber')),
-                    for (final s in LogSource.all) ComboBoxItem(value: s, child: Text(s)),
+                    const ComboBoxItem(
+                      value: null,
+                      child: Text('Semua sumber'),
+                    ),
+                    for (final s in LogSource.all)
+                      ComboBoxItem(value: s, child: Text(s)),
                   ],
-                  onChanged: (s) => setState(() =>
-                      _filter = s == null ? _filter.copyWith(clearSource: true) : _filter.copyWith(source: s)),
+                  onChanged: (s) => setState(
+                    () => _filter = s == null
+                        ? _filter.copyWith(clearSource: true)
+                        : _filter.copyWith(source: s),
+                  ),
                 ),
                 ComboBox<String?>(
-                  value: devices.contains(_filter.deviceId) ? _filter.deviceId : null,
+                  value: devices.contains(_filter.deviceId)
+                      ? _filter.deviceId
+                      : null,
                   items: [
                     const ComboBoxItem(value: null, child: Text('Semua HP')),
-                    for (final d in devices) ComboBoxItem(value: d, child: Text(d)),
+                    for (final d in devices)
+                      ComboBoxItem(value: d, child: Text(d)),
                   ],
-                  onChanged: (d) => setState(() =>
-                      _filter = d == null ? _filter.copyWith(clearDevice: true) : _filter.copyWith(deviceId: d)),
+                  onChanged: (d) => setState(
+                    () => _filter = d == null
+                        ? _filter.copyWith(clearDevice: true)
+                        : _filter.copyWith(deviceId: d),
+                  ),
                 ),
                 SizedBox(
                   width: 260,
                   child: TextBox(
                     controller: _search,
                     placeholder: 'Cari teks atau ID HP',
-                    onChanged: (q) => setState(() => _filter = _filter.copyWith(query: q)),
+                    onChanged: (q) =>
+                        setState(() => _filter = _filter.copyWith(query: q)),
                   ),
                 ),
-                Text('${entries.length} / ${all.length} baris',
-                    style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                Button(
+                  onPressed: entries.isEmpty ? null : () => _copy(entries),
+                  child: const Text('Salin'),
+                ),
+                Button(
+                  onPressed: entries.isEmpty ? null : () => _export(entries),
+                  child: const Text('Ekspor .txt'),
+                ),
+                Button(
+                  onPressed: all.isEmpty
+                      ? null
+                      : () {
+                          ref.read(loggerProvider.notifier).clear();
+                          setState(() => _status =
+                              'Log di layar dikosongkan (file harian tetap)');
+                        },
+                  child: const Text('Bersihkan'),
+                ),
+                Text(
+                  '${entries.length} / ${all.length} baris',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
               ],
             ),
             if (_status != null)
               Padding(
                 padding: const EdgeInsets.only(top: AppSpacing.s),
-                child: Text(_status!,
-                    style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                child: Text(
+                  _status!,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
               ),
             const SizedBox(height: AppSpacing.s),
             Expanded(
@@ -170,8 +194,10 @@ class _LogPageState extends ConsumerState<LogPage> {
                 ),
                 child: entries.isEmpty
                     ? const Center(
-                        child: Text('Tidak ada baris yang cocok dengan filter',
-                            style: TextStyle(color: AppColors.textSecondary)),
+                        child: Text(
+                          'Tidak ada baris yang cocok dengan filter',
+                          style: TextStyle(color: AppColors.textSecondary),
+                        ),
                       )
                     : ListView.builder(
                         controller: _scroll,

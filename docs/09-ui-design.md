@@ -206,3 +206,73 @@ lewat Pengaturan → "Mikrofon saat berbagi".
 
 Talkback: indikator "Talkback aktif dari server" muncul di mode sharing
 saat server mengirim audio balik.
+
+## Layout responsif & ikon (v3)
+
+Tujuan: satu build UI yang rapi dari **800×600** sampai **4K**, dan dari HP
+(360 px) sampai tablet/monitor — tanpa scroll horizontal dan tanpa overflow.
+
+### Ikon
+
+Semua ikon memakai paket **`lucide_icons_flutter: ^4.0.3`** (outline, gaya
+Lucide) — menggantikan `FluentIcons.*` (server) dan `Icons.*` (Material,
+remote). API: `LucideIcons.<camelCase>`. alasan dependensi baru: ikon
+outline modern dan ringan, konsisten di kedua aplikasi; ikon Fluent/Material
+terlihat lebih berat. Modul yang diimpor langsung:
+`package:lucide_icons_flutter/lucide_icons.dart`.
+
+### Breakpoint server (`lib/ui/theme/responsive.dart`)
+
+Dua set titik potong dipakai server:
+
+| Set | Nilai | Pemakai |
+|---|---|---|
+| Sidebar (`PaneDisplayMode.auto`, bawaan Fluent) | ≤ 640 minimal · 641–1007 compact · ≥ 1008 expanded | `NavigationView` |
+| Konten (`Responsive.ofWidth`) | < 760 compact · 760–1199 medium · ≥ 1200 expanded | halaman & grid |
+
+Semua angka responsif memakai **lebar area konten** (bukan lebar jendela),
+karena sidebar memakan 48–240 px.
+
+- Grid statistik Beranda: 1–5 kolom (`Responsive.statColumns`; batas
+  480 / 820 / 1180 / 1500).
+- Area konten Beranda: 1–3 kolom (`Responsive.contentColumns`; batas 820 / 1320).
+- Tabel Perangkat memakai **dua set kolom**: penuh (11 kolom) di ≥ 1180 px
+  (`Responsive.tableCompactMax`), ringkas (6 kolom) di bawahnya. Di bawah
+  1320 px (`Responsive.detailPanelMax`) panel detail **menggantikan** tabel
+  dan bisa ditutup.
+- Halaman Stage disusun **vertikal** di bawah 1100 px
+  (`Responsive.stageStackMax`); kolom TAKE dibungkus `SingleChildScrollView`
+  agar tidak overflow saat tinggi bus panel terjepit.
+- Title bar punya tombol ☰ yang memanggil `NavigationViewState.togglePane()`.
+
+### Breakpoint remote (`lib/ui/theme/responsive.dart`)
+
+| Lebar jendela | Mode | Perilaku |
+|---|---|---|
+| < 760 | `compact` | 1 kolom aksi, padding 12 |
+| 760–1199 | `medium` | 2–3 kolom aksi, padding 16 |
+| ≥ 1200 | `expanded` | 4 kolom aksi, padding 24, **NavigationRail** di kiri |
+
+`MainNavScreen` memakai `NavigationRail` di layar ≥ 1200 px dan
+`NavigationBar` (bottom) di bawahnya. Konten halaman dibatasi
+`Responsive.constrain(maxWidth: 720)` / `ResponsiveBody` agar tidak
+meregang di monitor.
+
+### Pengujian
+
+`media_server/test/responsive_layout_test.dart` dan
+`media_remote/test/responsive_layout_test.dart` merender Beranda/Perangkat/
+Stage (server) dan seluruh tab remote pada 800×600, 1920×1080, 360×640,
+800×600, dan 1280×800, lalu memastikan **tidak ada overflow** (exception
+`RenderFlex` = gagal).
+
+## Tema (token bersama)
+
+| Token | Server (`app_theme.dart`) | Remote (`app_theme.dart`) |
+|---|---|---|
+| latar | `bg #202020` | `background #202020` |
+| kartu | `card #2B2B2B` | `surface #2B2B2B` |
+| garis | `border #3A3A3A` | `border #3A3A3A`, `borderStrong #4A4A4A` |
+| teks | `text #FFFFFF` / `textSecondary #A0A0A0` | `text #FFFFFF` / `textSecondary #BFBFBF` |
+| radius | `chip 4` · `control 6` · `card 8` · `panel 12` | `chip 6` · `control 8` · `card 12` |
+

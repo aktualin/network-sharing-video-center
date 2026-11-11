@@ -1,4 +1,5 @@
 import 'package:fluent_ui/fluent_ui.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:webview_windows/webview_windows.dart';
 
@@ -96,7 +97,7 @@ class _WebSlotViewState extends ConsumerState<WebSlotView> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(FluentIcons.globe, size: 22, color: Color(0xFFBDBDBD)),
+          const Icon(LucideIcons.globe, size: 22, color: Color(0xFFBDBDBD)),
           const SizedBox(height: 4),
           Text(widget.title,
               maxLines: 1,

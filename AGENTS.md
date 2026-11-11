@@ -193,6 +193,14 @@ and `pairing_qr.dart`.
   custom title bar. Reuse the shared widgets in
   `media_server/lib/ui/widgets/` (StatCard, PingBadge, TransportChip,
   DeviceAvatar, OnAirBadge, LiveBadge, VuMeter, Sparkline) before adding new ones.
+- **Icons**: both apps use `lucide_icons_flutter` (`LucideIcons.<camelCase>`).
+  Do not reintroduce `FluentIcons.*` or Material `Icons.*`.
+- **Responsive layout is mandatory**: the UI must work from 800×600 to 4K
+  (server) and 360 px (remote). Use the helpers in
+  `media_server/lib/ui/theme/responsive.dart` and
+  `media_remote/lib/ui/theme/responsive.dart` instead of hard-coded widths;
+  add a widget test in `test/responsive_layout_test.dart` for every new page
+  (no `RenderFlex` overflow allowed).
 - Keep logic (protocol, registry, stage, quality) out of widgets so it is
   testable without UI.
 - Remote (v2): main screen is `DashboardScreen` (replaced `HomeScreen`);

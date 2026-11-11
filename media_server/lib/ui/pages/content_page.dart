@@ -1,4 +1,5 @@
 import 'package:fluent_ui/fluent_ui.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/protocol/protocol.dart';
@@ -48,7 +49,7 @@ class _ContentPageState extends ConsumerState<ContentPage> {
           Expanded(
             child: items.isEmpty
                 ? const EmptyState(
-                    icon: FluentIcons.photo_video_media,
+                    icon: LucideIcons.images,
                     title: 'Belum ada konten',
                     message: 'Bagikan layar/kamera dari HP, kirim file, atau buka YouTube.',
                   )
@@ -99,15 +100,14 @@ class _FilterBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
+    return Wrap(
+      spacing: AppSpacing.s,
+      runSpacing: AppSpacing.s,
       children: [
         for (final f in _ContentFilter.values)
-          Padding(
-            padding: const EdgeInsets.only(right: AppSpacing.s),
-            child: Button(
-              onPressed: () => onChanged(f),
-              child: Text(_label(f)),
-            ),
+          Button(
+            onPressed: () => onChanged(f),
+            child: Text(_label(f)),
           ),
       ],
     );
@@ -189,17 +189,17 @@ class _ContentCard extends ConsumerWidget {
                     children: [
                       _MiniButton(
                         label: 'Program',
-                        icon: FluentIcons.play,
+                        icon: LucideIcons.play,
                         onPressed: () => actions.showInProgram(content.id),
                       ),
                       _MiniButton(
                         label: 'Preview',
-                        icon: FluentIcons.eye_shadow,
+                        icon: LucideIcons.eye,
                         onPressed: () => actions.sendToPreview(content.id),
                       ),
                       _MiniButton(
                         label: 'Hentikan',
-                        icon: FluentIcons.stop,
+                        icon: LucideIcons.square,
                         onPressed: () => actions.stopSource(content.id),
                       ),
                     ],
@@ -248,12 +248,12 @@ class _Thumbnail extends StatelessWidget {
         child: Image.network(
           content.thumbnailUrl!,
           fit: BoxFit.cover,
-          errorBuilder: (_, _, _) => const _ThumbFallback(icon: FluentIcons.video),
+          errorBuilder: (_, _, _) => const _ThumbFallback(icon: LucideIcons.video),
         ),
       );
     }
     return _ThumbFallback(
-      icon: content.isLive ? FluentIcons.record2 : FluentIcons.document,
+      icon: content.isLive ? LucideIcons.circleStop : LucideIcons.fileText,
     );
   }
 }

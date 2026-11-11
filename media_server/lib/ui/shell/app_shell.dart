@@ -1,6 +1,7 @@
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../core/config/config_store.dart';
@@ -33,6 +34,12 @@ class SelectedPage extends Notifier<AppPage> {
   void select(AppPage p) => state = p;
 }
 
+/// Lebar sidebar dalam mode ringkas (hanya ikon).
+const double kCompactPaneWidth = 48;
+
+/// Lebar jendela minimum sebelum sidebar tampil melebar dengan label.
+const double kExpandedPaneWidth = 1008;
+
 class AppShell extends ConsumerStatefulWidget {
   const AppShell({super.key});
 
@@ -51,7 +58,9 @@ class _AppShellState extends ConsumerState<AppShell> {
     AppPage.settings,
   ];
 
-  bool _paneOpen = false;
+  /// Dipakai untuk memanggil `togglePane()` dari title bar.
+  final GlobalKey<NavigationViewState> _navKey =
+      GlobalKey<NavigationViewState>();
 
   @override
   void initState() {
@@ -81,34 +90,48 @@ class _AppShellState extends ConsumerState<AppShell> {
       );
     }
 
+    // Lebar jendela menentukan perilaku sidebar:
+    // - ≥ 1008 px  → sidebar melebar (label + kartu PIN).
+    // - 641–1007   → sidebar ringkas (ikon saja), ☰ membuka overlay.
+    // - ≤ 640      → sidebar jadi overlay, konten penuh layar.
+    final width = MediaQuery.sizeOf(context).width;
+    final narrow = width < kExpandedPaneWidth;
+    final minimal = width <= 640;
+
     return NavigationView(
+      key: _navKey,
       titleBar: AppTitleBar(
         title: name,
-        onMenu: () => setState(() => _paneOpen = !_paneOpen),
-        menuOpen: _paneOpen,
+        onMenu: narrow ? () => _navKey.currentState?.togglePane() : null,
+        // Di mode ringkas sidebar occupies kolom kiri, jadi title bar
+        // digeser agar tombol menu tidak menutupi ikon sidebar.
+        leadingInset: minimal ? 0 : kCompactPaneWidth,
       ),
       pane: NavigationPane(
         selected: _pages.indexOf(page),
         onChanged: (i) =>
             ref.read(selectedPageProvider.notifier).select(_pages[i]),
-        displayMode: _paneOpen
-            ? PaneDisplayMode.expanded
-            : PaneDisplayMode.compact,
-        size: const NavigationPaneSize(openWidth: 240, compactWidth: 48),
+        // `auto`: Fluent yang menentukan expanded/compact/minimal sesuai
+        // lebar jendela, sehingga tidak ada lagi lebar sidebar hard-coded.
+        displayMode: PaneDisplayMode.auto,
+        size: const NavigationPaneSize(
+          openWidth: 240,
+          compactWidth: kCompactPaneWidth,
+        ),
         header: _PaneHeader(name: name, online: online),
         items: [
-          _item(AppPage.home, FluentIcons.home, 'Beranda'),
-          _item(AppPage.devices, FluentIcons.cell_phone, 'Perangkat'),
-          _item(AppPage.stage, FluentIcons.t_v_monitor, 'Stage'),
-          _item(AppPage.network, FluentIcons.network_tower, 'Jaringan'),
-          _item(AppPage.topology, FluentIcons.link, 'Topologi'),
-          _item(AppPage.log, FluentIcons.text_document, 'Log'),
+          _item(AppPage.home, LucideIcons.house, 'Beranda'),
+          _item(AppPage.devices, LucideIcons.smartphone, 'Perangkat'),
+          _item(AppPage.stage, LucideIcons.monitor, 'Stage'),
+          _item(AppPage.network, LucideIcons.network, 'Jaringan'),
+          _item(AppPage.topology, LucideIcons.link, 'Topologi'),
+          _item(AppPage.log, LucideIcons.fileText, 'Log'),
         ],
         footerItems: [
           PaneItemSeparator(),
           PaneItemHeader(header: const _PinCard()),
           PaneItemHeader(header: const _TalkbackButton()),
-          _item(AppPage.settings, FluentIcons.settings, 'Pengaturan'),
+          _item(AppPage.settings, LucideIcons.settings, 'Pengaturan'),
         ],
       ),
       transitionBuilder: (child, animation) =>
@@ -146,28 +169,41 @@ class _PaneHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Expanded(
-          child: Text(
-            name,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontWeight: FontWeight.w600),
-          ),
+    final dot = Tooltip(
+      message: online ? 'Server aktif' : 'Server berhenti',
+      child: Container(
+        width: 8,
+        height: 8,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: online ? AppColors.ok : AppColors.standby,
         ),
-        Tooltip(
-          message: online ? 'Server aktif' : 'Server berhenti',
-          child: Container(
-            width: 8,
-            height: 8,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: online ? AppColors.ok : AppColors.standby,
+      ),
+    );
+
+    return LayoutBuilder(
+      builder: (context, c) {
+        // Mode ringkas: kolom sidebar hanya 48 px, nama tidak muat.
+        if (c.maxWidth < 140) {
+          return Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [dot],
+          );
+        }
+        return Row(
+          children: [
+            Expanded(
+              child: Text(
+                name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
             ),
-          ),
-        ),
-      ],
+            dot,
+          ],
+        );
+      },
     );
   }
 }
@@ -218,57 +254,81 @@ class _PinCard extends ConsumerWidget {
     final cfg = ref.watch(configValueProvider);
     // Port aktif bisa berbeda dari cfg.port bila port pilihan sedang dipakai.
     final port = ref.watch(serverStatusProvider.select((s) => s.port));
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
-      child: Container(
-        padding: const EdgeInsets.all(AppSpacing.m),
-        decoration: BoxDecoration(
-          color: AppColors.card,
-          borderRadius: BorderRadius.circular(AppRadius.card),
-          border: Border.all(color: AppColors.border),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'PIN pairing',
-              style: TextStyle(color: AppColors.textSecondary, fontSize: 11),
-            ),
-            Text(
-              pin.split('').join(' '),
-              style: const TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 2,
+
+    void openQr() => _showQr(
+      context,
+      PairingQr(host: ip, port: port, pin: pin, name: cfg.serverName),
+    );
+
+    return LayoutBuilder(
+      builder: (context, c) {
+        // Mode ringkas (sidebar ikon saja): cukup tombol QR + PIN ringkas.
+        if (c.maxWidth < 140) {
+          return Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Tooltip(
+              message: 'PIN ${pin.split('').join(' ')} · $ip:$port',
+              child: IconButton(
+                icon: const Icon(LucideIcons.qrCode, size: 16),
+                onPressed: ip == '…' ? null : openQr,
               ),
             ),
-            const SizedBox(height: 2),
-            Text(
-              '$ip:$port',
-              style: const TextStyle(
-                color: AppColors.textSecondary,
-                fontSize: 11,
-              ),
+          );
+        }
+
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+          child: Container(
+            padding: const EdgeInsets.all(AppSpacing.m),
+            decoration: BoxDecoration(
+              color: AppColors.card,
+              borderRadius: BorderRadius.circular(AppRadius.card),
+              border: Border.all(color: AppColors.border),
             ),
-            const SizedBox(height: 4),
-            HyperlinkButton(
-              // Alamat LAN belum terbaca → QR belum bisa dibuat.
-              onPressed: ip == '…'
-                  ? null
-                  : () => _showQr(
-                      context,
-                      PairingQr(
-                        host: ip,
-                        port: port,
-                        pin: pin,
-                        name: cfg.serverName,
-                      ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'PIN pairing',
+                  style: TextStyle(
+                    color: AppColors.textSecondary,
+                    fontSize: 11,
+                  ),
+                ),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    pin.split('').join(' '),
+                    style: const TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 2,
                     ),
-              child: const Text('Tampilkan QR', style: TextStyle(fontSize: 11)),
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '$ip:$port',
+                  style: const TextStyle(
+                    color: AppColors.textSecondary,
+                    fontSize: 11,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                HyperlinkButton(
+                  // Alamat LAN belum terbaca → QR belum bisa dibuat.
+                  onPressed: ip == '…' ? null : openQr,
+                  child: const Text(
+                    'Tampilkan QR',
+                    style: TextStyle(fontSize: 11),
+                  ),
+                ),
+              ],
             ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 }
@@ -280,35 +340,67 @@ class _TalkbackButton extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final tb = ref.watch(talkbackSenderProvider);
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
-      child: Button(
-        onPressed: () {
-          final notifier = ref.read(talkbackSenderProvider.notifier);
-          if (tb.active) {
-            notifier.stop();
-          } else {
-            notifier.start();
-          }
-        },
-        child: Row(
-          children: [
-            Icon(
-              FluentIcons.microphone,
-              size: 14,
-              color: tb.active ? AppColors.ok : AppColors.textSecondary,
-            ),
-            const SizedBox(width: AppSpacing.s),
-            Text(
-              tb.active ? 'Talkback ON (${tb.deviceCount})' : 'Talkback OFF',
-              style: TextStyle(
-                fontSize: 11,
-                color: tb.active ? AppColors.ok : null,
+    void toggle() {
+      final notifier = ref.read(talkbackSenderProvider.notifier);
+      if (tb.active) {
+        notifier.stop();
+      } else {
+        notifier.start();
+      }
+    }
+
+    return LayoutBuilder(
+      builder: (context, c) {
+        // Mode ringkas: hanya ikon mikrofon.
+        if (c.maxWidth < 140) {
+          return Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Tooltip(
+              message: tb.active
+                  ? 'Talkback ON (${tb.deviceCount})'
+                  : 'Talkback OFF',
+              child: IconButton(
+                icon: Icon(
+                  LucideIcons.mic,
+                  size: 16,
+                  color: tb.active ? AppColors.ok : AppColors.textSecondary,
+                ),
+                onPressed: toggle,
               ),
             ),
-          ],
-        ),
-      ),
+          );
+        }
+
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
+          child: Button(
+            onPressed: toggle,
+            child: Row(
+              children: [
+                Icon(
+                  LucideIcons.mic,
+                  size: 14,
+                  color: tb.active ? AppColors.ok : AppColors.textSecondary,
+                ),
+                const SizedBox(width: AppSpacing.s),
+                Flexible(
+                  child: Text(
+                    tb.active
+                        ? 'Talkback ON (${tb.deviceCount})'
+                        : 'Talkback OFF',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: tb.active ? AppColors.ok : null,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

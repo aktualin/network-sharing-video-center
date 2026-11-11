@@ -1,4 +1,5 @@
 import 'package:fluent_ui/fluent_ui.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/config/app_config.dart';
@@ -113,32 +114,30 @@ class _NetworkPageState extends ConsumerState<NetworkPage> {
           content: _RelaySection(draft: d, onChanged: _update),
         ),
         const SizedBox(height: AppSpacing.l),
-        Row(
+        Wrap(
+          spacing: AppSpacing.s,
+          runSpacing: AppSpacing.s,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             FilledButton(
               onPressed: _saving || errors.isNotEmpty || !dirty ? null : _save,
               child: const Text('Simpan'),
             ),
-            const SizedBox(width: AppSpacing.s),
             Button(
               onPressed: _saving || errors.isNotEmpty ? null : _saveAndApply,
               child: const Text('Terapkan ke perangkat aktif'),
             ),
-            const SizedBox(width: AppSpacing.s),
             if (dirty)
               Button(
                 onPressed: () => _update(NetworkDraft.fromConfig(saved)),
                 child: const Text('Batalkan perubahan'),
               ),
-            const SizedBox(width: AppSpacing.m),
             if (_status != null)
-              Expanded(
-                child: Text(
-                  _status!,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: AppColors.textSecondary,
-                  ),
+              Text(
+                _status!,
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppColors.textSecondary,
                 ),
               ),
           ],
@@ -372,7 +371,7 @@ class _IceServerRowState extends ConsumerState<_IceServerRow> {
               Tooltip(
                 message: 'Hapus',
                 child: IconButton(
-                  icon: const Icon(FluentIcons.delete),
+                  icon: const Icon(LucideIcons.trash),
                   onPressed: widget.onRemove,
                 ),
               ),

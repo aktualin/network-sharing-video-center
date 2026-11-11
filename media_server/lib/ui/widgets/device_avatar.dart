@@ -1,4 +1,5 @@
 import 'package:fluent_ui/fluent_ui.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../theme/app_theme.dart';
 
@@ -8,7 +9,7 @@ class DeviceAvatar extends StatelessWidget {
     required this.name,
     this.online = true,
     this.size = 32,
-    this.icon = FluentIcons.cell_phone,
+    this.icon = LucideIcons.smartphone,
   });
 
   final String name;

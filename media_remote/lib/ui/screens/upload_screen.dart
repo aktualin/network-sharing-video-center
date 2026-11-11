@@ -1,4 +1,5 @@
 import 'package:file_picker/file_picker.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -7,6 +8,7 @@ import '../../features/media/media_sync_service.dart';
 import '../../features/stage/stage_status.dart';
 import '../../features/upload/upload_service.dart';
 import '../theme/app_theme.dart';
+import '../theme/responsive.dart';
 
 /// Halaman kirim file ke server (B9.2).
 ///
@@ -96,16 +98,16 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
     }
 
     final body = ListView(
-      padding: const EdgeInsets.all(AppSpacing.lg),
+      padding: Responsive.pagePadding(context),
       children: [
         FilledButton.icon(
-          icon: const Icon(Icons.photo_library_outlined),
+          icon: const Icon(LucideIcons.images),
           label: Text(_picking ? 'Membuka…' : 'Video / foto dari galeri'),
           onPressed: _picking ? null : () => _pickAndUpload(fromGallery: true),
         ),
         const SizedBox(height: AppSpacing.sm),
         OutlinedButton.icon(
-          icon: const Icon(Icons.folder_open_outlined),
+          icon: const Icon(LucideIcons.folderOpen),
           label: const Text('Pilih berkas lain'),
           onPressed: _picking ? null : _pickAndUpload,
         ),
@@ -136,6 +138,7 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
     );
 
     if (widget.embedded) return body;
+    final constrained = Responsive.constrain(body);
 
     return Scaffold(
       appBar: AppBar(
@@ -144,11 +147,11 @@ class _UploadScreenState extends ConsumerState<UploadScreen> {
           IconButton(
             tooltip: 'Pilih file',
             onPressed: _picking ? null : _pickAndUpload,
-            icon: const Icon(Icons.upload_file),
+            icon: const Icon(LucideIcons.fileUp),
           ),
         ],
       ),
-      body: body,
+      body: constrained,
     );
   }
 }
@@ -306,7 +309,7 @@ class _RemoteFileGroupTile extends ConsumerWidget {
           children: [
             Row(
               children: [
-                Icon(isImage ? Icons.image_outlined : Icons.movie_outlined),
+                Icon(isImage ? LucideIcons.image : LucideIcons.film),
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(
                   child: Column(
@@ -338,7 +341,7 @@ class _RemoteFileGroupTile extends ConsumerWidget {
               Row(
                 children: [
                   OutlinedButton.icon(
-                    icon: const Icon(Icons.play_arrow, size: 16),
+                    icon: const Icon(LucideIcons.play, size: 16),
                     label: const Text('Putar serempak'),
                     onPressed: () => _playSync(context, ref),
                   ),
@@ -346,12 +349,12 @@ class _RemoteFileGroupTile extends ConsumerWidget {
                   IconButton(
                     tooltip: 'Jeda semua PC',
                     onPressed: () => _pauseAll(context, ref),
-                    icon: const Icon(Icons.pause, size: 18),
+                    icon: const Icon(LucideIcons.pause, size: 18),
                   ),
                   IconButton(
                     tooltip: 'Ulangi dari awal',
                     onPressed: () => _restartAll(context, ref),
-                    icon: const Icon(Icons.replay, size: 18),
+                    icon: const Icon(LucideIcons.rotateCcw, size: 18),
                   ),
                 ],
               ),

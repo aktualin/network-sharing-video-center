@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/protocol/protocol.dart';
@@ -30,7 +31,7 @@ class ConnectedServersList extends ConsumerWidget {
           child: Column(
             children: [
               const Icon(
-                Icons.cast_connected,
+                LucideIcons.cast,
                 size: 36,
                 color: AppColors.textSecondary,
               ),
@@ -134,7 +135,7 @@ class _ServerTile extends ConsumerWidget {
                   serverId,
                   SignalMessage.windowCommand(command: WindowCommand.minimize),
                 ),
-                icon: const Icon(Icons.minimize, size: 18),
+                icon: const Icon(LucideIcons.minimize, size: 18),
               ),
               IconButton(
                 tooltip: 'Restore jendela server',
@@ -142,13 +143,13 @@ class _ServerTile extends ConsumerWidget {
                   serverId,
                   SignalMessage.windowCommand(command: WindowCommand.restore),
                 ),
-                icon: const Icon(Icons.open_in_full, size: 18),
+                icon: const Icon(LucideIcons.maximize, size: 18),
               ),
               IconButton(
                 tooltip: 'Putuskan',
                 onPressed: () => mgr.disconnect(serverId),
                 icon: const Icon(
-                  Icons.link_off,
+                  LucideIcons.link2Off,
                   size: 18,
                   color: AppColors.textSecondary,
                 ),
