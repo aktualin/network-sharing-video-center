@@ -59,6 +59,12 @@ class ServerConnection {
   /// PIN yang sama hanya menambah Percobaan gagal di server.
   bool _authRejected = false;
 
+  /// Server menolak versi protokol (APK & server harus versi sama).
+  ///
+  /// Menjalankan ulang tidak akan pernah berhasil — versi harus diperbarui
+  /// di sisi pengguna, jadi koneksi tidak dicoba ulang otomatis.
+  bool _versionRejected = false;
+
   /// `hello` sudah dikirim pada percobaan terakhir.
   bool _handshakeStarted = false;
 
@@ -86,6 +92,9 @@ class ServerConnection {
   /// True bila server menolak autentikasi pada percobaan terakhir.
   bool get authRejected => _authRejected;
 
+  /// True bila server menolak versi protokol pada percobaan terakhir.
+  bool get versionRejected => _versionRejected;
+
   void _setState(SignalingStatus s) {
     _state = s;
     onStateChanged(this);
@@ -102,6 +111,7 @@ class ServerConnection {
     _pin = pin;
     _attempt = 0;
     _authRejected = false;
+    _versionRejected = false;
     _handshakeStarted = false;
     _sessionEstablished = false;
     _deviceIdFn = deviceIdFn;
@@ -208,6 +218,21 @@ class ServerConnection {
     SignalMessage msg;
     try {
       msg = SignalMessage.decode(raw);
+    } on ProtocolException catch (e) {
+      _log.warn(LogSource.signaling, '[$serverId] pesan tidak valid: $e');
+      if (e.code == ErrorCode.unsupportedVersion) {
+        // Server jalan dengan versi protokol lain — surface ke user, jangan
+        // coba connect ulang (tidak akan pernah berhasil).
+        _versionRejected = true;
+        _teardown();
+        _setState(
+          _state.copyWith(
+            phase: ConnectionPhase.failed,
+            lastError: 'Versi tidak cocok — perbarui APK dan server.',
+          ),
+        );
+      }
+      return;
     } catch (e) {
       _log.warn(LogSource.signaling, '[$serverId] pesan tidak valid: $e');
       return;
@@ -347,6 +372,19 @@ class ServerConnection {
       );
       return;
     }
+    if (code == ErrorCode.unsupportedVersion.wire) {
+      // APK & server harus versi protokol yang sama. Menjalankan ulang tidak
+      // akan pernah berhasil, jadi jangan coba connect otomatis.
+      _versionRejected = true;
+      _teardown();
+      _setState(
+        _state.copyWith(
+          phase: ConnectionPhase.failed,
+          lastError: 'Versi tidak cocok — perbarui APK dan server.',
+        ),
+      );
+      return;
+    }
     _setState(_state.copyWith(lastError: text));
   }
 
@@ -360,6 +398,7 @@ class ServerConnection {
   void _onDisconnected(String reason) {
     if (_state.phase == ConnectionPhase.kicked) return;
     if (_authRejected) return;
+    if (_versionRejected) return;
     if (_disposed) return;
 
     // Handshake gagal: `hello` sudah dikirim tapi server tidak memberi

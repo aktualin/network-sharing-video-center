@@ -160,6 +160,44 @@ void main() {
     await cl.closed.timeout(const Duration(seconds: 3));
   });
 
+  test('APK versi lama (v1) → UNSUPPORTED_VERSION, dibalas memakai v1', () async {
+    // Klien mentah: v1 ditolak SignalMessage.decode (versi lokal 2), jadi
+    // respons dibaca sebagai JSON apa adanya.
+    final ch = WebSocketChannel.connect(Uri.parse('ws://127.0.0.1:$port/ws'));
+    final raw = <String>[];
+    final done = Completer<void>();
+    ch.stream.listen(
+      (d) {
+        raw.add(d as String);
+        if (!done.isCompleted) done.complete();
+      },
+      onDone: () {
+        if (!done.isCompleted) done.complete();
+      },
+      onError: (_) {
+        if (!done.isCompleted) done.complete();
+      },
+    );
+
+    ch.sink.add(jsonEncode({
+      'v': 1,
+      'type': 'hello',
+      'id': 'legacy-1',
+      'payload': {'pin': '1234', 'deviceId': 'dev-legacy', 'name': 'Lama'},
+    }));
+    await done.future.timeout(const Duration(seconds: 3));
+
+    expect(raw, isNotEmpty);
+    final json = jsonDecode(raw.first) as Map<String, dynamic>;
+    expect(json['type'], 'error');
+    final payload = json['payload'] as Map<String, dynamic>;
+    expect(payload['code'], 'UNSUPPORTED_VERSION');
+    // Balas memakai versi klien supaya APK lama bisa membaca pesannya.
+    expect(json['v'], 1);
+    expect(payload['message'], contains('perbarui'));
+    await ch.sink.close();
+  });
+
   test('ping dari server dibalas pong → wsPingMs terisi', () async {
     final cl = connect();
     cl.send(hello('dev-pingping', '1234'));

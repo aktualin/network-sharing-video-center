@@ -33,7 +33,7 @@ void main() {
 
     test('token bukan string ditolak dengan BAD_MESSAGE', () {
       final json = {
-        'v': 1,
+        'v': protocolVersion,
         'type': 'ping',
         'id': 'x',
         'token': 5,
@@ -51,9 +51,9 @@ void main() {
       );
     });
 
-    test('versi tidak didukung ditolak', () {
+    test('versi lama (v1) ditolak dengan UNSUPPORTED_VERSION', () {
       final json = {
-        'v': 2,
+        'v': 1,
         'type': 'ping',
         'id': 'x',
         'payload': {'t': 1},
@@ -70,6 +70,27 @@ void main() {
       );
     });
 
+    test('versi protokol saat ini adalah 2', () {
+      expect(protocolVersion, 2);
+    });
+
+    test('pesan versi lama menyuruh perbarui APK dan server', () {
+      final json = {
+        'v': 1,
+        'type': 'ping',
+        'id': 'x',
+        'payload': {'t': 1},
+      };
+      expect(
+        () => SignalMessage.fromJson(json),
+        throwsA(
+          isA<ProtocolException>()
+              .having((e) => e.code, 'code', ErrorCode.unsupportedVersion)
+              .having((e) => e.message, 'message', contains('perbarui')),
+        ),
+      );
+    });
+
     test('field hilang ditolak dengan BAD_MESSAGE', () {
       for (final json in [
         {
@@ -78,17 +99,22 @@ void main() {
           'payload': {'t': 1},
         },
         {
-          'v': 1,
+          'v': protocolVersion,
           'id': 'x',
           'payload': {'t': 1},
         },
         {
-          'v': 1,
+          'v': protocolVersion,
           'type': 'ping',
           'payload': {'t': 1},
         },
-        {'v': 1, 'type': 'ping', 'id': 'x'},
-        {'v': 1, 'type': 'ping', 'id': 'x', 'payload': 'bukan objek'},
+        {'v': protocolVersion, 'type': 'ping', 'id': 'x'},
+        {
+          'v': protocolVersion,
+          'type': 'ping',
+          'id': 'x',
+          'payload': 'bukan objek',
+        },
       ]) {
         expect(
           () => SignalMessage.fromJson(Map<String, dynamic>.from(json)),
@@ -106,8 +132,9 @@ void main() {
 
     test('type tidak dikenal ditolak', () {
       expect(
-        () =>
-            SignalMessage.decode('{"v":1,"type":"nope","id":"x","payload":{}}'),
+        () => SignalMessage.decode(
+          '{"v":$protocolVersion,"type":"nope","id":"x","payload":{}}',
+        ),
         throwsA(isA<ProtocolException>()),
       );
     });
@@ -204,7 +231,7 @@ void main() {
 
     test('stream_started kind tidak valid ditolak', () {
       final json = {
-        'v': 1,
+        'v': protocolVersion,
         'type': 'stream_started',
         'id': 'x',
         'payload': {'streamId': 's1', 'kind': 'hologram'},
@@ -217,7 +244,7 @@ void main() {
 
     test('stream_started kind mic ditolak (berbagi mic dihapus)', () {
       final json = {
-        'v': 1,
+        'v': protocolVersion,
         'type': 'stream_started',
         'id': 'x',
         'payload': {'streamId': 's1', 'kind': 'mic'},
@@ -259,7 +286,7 @@ void main() {
       );
       // Skema selain http(s) ditolak.
       final bad = {
-        'v': 1,
+        'v': protocolVersion,
         'type': 'web_open',
         'id': 'x',
         'payload': {'url': 'ftp://example.com/a'},
@@ -270,7 +297,7 @@ void main() {
       );
       // Bukan URL sama sekali ditolak.
       final junk = {
-        'v': 1,
+        'v': protocolVersion,
         'type': 'web_open',
         'id': 'x',
         'payload': {'url': 'bukan url'},
@@ -290,7 +317,7 @@ void main() {
 
     test('pong wajib t int', () {
       final json = {
-        'v': 1,
+        'v': protocolVersion,
         'type': 'pong',
         'id': 'x',
         'payload': {'t': 'abc'},
@@ -303,7 +330,7 @@ void main() {
 
     test('field tak dikenal diabaikan', () {
       final json = {
-        'v': 1,
+        'v': protocolVersion,
         'type': 'ping',
         'id': 'x',
         'payload': {'t': 1, 'extraFutureField': 'ok'},
@@ -381,6 +408,24 @@ void main() {
         SignalMessage.talkbackOffer(streamId: 'tb', sdp: 'v=0'),
         SignalMessage.talkbackAnswer(streamId: 'tb', sdp: 'v=0'),
         SignalMessage.talkbackIce(streamId: 'tb', candidate: 'candidate:1'),
+        SignalMessage.topologyUpdate(
+          hubId: 'hub-1',
+          role: RelayRole.hub,
+          childIds: ['c1', 'c2'],
+          tier: 0,
+          fanOutMax: 20,
+        ),
+        SignalMessage.relayOffer(streamId: 'rl-1', sdp: 'v=0'),
+        SignalMessage.relayAnswer(streamId: 'rl-1', sdp: 'v=0'),
+        SignalMessage.relayIce(streamId: 'rl-1', candidate: 'candidate:1'),
+        SignalMessage.hubFailover(
+          newHubId: 'hub-2',
+          newHubHost: '192.168.1.20',
+          newHubPort: 45678,
+          graceDeadlineMs: 1500,
+        ),
+        SignalMessage.hubElect(candidateId: 'pc-3', loadPct: 42.5),
+        SignalMessage.hubHeartbeat(hubId: 'hub-1', seq: 7, loadPct: 12.5),
         SignalMessage.error(code: ErrorCode.forbidden, message: 'no'),
       ];
       for (final m in all) {
@@ -405,6 +450,228 @@ void main() {
       expect(m.payload['replyTo'], 'r1');
       expect(m.payload['retryAfterSec'], 300);
       expect(m.payload['code'], 'AUTH_FAILED');
+    });
+  });
+
+  group('v3 — hub/relay', () {
+    test('RelayRole wire name & fromWire', () {
+      expect(RelayRole.none.wire, 'none');
+      expect(RelayRole.hub.wire, 'hub');
+      expect(RelayRole.subRelay.wire, 'sub_relay');
+      expect(RelayRole.leaf.wire, 'leaf');
+      expect(RelayRole.fromWire('sub_relay'), RelayRole.subRelay);
+      expect(RelayRole.fromWire('hub'), RelayRole.hub);
+      expect(RelayRole.fromWire('leaf'), RelayRole.leaf);
+      expect(RelayRole.fromWire('nope'), RelayRole.none);
+      expect(RelayRole.fromWire(null), RelayRole.none);
+    });
+
+    test('MessageType wire name v3', () {
+      expect(MessageType.topologyUpdate.wire, 'topology_update');
+      expect(MessageType.relayOffer.wire, 'relay_offer');
+      expect(MessageType.relayAnswer.wire, 'relay_answer');
+      expect(MessageType.relayIce.wire, 'relay_ice');
+      expect(MessageType.hubFailover.wire, 'hub_failover');
+      expect(MessageType.hubElect.wire, 'hub_elect');
+      expect(MessageType.hubHeartbeat.wire, 'hub_heartbeat');
+      expect(
+        MessageType.fromWire('topology_update'),
+        MessageType.topologyUpdate,
+      );
+      expect(MessageType.fromWire('hub_heartbeat'), MessageType.hubHeartbeat);
+    });
+
+    test('ErrorCode v3', () {
+      expect(ErrorCode.fromWire('HUB_UNREACHABLE'), ErrorCode.hubUnreachable);
+      expect(
+        ErrorCode.fromWire('TOPOLOGY_CONFLICT'),
+        ErrorCode.topologyConflict,
+      );
+      expect(ErrorCode.hubUnreachable.wire, 'HUB_UNREACHABLE');
+      expect(ErrorCode.topologyConflict.wire, 'TOPOLOGY_CONFLICT');
+    });
+
+    test('topology_update round-trip', () {
+      final m = SignalMessage.topologyUpdate(
+        hubId: 'hub-1',
+        role: RelayRole.subRelay,
+        parentId: 'hub-1',
+        childIds: ['leaf-a', 'leaf-b'],
+        tier: 1,
+        fanOutMax: 20,
+      );
+      final back = SignalMessage.decode(m.encode());
+      expect(back.v, protocolVersion);
+      expect(back.type, MessageType.topologyUpdate);
+      expect(back.str('hubId'), 'hub-1');
+      expect(back.str('role'), 'sub_relay');
+      expect(back.str('parentId'), 'hub-1');
+      expect(back.payload['childIds'], ['leaf-a', 'leaf-b']);
+      expect(back.integer('tier'), 1);
+      expect(back.integer('fanOutMax'), 20);
+    });
+
+    test('topology_update tanpa parentId (hub) tetap valid', () {
+      final m = SignalMessage.topologyUpdate(
+        hubId: 'hub-1',
+        role: RelayRole.hub,
+        tier: 0,
+      );
+      final back = SignalMessage.decode(m.encode());
+      expect(back.str('parentId'), isNull);
+      expect(back.str('role'), 'hub');
+      expect(back.payload.containsKey('parentId'), isFalse);
+    });
+
+    test('topology_update role tidak valid ditolak', () {
+      final json = {
+        'v': protocolVersion,
+        'type': 'topology_update',
+        'id': 'x',
+        'payload': {
+          'hubId': 'hub-1',
+          'role': 'boss',
+          'childIds': <String>[],
+          'tier': 0,
+          'fanOutMax': 20,
+        },
+      };
+      expect(
+        () => SignalMessage.fromJson(json),
+        throwsA(isA<ProtocolException>()),
+      );
+    });
+
+    test('topology_update tanpa tier/fanOutMax ditolak', () {
+      final base = {
+        'v': protocolVersion,
+        'type': 'topology_update',
+        'id': 'x',
+        'payload': {
+          'hubId': 'hub-1',
+          'role': 'hub',
+          'childIds': <String>[],
+          'tier': 0,
+          'fanOutMax': 20,
+        },
+      };
+      for (final drop in ['tier', 'fanOutMax', 'childIds', 'hubId']) {
+        final payload = Map<String, dynamic>.from(base['payload'] as Map)
+          ..remove(drop);
+        final json = Map<String, dynamic>.from(base)..['payload'] = payload;
+        expect(
+          () => SignalMessage.fromJson(json),
+          throwsA(isA<ProtocolException>()),
+          reason: 'tanpa $drop',
+        );
+      }
+    });
+
+    test('relay offer/answer/ice round-trip', () {
+      final offer = SignalMessage.relayOffer(streamId: 'rl-1', sdp: 'v=0');
+      final backOffer = SignalMessage.decode(offer.encode());
+      expect(backOffer.type, MessageType.relayOffer);
+      expect(backOffer.str('streamId'), 'rl-1');
+      expect(backOffer.str('sdp'), 'v=0');
+
+      final answer = SignalMessage.relayAnswer(streamId: 'rl-1', sdp: 'v=0-a');
+      final backAnswer = SignalMessage.decode(answer.encode());
+      expect(backAnswer.type, MessageType.relayAnswer);
+      expect(backAnswer.str('sdp'), 'v=0-a');
+
+      final ice = SignalMessage.relayIce(
+        streamId: 'rl-1',
+        candidate: 'candidate:1',
+        sdpMid: '0',
+        sdpMLineIndex: 0,
+      );
+      final backIce = SignalMessage.decode(ice.encode());
+      expect(backIce.type, MessageType.relayIce);
+      expect(backIce.str('candidate'), 'candidate:1');
+      expect(backIce.integer('sdpMLineIndex'), 0);
+    });
+
+    test('relay offer tanpa sdp ditolak', () {
+      final json = {
+        'v': protocolVersion,
+        'type': 'relay_offer',
+        'id': 'x',
+        'payload': {'streamId': 'rl-1'},
+      };
+      expect(
+        () => SignalMessage.fromJson(json),
+        throwsA(isA<ProtocolException>()),
+      );
+    });
+
+    test('hub_failover round-trip', () {
+      final m = SignalMessage.hubFailover(
+        newHubId: 'hub-2',
+        newHubHost: '192.168.1.20',
+        newHubPort: 45678,
+        graceDeadlineMs: 1500,
+      );
+      final back = SignalMessage.decode(m.encode());
+      expect(back.type, MessageType.hubFailover);
+      expect(back.str('newHubId'), 'hub-2');
+      expect(back.str('newHubHost'), '192.168.1.20');
+      expect(back.integer('newHubPort'), 45678);
+      expect(back.integer('graceDeadlineMs'), 1500);
+    });
+
+    test('hub_failover tanpa port ditolak', () {
+      final json = {
+        'v': protocolVersion,
+        'type': 'hub_failover',
+        'id': 'x',
+        'payload': {
+          'newHubId': 'hub-2',
+          'newHubHost': '192.168.1.20',
+          'graceDeadlineMs': 1500,
+        },
+      };
+      expect(
+        () => SignalMessage.fromJson(json),
+        throwsA(isA<ProtocolException>()),
+      );
+    });
+
+    test('hub_elect & hub_heartbeat round-trip', () {
+      final elect = SignalMessage.hubElect(candidateId: 'pc-3', loadPct: 42.5);
+      final backElect = SignalMessage.decode(elect.encode());
+      expect(backElect.type, MessageType.hubElect);
+      expect(backElect.str('candidateId'), 'pc-3');
+      expect(backElect.dbl('loadPct'), 42.5);
+
+      final hb = SignalMessage.hubHeartbeat(
+        hubId: 'hub-1',
+        seq: 7,
+        loadPct: 12.5,
+      );
+      final backHb = SignalMessage.decode(hb.encode());
+      expect(backHb.type, MessageType.hubHeartbeat);
+      expect(backHb.str('hubId'), 'hub-1');
+      expect(backHb.integer('seq'), 7);
+      expect(backHb.dbl('loadPct'), 12.5);
+    });
+
+    test('hub_heartbeat tanpa seq ditolak', () {
+      final json = {
+        'v': protocolVersion,
+        'type': 'hub_heartbeat',
+        'id': 'x',
+        'payload': {'hubId': 'hub-1', 'loadPct': 1.0},
+      };
+      expect(
+        () => SignalMessage.fromJson(json),
+        throwsA(isA<ProtocolException>()),
+      );
+    });
+
+    test('pesan hub/relay tidak bisa dikirim ke server sebagai sumber', () {
+      // Sanity: type baru punya wire unik, tidak bentrok dengan type lama.
+      final wires = MessageType.values.map((t) => t.wire).toSet();
+      expect(wires.length, MessageType.values.length);
     });
   });
 

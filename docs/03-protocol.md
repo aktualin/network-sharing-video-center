@@ -5,16 +5,23 @@ Transport: WebSocket teks JSON di `ws://<ip>:45678/ws`. Satu koneksi per perangk
 ## Amplop
 
 ```json
-{ "v": 1, "type": "stats", "id": "uuid-v4", "token": "k7Qx…", "payload": { } }
+{ "v": 2, "type": "stats", "id": "uuid-v4", "token": "k7Qx…", "payload": { } }
 ```
 
-- `v` — versi protokol, integer. Server menolak `v` ≠ 1 dengan `error {code: "UNSUPPORTED_VERSION"}`.
+- `v` — versi protokol, integer. Server menolak `v` ≠ 2 dengan `error {code: "UNSUPPORTED_VERSION"}` dan menutup koneksi. Pesan error dibalas **memakai versi klien** supaya APK lama tetap bisa membacanya.
 - `type` — snake_case, lihat tabel.
 - `id` — UUID pesan; dipakai untuk korelasi (`pong.replyTo`, `show_response.replyTo`, `error.replyTo`).
 - `payload` — objek, boleh kosong `{}`.
 - `token` — opsional di amplop; `sessionToken` dari `hello_ack`. Wajib pada setiap pesan R→S setelah `hello_ack` (lihat di bawah). Bila ada, harus string. Field ini tidak ditulis ke JSON bila kosong.
 
 Pesan tanpa salah satu field wajib (`v`, `type`, `id`, `payload`) → `error {code: "BAD_MESSAGE"}`; sebelum `hello_ack`, pesan selain `hello` → `error {code: "NOT_AUTHENTICATED"}` + close.
+
+> **Penting — versi 2 memutus kompatibilitas.** `v` dinaikkan dari 1 ke 2
+> untuk NSVC v3 (skala 100 PC). APK dan server **harus diperbarui
+> bersamaan**: versi berbeda saling menolak dengan `UNSUPPORTED_VERSION`.
+> Remote menampilkan "Versi tidak cocok — perbarui APK dan server." dan
+> **tidak** mencoba connect ulang otomatis (percobaan ulang tidak akan
+> pernah berhasil).
 
 ### Token per pesan
 
@@ -40,7 +47,8 @@ Pesan tanpa salah satu field wajib (`v`, `type`, `id`, `payload`) → `error {co
 | `WindowCommand` (v2) | `minimize`, `restore`, `query` |
 | `WindowState` (v2) | `normal`, `minimized`, `maximized` |
 | `ResolutionPreset` (v2) | `auto`, `p480`, `p720`, `p1080` |
-| `ErrorCode` | `BAD_MESSAGE`, `UNSUPPORTED_VERSION`, `NOT_AUTHENTICATED`, `AUTH_FAILED`, `BLOCKED`, `FORBIDDEN`, `LIMIT_REACHED`, `NOT_FOUND`, `INTERNAL` |
+| `RelayRole` (v3) | `none`, `hub`, `sub_relay`, `leaf` |
+| `ErrorCode` | `BAD_MESSAGE`, `UNSUPPORTED_VERSION`, `NOT_AUTHENTICATED`, `AUTH_FAILED`, `BLOCKED`, `FORBIDDEN`, `LIMIT_REACHED`, `NOT_FOUND`, `HUB_UNREACHABLE` (v3), `TOPOLOGY_CONFLICT` (v3), `INTERNAL` |
 
 ## Daftar Pesan
 
@@ -80,6 +88,13 @@ Arah: `R→S` remote ke server, `S→R` server ke remote, `↔` dua arah.
 | `talkback_offer` | S→R | — | SDP offer audio balik server→HP (v2) |
 | `talkback_answer` | R→S | — | SDP answer talkback (v2) |
 | `talkback_ice` | ↔ | — | ICE candidate untuk talkback (v2) |
+| `topology_update` | S→R / node→node | — | bentuk tree & peran saat ini (v3) |
+| `relay_offer` | node→node | — | SDP offer untuk link relay hub→child (v3) |
+| `relay_answer` | node→node | — | SDP answer link relay (v3) |
+| `relay_ice` | ↔ | — | ICE candidate link relay (v3) |
+| `hub_failover` | S→R / node→node | — | broadcast hub baru terpilih (v3) |
+| `hub_elect` | node→node | — | usulan kandidat hub (v3) |
+| `hub_heartbeat` | S→R / node→node | — | heartbeat hub tiap ~500 ms (v3) |
 | `error` | S→R | — | kesalahan |
 
 ## Detail & Contoh
@@ -115,7 +130,10 @@ mengunci IP), karena PIN kosong bukan tebakan PIN — PIN server selalu 4 digit.
 ```json
 { "streamId": "scr-1", "sdp": "v=0…", "sdpType": "offer" }
 ```
-Satu `RTCPeerConnection` per device. `streamId` dipakai untuk mencocokkan track dengan `stream_started`. Renegosiasi (track baru) tetap memakai `offer` dengan `streamId` baru.
+Satu `RTCPeerConnection` per **link** (HP→hub, hub→child) — bukan per device.
+`streamId` dipakai untuk mencocokkan track dengan `stream_started`. Renegosiasi
+(track baru) tetap memakai `offer` dengan `streamId` baru. Lihat bagian
+[Hub/Relay Topology](#hubrelay-topology) untuk link relay (`relay_offer`).
 
 ### `ice` (↔)
 ```json
@@ -323,6 +341,103 @@ ke HP; HP membalas `talkback_answer`, lalu pertukaran `talkback_ice`. Audio
 dari server diputar lewat loudspeaker HP (`Helper.setSpeakerphoneOn`).
 Sesi talkback terpisah dari sesi stream — `streamId` talkback tidak sama
 dengan `streamId` video.
+
+## Hub/Relay Topology
+
+Bagian ini menjelaskan pesan v3 (NSVC v3 — skala 100 PC). Desain lengkap:
+[`13-scale-100-design.md`](13-scale-100-design.md).
+
+### Peran node
+
+| `RelayRole` | wire | Arti |
+|---|---|---|
+| `none` | `none` | PC biasa — bukan bagian tree |
+| `hub` | `hub` | lapis 0: menerima stream HP, fan-out ke sub-relay |
+| `subRelay` | `sub_relay` | lapis ≥ 1: menerima dari parent, fan-out ke leaf |
+| `leaf` | `leaf` | ujung tree: hanya decode & menampilkan |
+
+### Urutan handshake
+
+```mermaid
+sequenceDiagram
+  participant H as HP
+  participant HB as Hub (lapis 0)
+  participant R as Sub-relay / Leaf
+
+  Note over H,HB: Jalur media — TIDAK berubah dari v1
+  H->>HB: offer {streamId, sdp}
+  HB-->>H: answer {streamId, sdp}
+  H->>HB: ice {streamId, candidate}
+
+  Note over HB,R: Jalur relay — pesan terpisah
+  HB->>R: relay_offer {streamId, sdp}
+  R-->>HB: relay_answer {streamId, sdp}
+  HB->>R: relay_ice {streamId, candidate}
+  R-->>HB: relay_ice {streamId, candidate}
+
+  HB-->>H: topology_update {hubId, role, parentId, childIds, tier, fanOutMax}
+  HB-->>R: topology_update {hubId, role, parentId, childIds, tier, fanOutMax}
+  HB-->>H: hub_heartbeat {hubId, seq, loadPct}  (tiap ~500 ms)
+```
+
+- **HP → hub** memakai `offer` / `answer` / `ice` — **tidak berubah** dari v1.
+  HP tetap membuka WebSocket signaling ke **semua** PC untuk kontrol; hanya
+  jalur **media** yang dikurangi ke 1 (ke hub).
+- **Hub → child** memakai `relay_offer` / `relay_answer` / `relay_ice`.
+  Dipisahkan dari `offer`/`answer`/`ice` supaya server tahu ini stream
+  relay, bukan sumber dari HP.
+- `topology_update` dikirim setiap kali bentuk tree berubah (set anak
+  berubah, node masuk/keluar, re-parent saat failover).
+- `hub_heartbeat` dikirim hub tiap ~500 ms ke semua node & HP. 2–3 heartbeat
+  hilang → hub dianggap mati (failover, lihat Stage 4).
+
+### `topology_update` (S→R / node→node)
+```json
+{ "hubId": "192.168.1.10:45678", "role": "sub_relay",
+  "parentId": "192.168.1.10:45678", "childIds": ["192.168.1.30:45678"],
+  "tier": 1, "fanOutMax": 20 }
+```
+`role` wajib salah satu dari `none` / `hub` / `sub_relay` / `leaf`.
+`parentId` null (tidak ditulis) untuk hub. `tier` = indeks lapis relay
+(0 = hub). `fanOutMax` = batas anak per node relay.
+
+### `relay_offer` / `relay_answer` / `relay_ice` (node↔node)
+```json
+{ "streamId": "relay-1", "sdp": "v=0…", "sdpType": "offer" }
+{ "streamId": "relay-1", "candidate": "candidate:…", "sdpMid": "0", "sdpMLineIndex": 0 }
+```
+Bentuknya sama dengan `offer`/`answer`/`ice`; bedanya hanya type pesan, supaya
+penerima tahu itu stream relay (bukan sumber).
+
+### `hub_failover` (S→R / node→node)
+```json
+{ "newHubId": "192.168.1.20:45678", "newHubHost": "192.168.1.20",
+  "newHubPort": 45678, "graceDeadlineMs": 1500 }
+```
+Broadcast hub baru terpilih. `graceDeadlineMs` = lama waktu hub lama masih
+boleh melayani (0 = langsung berhenti). HP & node anak memakai ini untuk
+re-offer ke hub baru (ICE restart).
+
+### `hub_elect` (node→node)
+```json
+{ "candidateId": "192.168.1.30:45678", "loadPct": 42.5 }
+```
+Usulan kandidat hub. Nama wire ini sudah direservasi di v2 agar Stage 4 tidak
+perlu menaikkan versi lagi.
+
+### `hub_heartbeat` (S→R / node→node)
+```json
+{ "hubId": "192.168.1.10:45678", "seq": 7, "loadPct": 12.5 }
+```
+`seq` naik monoton per hub — receiver mendeteksi heartbeat hilang lewat
+`seq` yang tidak maju.
+
+### Error baru
+
+| code | Arti |
+|---|---|
+| `HUB_UNREACHABLE` | Hub tidak bisa dihubungi (ICE gagal / timeout / proses mati). |
+| `TOPOLOGY_CONFLICT` | Ada dua hub aktif bersamaan, atau tree tidak konsisten. |
 
 ## HTTP
 

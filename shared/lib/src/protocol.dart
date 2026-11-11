@@ -1,4 +1,4 @@
-/// Protokol pesan NSVC v1 — lihat docs/03-protocol.md.
+/// Protokol pesan NSVC v2 — lihat docs/03-protocol.md.
 ///
 /// Satu sumber kebenaran: paket `nsvc_shared`. Kedua app (`media_server` dan
 /// `media_remote`) mengimpor dari sini.
@@ -6,7 +6,13 @@ library;
 
 import 'dart:convert';
 
-const int protocolVersion = 1;
+/// Versi protokol pada field `v` di amplop.
+///
+/// v1 → v2 (NSVC v3, skala 100 PC): pesan hub/relay baru, enum `RelayRole`,
+/// error code `HUB_UNREACHABLE` / `TOPOLOGY_CONFLICT`. APK dan server harus
+/// diperbarui **bersamaan** — versi berbeda saling menolak dengan
+/// `UNSUPPORTED_VERSION`.
+const int protocolVersion = 2;
 
 // ---------------------------------------------------------------------------
 // Enum
@@ -46,6 +52,14 @@ enum MessageType {
   talkbackOffer('talkback_offer'),
   talkbackAnswer('talkback_answer'),
   talkbackIce('talkback_ice'),
+  // v3 — hub/relay (skala 100 PC).
+  topologyUpdate('topology_update'),
+  relayOffer('relay_offer'),
+  relayAnswer('relay_answer'),
+  relayIce('relay_ice'),
+  hubFailover('hub_failover'),
+  hubElect('hub_elect'),
+  hubHeartbeat('hub_heartbeat'),
   error;
 
   const MessageType([String? wire]) : _wire = wire;
@@ -213,6 +227,25 @@ enum ResolutionPreset {
   );
 }
 
+/// Peran sebuah PC dalam topologi hub/relay (NSVC v3).
+///
+/// - `none` — PC biasa, tidak jadi bagian tree (default).
+/// - `hub` — tier 0: menerima stream dari HP lalu fan-out ke sub-relay.
+/// - `subRelay` — tier ≥ 1: menerima dari parent, fan-out ke leaf.
+/// - `leaf` — ujung tree: hanya decode & menampilkan.
+enum RelayRole {
+  none('none'),
+  hub('hub'),
+  subRelay('sub_relay'),
+  leaf('leaf');
+
+  const RelayRole(this.wire);
+  final String wire;
+
+  static RelayRole fromWire(String? s) =>
+      values.firstWhere((e) => e.wire == s, orElse: () => RelayRole.none);
+}
+
 enum ErrorCode {
   badMessage('BAD_MESSAGE'),
   unsupportedVersion('UNSUPPORTED_VERSION'),
@@ -222,6 +255,9 @@ enum ErrorCode {
   forbidden('FORBIDDEN'),
   limitReached('LIMIT_REACHED'),
   notFound('NOT_FOUND'),
+  // v3 — hub/relay.
+  hubUnreachable('HUB_UNREACHABLE'),
+  topologyConflict('TOPOLOGY_CONFLICT'),
   internal('INTERNAL');
 
   const ErrorCode(this.wire);
@@ -300,7 +336,8 @@ class SignalMessage {
     if (v != protocolVersion) {
       throw ProtocolException(
         ErrorCode.unsupportedVersion,
-        'versi $v tidak didukung',
+        'versi protokol $v tidak didukung (server memakai v$protocolVersion) — '
+        'perbarui APK dan server ke versi yang sama',
       );
     }
     final typeStr = json['type'];
@@ -469,6 +506,80 @@ class SignalMessage {
       case MessageType.talkbackIce:
         _requireString('streamId');
         _requireString('candidate');
+      case MessageType.topologyUpdate:
+        _requireString('hubId');
+        if (payload['role'] is! String ||
+            !RelayRole.values.any((r) => r.wire == payload['role'])) {
+          throw ProtocolException(
+            ErrorCode.badMessage,
+            '"role" harus salah satu dari: '
+            '${RelayRole.values.map((r) => r.wire).join(', ')}',
+          );
+        }
+        if (payload['parentId'] != null && payload['parentId'] is! String) {
+          throw ProtocolException(
+            ErrorCode.badMessage,
+            '"parentId" harus string',
+          );
+        }
+        final childIds = payload['childIds'];
+        if (childIds is! List || childIds.any((e) => e is! String)) {
+          throw ProtocolException(
+            ErrorCode.badMessage,
+            '"childIds" harus list string',
+          );
+        }
+        if (payload['tier'] is! int) {
+          throw ProtocolException(ErrorCode.badMessage, '"tier" wajib int');
+        }
+        if (payload['fanOutMax'] is! int ||
+            (payload['fanOutMax'] as int) <= 0) {
+          throw ProtocolException(
+            ErrorCode.badMessage,
+            '"fanOutMax" wajib int positif',
+          );
+        }
+      case MessageType.relayOffer:
+      case MessageType.relayAnswer:
+        _requireString('streamId');
+        _requireString('sdp');
+      case MessageType.relayIce:
+        _requireString('streamId');
+        _requireString('candidate');
+      case MessageType.hubFailover:
+        _requireString('newHubId');
+        _requireString('newHubHost', min: 1, max: 255);
+        if (payload['newHubPort'] is! int) {
+          throw ProtocolException(
+            ErrorCode.badMessage,
+            '"newHubPort" wajib int',
+          );
+        }
+        if (payload['graceDeadlineMs'] is! int) {
+          throw ProtocolException(
+            ErrorCode.badMessage,
+            '"graceDeadlineMs" wajib int',
+          );
+        }
+      case MessageType.hubElect:
+        _requireString('candidateId');
+        if (payload['loadPct'] is! num) {
+          throw ProtocolException(
+            ErrorCode.badMessage,
+            '"loadPct" wajib angka',
+          );
+        }
+      case MessageType.hubHeartbeat:
+        _requireString('hubId');
+        if (payload['seq'] is! int) {
+          throw ProtocolException(ErrorCode.badMessage, '"seq" wajib int');
+        }
+        if (payload['loadPct'] is! num) {
+          throw ProtocolException(
+            ErrorCode.badMessage,
+            '"loadPct" wajib angka',
+          );
+        }
       case MessageType.stageSnapshot:
       case MessageType.kick:
         break;
@@ -839,6 +950,7 @@ class SignalMessage {
     required String message,
     String? replyTo,
     Json extra = const {},
+    int? v,
   }) => SignalMessage(
     type: MessageType.error,
     payload: {
@@ -847,6 +959,107 @@ class SignalMessage {
       'replyTo': ?replyTo,
       ...extra,
     },
+    v: v ?? protocolVersion,
+  );
+
+  // -- v3 — hub/relay (skala 100 PC) ----------------------------------------
+
+  /// Bentuk tree & peran node saat ini.
+  ///
+  /// Dikirim hub → sub-relay/leaf dan hub → HP setiap kali set anak berubah.
+  /// [parentId] null untuk hub (lapis 0).
+  factory SignalMessage.topologyUpdate({
+    required String hubId,
+    required RelayRole role,
+    String? parentId,
+    List<String> childIds = const [],
+    int tier = 0,
+    int fanOutMax = 20,
+  }) => SignalMessage(
+    type: MessageType.topologyUpdate,
+    payload: {
+      'hubId': hubId,
+      'role': role.wire,
+      'parentId': ?parentId,
+      'childIds': childIds,
+      'tier': tier,
+      'fanOutMax': fanOutMax,
+    },
+  );
+
+  /// SDP offer untuk link relay (parent → anak).
+  ///
+  /// Dipakai terpisah dari `offer` supaya server tahu ini stream relay,
+  /// bukan sumber dari HP.
+  factory SignalMessage.relayOffer({
+    required String streamId,
+    required String sdp,
+  }) => SignalMessage(
+    type: MessageType.relayOffer,
+    payload: {'streamId': streamId, 'sdp': sdp, 'sdpType': 'offer'},
+  );
+
+  /// SDP answer untuk link relay.
+  factory SignalMessage.relayAnswer({
+    required String streamId,
+    required String sdp,
+  }) => SignalMessage(
+    type: MessageType.relayAnswer,
+    payload: {'streamId': streamId, 'sdp': sdp, 'sdpType': 'answer'},
+  );
+
+  /// ICE candidate untuk link relay.
+  factory SignalMessage.relayIce({
+    required String streamId,
+    required String candidate,
+    String? sdpMid,
+    int? sdpMLineIndex,
+  }) => SignalMessage(
+    type: MessageType.relayIce,
+    payload: {
+      'streamId': streamId,
+      'candidate': candidate,
+      'sdpMid': ?sdpMid,
+      'sdpMLineIndex': ?sdpMLineIndex,
+    },
+  );
+
+  /// Broadcast hub baru terpilih setelah failover.
+  ///
+  /// [graceDeadlineMs] = lama waktu node lama masih boleh melayani
+  /// (0 = langsung berhenti).
+  factory SignalMessage.hubFailover({
+    required String newHubId,
+    required String newHubHost,
+    required int newHubPort,
+    int graceDeadlineMs = 0,
+  }) => SignalMessage(
+    type: MessageType.hubFailover,
+    payload: {
+      'newHubId': newHubId,
+      'newHubHost': newHubHost,
+      'newHubPort': newHubPort,
+      'graceDeadlineMs': graceDeadlineMs,
+    },
+  );
+
+  /// Usulan kandidat hub (dipakai Stage 4).
+  factory SignalMessage.hubElect({
+    required String candidateId,
+    required double loadPct,
+  }) => SignalMessage(
+    type: MessageType.hubElect,
+    payload: {'candidateId': candidateId, 'loadPct': loadPct},
+  );
+
+  /// Heartbeat hub — dikirim tiap ~500 ms ke semua node & HP.
+  factory SignalMessage.hubHeartbeat({
+    required String hubId,
+    required int seq,
+    required double loadPct,
+  }) => SignalMessage(
+    type: MessageType.hubHeartbeat,
+    payload: {'hubId': hubId, 'seq': seq, 'loadPct': loadPct},
   );
 
   // -------------------------------------------------------------------------

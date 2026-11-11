@@ -965,14 +965,39 @@ forwarding), bukan ditolak selamanya.
 
 ## Status stage
 
-- [ ] Stage 0 — Dokumen desain + perbandingan ✅ (2026-11-11)
-- [ ] Stage 1 — Protokol v2 (`protocolVersion` 1 → 2, `RelayRole`, pesan relay/topology)
+- [x] Stage 0 — Dokumen desain + perbandingan ✅ (2026-11-11)
+- [x] Stage 1 — Protokol v2 (`protocolVersion` 1 → 2, `RelayRole`, pesan relay/topology) ✅ (2026-11-11)
 - [ ] Stage 2 — Hub tunggal, 1 HP → 8 PC (`RelayManager` + `hub_selector`)
 - [ ] Stage 3 — Tree bertingkat 1 → 100 (`topology_builder`)
 - [ ] Stage 4 — Failover hub < 3 s (`hub_election`, `hub_failover`)
 - [ ] Stage 5 — Upload berantai (checksum + resume)
 - [ ] Stage 6 — UI 100 PC + rate limiting + observability
 - [ ] Stage 7 — Load test & chaos test → `docs/14-scale-load-test-results.md`
+
+### Stage 1 — Protokol v2 (selesai 2026-11-11)
+
+- `protocolVersion` **1 → 2**. APK & server lama tidak bisa saling bicara —
+  keduanya harus diperbarui bersamaan (risiko #5 di bawah sekarang berlaku).
+- `MessageType` v3: `topology_update`, `relay_offer`, `relay_answer`,
+  `relay_ice`, `hub_failover`, `hub_elect`, `hub_heartbeat` (dua terakhir
+  direservasi sekarang supaya Stage 4 tidak perlu bump versi lagi).
+- Enum `RelayRole { none, hub, subRelay('sub_relay'), leaf }` + `fromWire`.
+- `ErrorCode`: `HUB_UNREACHABLE`, `TOPOLOGY_CONFLICT`.
+- Validasi payload untuk ketujuh type baru + factory di
+  `shared/lib/src/protocol.dart`.
+- Server (`signaling_hub.dart`): klien v1 dibalas `UNSUPPORTED_VERSION`
+  **memakai amplop v1** (`_peekVersion`) supaya APK lama tetap bisa membaca
+  pesannya, lalu koneksi ditutup.
+- Remote (`server_connection.dart`): `versionRejected` + pesan
+  "Versi tidak cocok — perbarui APK dan server."; **tidak** retry otomatis
+  (baik saat server mengirim `error UNSUPPORTED_VERSION` maupun saat decode
+  amplop versi lain gagal).
+- `docs/03-protocol.md`: amplop `v: 2`, tabel enum/pesan baru, bagian
+  **Hub/Relay Topology** (mermaid handshake + payload per pesan + error baru),
+  dan "satu `RTCPeerConnection` per **link**" (bukan per device).
+- Test: `media_server` **229 lulus**, `media_remote` **193 lulus**
+  (+17 / +18 dari baseline 212 / 175). `flutter analyze` bersih di
+  `shared`, `media_server`, `media_remote`.
 
 ## Yang di-supersede oleh v3
 

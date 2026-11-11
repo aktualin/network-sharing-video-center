@@ -109,7 +109,14 @@ class SignalingHub {
     try {
       msg = SignalMessage.decode(data);
     } on ProtocolException catch (e) {
-      conn.send(SignalMessage.error(code: e.code, message: e.message));
+      // Kalau versinya beda, balas memakai versi klien supaya APK lama tetap
+      // bisa membaca pesan errornya (versi klien tak kompatibel akan
+      // menolaknya juga kalau amplopnya memakai versi baru).
+      final clientVersion = e.code == ErrorCode.unsupportedVersion
+          ? _peekVersion(data)
+          : null;
+      conn.send(SignalMessage.error(
+          code: e.code, message: e.message, v: clientVersion));
       if (!conn.authenticated) await conn.close(4002, e.code.wire);
       return;
     }
@@ -196,6 +203,20 @@ class SignalingHub {
       conn.send(SignalMessage.error(
           code: ErrorCode.internal, message: 'kesalahan server', replyTo: msg.id));
     }
+  }
+
+  /// Ambil field `v` dari amplop mentah tanpa memvalidasi apa pun.
+  ///
+  /// Dipakai untuk membalas pesan versi-lama memakai versi yang sama dengan
+  /// klien, sehingga APK lama tetap bisa membaca pesan errornya.
+  static int? _peekVersion(String data) {
+    try {
+      final raw = jsonDecode(data);
+      if (raw is Map && raw['v'] is int) return raw['v'] as int;
+    } on FormatException {
+      // bukan JSON valid — biarkan null.
+    }
+    return null;
   }
 
   Future<void> _handleHello(WsConnection conn, SignalMessage msg) async {

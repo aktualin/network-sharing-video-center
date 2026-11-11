@@ -49,6 +49,14 @@ class FakeServer {
     }
   }
 
+  /// Kirim teks mentah — dipakai untuk menguji amplop yang tidak bisa
+  /// dihasilkan `SignalMessage` (mis. `v` versi lain).
+  void sendRaw(String text) {
+    for (final s in _sockets) {
+      s.add(text);
+    }
+  }
+
   /// Semua pesan dari tipe tertentu yang sudah diterima.
   List<SignalMessage> receivedOfType(MessageType type) =>
       received.where((m) => m.type == type).toList();

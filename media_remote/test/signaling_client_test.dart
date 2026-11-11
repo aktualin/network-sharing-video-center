@@ -1,7 +1,10 @@
+import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_remote/core/config/session_store.dart';
 import 'package:media_remote/core/protocol/protocol.dart';
+import 'package:media_remote/features/signaling/connection_manager.dart';
 import 'package:media_remote/features/signaling/connection_state.dart';
 import 'package:media_remote/features/signaling/signaling_client.dart';
 import 'package:media_remote/features/stage/stage_status.dart';
@@ -194,6 +197,92 @@ void main() {
         .connect(host: '127.0.0.1', port: server.socketPort, pin: '0000');
     await waitFor(() => container.read(signalingClientProvider).phase == ConnectionPhase.failed);
     expect(container.read(signalingClientProvider).lastError, 'PIN salah');
+  });
+
+  test('server menolak versi (UNSUPPORTED_VERSION) -> failed, tidak retry', () async {
+    final server = await FakeServer.start();
+    server.onMessage((msg, s) {
+      if (msg.type == MessageType.hello) {
+        s.send(SignalMessage.error(
+          code: ErrorCode.unsupportedVersion,
+          message: 'versi protokol 1 tidak didukung (server memakai v2)',
+          replyTo: msg.id,
+        ));
+      }
+    });
+
+    final container = makeContainer();
+    addTearDown(() async {
+      container.dispose();
+      await server.close();
+    });
+
+    await container.read(signalingClientProvider.notifier)
+        .connect(host: '127.0.0.1', port: server.socketPort, pin: '1234');
+    await waitFor(
+      () => container.read(signalingClientProvider).phase == ConnectionPhase.failed,
+    );
+
+    final state = container.read(signalingClientProvider);
+    expect(state.lastError, contains('Versi tidak cocok'));
+
+    final conn = container
+        .read(connectionManagerProvider.notifier)
+        .connection('127.0.0.1:${server.socketPort}');
+    expect(conn?.versionRejected, isTrue);
+    // Bukan masalah PIN — jangan minta user memasukkan PIN lagi.
+    expect(conn?.authRejected, isFalse);
+
+    // Server tidak boleh menerima hello kedua: percobaan ulang tak akan
+    // pernah berhasil, jadi remote tidak boleh mencoba otomatis.
+    await Future<void>.delayed(const Duration(milliseconds: 2200));
+    expect(server.receivedOfType(MessageType.hello).length, 1);
+    expect(container.read(signalingClientProvider).phase, ConnectionPhase.failed);
+  });
+
+  test('amplop versi lain dari server -> failed, tidak retry', () async {
+    final server = await FakeServer.start();
+    server.onMessage((msg, s) {
+      if (msg.type == MessageType.hello) {
+        // Server versi lama membalas memakai amplop v1. Decoder lokal (v2)
+        // menolaknya dengan UNSUPPORTED_VERSION saat decode.
+        s.sendRaw(jsonEncode({
+          'v': 1,
+          'type': 'hello_ack',
+          'id': 'ack-old',
+          'payload': {
+            'sessionToken': 'token-lama',
+            'role': 'source',
+            'serverName': 'S',
+            'config': <String, dynamic>{},
+          },
+        }));
+      }
+    });
+
+    final container = makeContainer();
+    addTearDown(() async {
+      container.dispose();
+      await server.close();
+    });
+
+    await container.read(signalingClientProvider.notifier)
+        .connect(host: '127.0.0.1', port: server.socketPort, pin: '1234');
+    await waitFor(
+      () => container.read(signalingClientProvider).phase == ConnectionPhase.failed,
+    );
+
+    expect(
+      container.read(signalingClientProvider).lastError,
+      contains('Versi tidak cocok'),
+    );
+    final conn = container
+        .read(connectionManagerProvider.notifier)
+        .connection('127.0.0.1:${server.socketPort}');
+    expect(conn?.versionRejected, isTrue);
+
+    await Future<void>.delayed(const Duration(milliseconds: 2200));
+    expect(server.receivedOfType(MessageType.hello).length, 1);
   });
 
   test('stage_state memperbarui snapshot dan status on air perangkat ini', () async {

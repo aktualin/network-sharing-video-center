@@ -43,15 +43,18 @@ flutter test test/protocol_test.dart -j 1              # -j 1 avoids port-test f
 
 ### Current test state at HEAD — read this before assuming green
 
-- `media_remote`: **160 pass, 0 fail.**
-- `media_server`: **212 pass, 0 fail** (verified 2026-11-11). The four
-  failures previously documented here — the `_OutputToggle` Row overflow in
-  `stage_page.dart:244` and the `ref.read`-after-dispose in
-  `output_manager.dart:69` reached via `YoutubeService._autoShow` — were
-  fixed in the "Sesi 11 Nov 2026" pass (see `TODO.md`): the Row is now
-  wrapped in a horizontally-scrolling `SingleChildScrollView`, and
-  `OutputManager` caches its logger in a `late final` field set during
-  `build()` instead of calling `ref.read` again later.
+- `media_remote`: **193 pass, 0 fail.**
+- `media_server`: **229 pass, 0 fail** (verified 2026-11-11, NSVC v3 Stage 1).
+  Earlier baselines of 160/212 were from v2; the v3 Stage 1 protocol bump
+  (`protocolVersion` 1 → 2, `RelayRole`, hub/relay messages) added 17 and 18
+  tests respectively. The four failures previously documented here — the
+  `_OutputToggle` Row overflow in `stage_page.dart:244` and the
+  `ref.read`-after-dispose in `output_manager.dart:69` reached via
+  `YoutubeService._autoShow` — were fixed in the "Sesi 11 Nov 2026" pass (see
+  `TODO.md`): the Row is now wrapped in a horizontally-scrolling
+  `SingleChildScrollView`, and `OutputManager` caches its logger in a
+  `late final` field set during `build()` instead of calling `ref.read` again
+  later.
 
 If your change touches `output_manager.dart`, `youtube_service.dart`, or
 `stage_page.dart`, re-run the suite and don't assume it's still green.
