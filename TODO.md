@@ -1189,15 +1189,31 @@ Status: **kode selesai + uji unit hijau; failover fisik TIDAK TERUJI**
    konsensus/tanda tangan); dicatat di Log dengan `deviceId`. Risiko DoS di
    LAN tepercaya, bukan bug yang disembunyikan.
 
+**Smoke runtime (macOS, headless, 1 proses — bukan bukti media):**
+
+- Hub dari config (`relayHubEnabled: true` + `relayBackupHubId`): klien
+  menerima `topology_update{role: hub, backupId: 192.168.1.20:45678}` dan
+  `hub_heartbeat{seq: 10, loadPct: 0}`; log `heartbeat hub aktif tiap 500 ms`.
+- `error{TOPOLOGY_CONFLICT}` dari klien → log `konflik topologi dilaporkan
+  HP; pemenang …`, `heartbeat hub berhenti`, `berhenti menjadi hub — hub
+  lain menang`; klien menerima `topology_update{role: none}` (`standDown`
+  terbukti di runtime).
+- Config `relayHubEnabled: false`, klien mengirim `hub_failover{newHubId:
+  self}` → log `hub_failover dari HP: diminta menjadi hub` + `PC ini
+  dipromosikan menjadi hub`; klien menerima `topology_update{role: hub}` lalu
+  `hub_heartbeat{seq: 1}`. Config di disk tidak berubah.
+- Klien smoke dihapus setelah dipakai; tidak ada berkas tambahan di repo.
+
 **TIDAK TERUJI (jangan diklaim lulus):**
 
 | Butir | Alasan |
 |---|---|
 | Kill proses hub saat streaming → semua leaf tampil < 3 s | butuh 2–3 PC nyata + pengukuran wall-clock |
-| Promosi backup nyata (`hub_failover` → `promoteToHub` → broadcast) | nol test runtime; hanya helper murni + state HP |
+| Promosi backup **PC lain** (proses berbeda) | smoke hanya satu proses; yang terbukti: `hub_failover` → `promoteToHub` → broadcast di proses itu sendiri |
 | Re-parent leaf/sub-relay ke hub baru | butuh tree fisik + media nyata |
 | Video tetap mengalir setelah failover | `addTrack` track hasil `onTrack` masih risiko native |
-| Dua hub nyata → `TOPOLOGY_CONFLICT` + `standDown` | butuh 2 PC dengan toggle hub menyala |
+| Dua hub nyata → `TOPOLOGY_CONFLICT` + `standDown` | butuh 2 PC dengan toggle hub menyala (smoke: pesan error dari klien, bukan hub kedua) |
+| Deteksi 1,5 s di HP (`HubSelector`) | hanya unit test dengan waktu diinjeksi; smoke memakai klien mentah |
 | `hub_heartbeat` 500 ms pada 100 PC | belum diukur; interval hanya konstanta |
 | Field "Backup hub" di UI | belum dijalankan di aplikasi; analyze bersih |
 | Alias mDNS vs IP untuk `backupId` | butuh dua mesin dengan nama host berbeda |

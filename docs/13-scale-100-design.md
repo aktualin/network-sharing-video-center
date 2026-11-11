@@ -679,6 +679,31 @@ kalah, dan PC itu berhenti menjadi hub sampai toggle di config-nya diubah.
 - Kedua `protocol_test.dart` (+3 test masing-masing): round-trip `backupId`,
   field tidak dikirim bila null, tipe salah ditolak.
 
+### Yang terverifikasi di sesi ini (bukan bukti media/failover fisik)
+
+Dijalankan di macOS dengan `tool/headless_server.dart` (build debug) + satu
+klien WebSocket sementara, satu proses server, tanpa WebRTC dan tanpa HP/PC
+kedua. Port & data dir unik supaya tidak memakai instance lain.
+
+1. **Hub dari config** (`relayHubEnabled: true`, `relayBackupHubId`
+   diisi): klien menerima `topology_update{role: "hub", backupId:
+   "192.168.1.20:45678"}` dan `hub_heartbeat{hubId: <self>, seq: 10,
+   loadPct: 0}`; log mencatat `heartbeat hub aktif tiap 500 ms`.
+2. **Konflik** — klien mengirim `error{code: "TOPOLOGY_CONFLICT",
+   winnerHubId: "192.168.1.20:45678"}`: log mencatat `konflik topologi
+   dilaporkan HP; pemenang …`, `heartbeat hub berhenti`, `berhenti menjadi
+   hub — hub lain menang`, dan klien menerima `topology_update{role:
+   "none"}`. Jadi `standDown()` terbukti berjalan, bukan hanya di unit test.
+3. **Promosi lewat `hub_failover`** (`relayHubEnabled: false` di config):
+   klien mengirim `hub_failover{newHubId: <self>}`; log mencatat
+   `hub_failover dari HP: diminta menjadi hub` + `PC ini dipromosikan
+   menjadi hub`, klien menerima `topology_update{role: "hub"}` lalu
+   `hub_heartbeat{seq: 1}`. Config tidak berubah di disk.
+
+Yang **belum** dibuktikan oleh smoke ini: perpindahan media, re-parent node
+lain, deteksi heartbeat hilang di HP (klien smoke bukan `HubSelector`), dan
+wall-clock < 3 s — semuanya ada di tabel TIDAK TERUJI di bawah.
+
 ### Penyimpangan dari rencana (disengaja)
 
 1. **Re-offer memakai sesi media baru, bukan ICE restart.** Sesi ke hub lama
@@ -712,10 +737,11 @@ kalah, dan PC itu berhenti menjadi hub sampai toggle di config-nya diubah.
 | Butir | Alasan |
 |---|---|
 | Kill proses hub saat streaming → semua leaf tampil lagi < 3 s | butuh 2–3 PC nyata + pengukuran wall-clock; belum pernah dijalankan |
-| Promosi backup nyata (`hub_failover` → `promoteToHub` → broadcast) | nol test runtime; hanya helper murni dan state HP yang diuji |
+| Promosi backup **PC lain** (proses berbeda) | smoke hanya satu proses; yang terbukti: `hub_failover` → `promoteToHub` → broadcast di proses itu sendiri |
+| Deteksi heartbeat hilang di HP (`HubSelector`) | hanya unit test dengan waktu diinjeksi; smoke memakai klien WebSocket mentah, bukan `HubSelector` |
 | Re-parent leaf/sub-relay ke hub baru setelah failover | butuh tree fisik + media nyata |
 | Video tetap mengalir setelah failover (sesi media baru) | `addTrack` track hasil `onTrack` masih risiko native (lihat §11) |
-| Dua hub nyata → `TOPOLOGY_CONFLICT` dan `standDown` | butuh 2 PC dengan toggle hub menyala; unit test hanya menguji aturan pemilihan |
+| Dua hub nyata → `TOPOLOGY_CONFLICT` dan `standDown` | butuh 2 PC dengan toggle hub menyala; smoke mengirim `error` dari klien, bukan hub kedua |
 | `hub_heartbeat` 500 ms pada 100 PC | belum diukur; interval diuji sebagai konstanta |
 | Field "Backup hub" di UI | belum dijalankan di aplikasi; analyze bersih |
 | Alias mDNS vs IP untuk `backupId` | butuh dua mesin dengan nama host berbeda |
