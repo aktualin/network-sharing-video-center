@@ -846,6 +846,73 @@ dan `sourceHubId`, serta pull token yang benar-benar bisa dipakai
 menjalankan `ChainDownloader` (penarikan oleh node), transfer 500 MB, dan
 resume setelah jaringan putus.
 
+### Uji beban lokal (`tool/scale_probe.dart`)
+
+Uji ini **bukan** pengganti DoD 100 PC: semua server berjalan sebagai proses
+di satu Mac (loopback lewat IP LAN `192.168.2.1`), tanpa Wi-Fi/LAN nyata dan
+tanpa HP fisik. Tujuannya mencari titik jenuh jalur upload/rantai dan
+mengukur biaya CPU per node. Skrip menyalakan 1 hub + N node headless
+sungguhan, satu "HP" palsu (satu `deviceId` untuk semua server, membalas
+`ping`, melaporkan topologi, meneruskan pesan beralamat), meng-upload satu
+berkas, lalu memverifikasi checksum di setiap node. Skrip memakai satu
+`deviceId` karena `topology_update.childOwners` berisi `deviceId` HP yang
+dilaporkan ke hub; kalau tiap koneksi memakai id berbeda, sub-relay gagal
+mengirim perintah tarik ke anaknya.
+
+Lingkungan: MacBook Air (Apple Silicon), macOS, Flutter **release**
+(`flutter build macos --release -t tool/headless_server.dart`), berkas uji
+64 MB isi acak (`.mp4`), checksum semua salinan cocok. CPU diambil dari
+selisih waktu CPU `ps` tiap 250 ms (persen dari satu core; >100% berarti
+beberapa thread proses). Build **debug** juga diukur hanya sebagai pembanding
+— JIT membuat CPU/RSS jauh lebih tinggi.
+
+| Uji (64 MB kecuali dicatat) | Upload ke hub | Sebar ke node | Total | CPU hub puncak | CPU node puncak | RSS hub |
+|---|---|---|---|---|---|---|
+| Chain 5 PC (4 anak), tree rata | 1,10 s (58 MB/s) | 1,08 s | **2,18 s** | 116% | 113% | 157→185 MB |
+| Mesh berurutan 5 PC | — | — | **5,92 s** (1,08–1,29 s/PC) | 105% | 106% | 187 MB |
+| Chain 9 PC (8 anak), tree rata | ±1,25 s (±51 MB/s) | 2,09 s | **3,34 s** | 133% | 84% | 140→181 MB |
+| Chain 9 PC, tree fan-out 2 | ±1,08 s (±59 MB/s) | 2,38 s | **3,46 s** | 105% | 111% | 174→177 MB |
+| Chain 5 PC, berkas **128 MB** | 2,21 s (60,9 MB/s) | 2,14 s | **4,34 s** | 112% | 108% | 222→307 MB |
+| 100 klien WS idle di hub | hello 100 klien 65 ms | — | — | 28% (idle 5 s) | — | 83–104 MB |
+
+Bandingkan build debug (64 MB): chain 5 PC 3,39 s (hub 109%), rata 9 PC
+4,87 s (hub 167%), tree fan-out 2 9 PC 6,12 s (hub 161%), RSS 147–332 MB per
+proses. Angka debug 1,3–1,8× lebih lambat dan RSS 2–4× lebih besar — jangan
+dipakai sebagai kapasitas.
+
+**Temuan**
+
+1. **CPU SHA-256 + tulis disk adalah biaya dominan, bukan jaringan.** Satu
+   node memakai ±1 core untuk menerima/menulis 64 MB (58–61 MB/s). Pada
+   128 MB biayanya tepat 2× (upload 2,21 s, sebar 2,14 s) → linear, tidak ada
+   lonjakan kuadratik atau buffering per berkas.
+2. **Tree rata membebani hub dengan N salinan keluar.** 8 anak: hub membaca
+   dan mengirim 8×64 MB (CPU 133%, 2,09 s). Fan-out 2 memotong beban hub
+   menjadi 2 anak (CPU 105%) dengan tambahan wall-clock hanya 0,12 s pada 8
+   node; setiap lapis tambahan menambah ±1 s untuk 64 MB. Untuk 100 PC,
+   fan-out adalah tombol utama antara waktu sebar dan beban hub/uplink.
+3. **Mesh berurutan 2,7× lebih lambat dari chain pada 5 PC** (5,92 s vs
+   2,18 s) karena HP meng-upload dan server menghitung hash N kali. Ini belum
+   menghitung uplink HP yang biasanya jauh lebih lambat dari loopback.
+4. **Signaling 100 klien WS bukan bottleneck.** 100 `hello` selesai 65 ms;
+   `hub_heartbeat` tetap 2 pesan/detik (broadcast, bukan 100×2); CPU hub 28%
+   saat idle. Angka debug (78%) adalah biaya JIT.
+5. **Tidak ada kebocoran memori.** RSS release 70–186 MB/proses untuk 64 MB;
+   berkas 128 MB menaikkan hub ke 307 MB karena beberapa stream HTTP dibaca
+   bersamaan, lalu turun. Tidak ada pertumbuhan yang terus naik.
+
+**Bottleneck yang tersisa (di luar cakupan uji ini)**
+
+- **Uplink hub saat tree rata**: 100 PC × 500 MB = 50 GB keluar dari satu
+  NIC. Di 1 GbE itu ±400 s; tree fan-out wajib, bukan opsional. Belum diukur
+  di LAN nyata.
+- **Hash di HP** tidak diukur: skrip tidak mengirim field `checksum` (server
+  tetap menghitungnya). Biaya baca+hash 500 MB di HP Android belum diketahui.
+- **Berkas 500 MB tidak dijalankan**: ruang disk mesin uji hanya 2,4 GB,
+  sedangkan 5 salinan 500 MB + berkas sumber butuh >3 GB.
+- Angka ini dari proses di satu mesin; latensi penerusan pesan oleh HP nyata
+  dan bandwidth Wi-Fi/LAN tidak terwakili.
+
 ### Penyimpangan dari rencana (disengaja)
 
 1. **Checksum dihitung dalam lintasan baca terpisah, bukan "sekali baca".**
@@ -883,11 +950,11 @@ resume setelah jaringan putus.
 
 | Butir | Alasan |
 |---|---|
-| Upload 500 MB dari HP ke hub | butuh berkas 500 MB + HP/emulator; belum dijalankan |
-| Penyebaran ke 100 PC | butuh 100 proses/PC; belum dijalankan |
+| Upload 500 MB dari HP ke hub | uji lokal hanya sampai 128 MB; disk mesin uji 2,4 GB tidak cukup untuk 5 salinan 500 MB |
+| Penyebaran ke 100 PC | uji lokal hanya 8 node (proses) di satu Mac; 100 PC fisik belum dijalankan |
 | Resume saat jaringan putus (bukan simulasi) | `ChainDownloader` diuji dengan transport palsu; `upload_chain_flow_test` hanya memakai satu GET utuh |
-| Node nyata menarik dari induk (`ChainDownloader` di PC kedua) | flow test hanya membuktikan token + `Range` di sisi hub; belum ada dua PC nyata |
-| Wall-clock total & total trafik LAN | tidak diukur sama sekali |
+| Node di **PC fisik** menarik dari induk | uji lokal memakai 4–8 proses headless di satu Mac (bukan dua mesin/Wi-Fi) |
+| Wall-clock & trafik di LAN/Wi-Fi nyata | wall-clock diukur di loopback; trafik LAN nyata tidak diukur |
 | Checksum mismatch antara dua PC nyata | diuji dengan transport palsu dan HTTP satu server |
 | Campuran versi nyata (APK Stage 5 + server Stage 4) | hanya unit test `supportsFileChain`/`planUploadTargets` |
 | Dua upload bersamaan dari dua HP | belum diuji; `UploadChain` belum punya antrean global |

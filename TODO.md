@@ -970,7 +970,7 @@ forwarding), bukan ditolak selamanya.
 - [x] Stage 2 — Hub tunggal, 1 HP → 8 PC (`RelayManager` + `hub_selector`) — implementasi ✅ (2026-11-11), **penerimaan fisik TIDAK TERUJI**
 - [x] Stage 3 — Tree bertingkat 1 → 100 (`topology_builder`) — implementasi ✅ (2026-11-11), **tree fisik TIDAK TERUJI**
 - [x] Stage 4 — Failover hub < 3 s (`hub_election`, `hub_failover`) — implementasi ✅ (2026-11-11), **failover fisik TIDAK TERUJI**
-- [x] Stage 5 — Upload berantai (checksum + `Range` + pull token) — implementasi ✅ (2026-11-11), **DoD fisik (500 MB → 100 PC, resume, wall-clock) TIDAK TERUJI**
+- [x] Stage 5 — Upload berantai (checksum + `Range` + pull token) — implementasi ✅ (2026-11-11), uji beban lokal 2–9 proses ✅ (lihat `tool/scale_probe.dart`), **DoD fisik (500 MB → 100 PC, resume, wall-clock LAN) TIDAK TERUJI**
 - [ ] Stage 6 — UI 100 PC + rate limiting + observability
 - [ ] Stage 7 — Load test & chaos test → `docs/14-scale-load-test-results.md`
 
@@ -1292,15 +1292,59 @@ hijau, **DoD fisik belum dijalankan** (lihat tabel TIDAK TERUJI).
    mesh.
 6. `UploadService` tidak broadcast sendiri; `UploadChain` yang melakukannya.
 
+**Uji beban lokal — `media_server/tool/scale_probe.dart` (2026-11-11)**
+
+Skrip baru yang menyalakan 1 hub + N node headless **sungguhan** sebagai proses
+di satu Mac, plus satu "HP" palsu (satu `deviceId` untuk semua server, membalas
+`ping`, melapor topologi, meneruskan `topology_update{to}` dan
+`file_uploaded{to}`, upload multipart, verifikasi checksum tiap node). Ini
+**bukan** pengganti DoD fisik: loopback lewat IP LAN `192.168.2.1`, tanpa
+Wi-Fi/LAN nyata dan tanpa HP fisik.
+
+```bash
+cd media_server
+flutter build macos --release -t tool/headless_server.dart
+dart run tool/scale_probe.dart --children 8 --fanout 2 --size-mb 64 \
+    --mode chain --clients 100 \
+    --binary build/macos/Build/Products/Release/media_server.app/Contents/MacOS/media_server
+```
+
+Opsi: `--children`, `--fanout` (batas anak tree; 200 = rata), `--size-mb`,
+`--mode chain|mesh|both`, `--clients`, `--binary`, `--port-base`, `--pin`,
+`--timeout-s`, `--keep`. Skrip preflight port (gagal cepat kalau proses lama
+tertinggal) dan memakai port yang benar-benar terikat dari log server.
+
+Hasil build **release** (64 MB, checksum semua node cocok):
+
+| Uji | Upload ke hub | Sebar ke node | Total | CPU hub | CPU node | RSS hub |
+|---|---|---|---|---|---|---|
+| Chain 5 PC (4 anak), tree rata | 1,10 s (58 MB/s) | 1,08 s | **2,18 s** | 116% | 113% | 157→185 MB |
+| Mesh berurutan 5 PC | — | — | **5,92 s** (1,08–1,29 s/PC) | 105% | 106% | 187 MB |
+| Chain 9 PC (8 anak), tree rata | ±1,25 s | 2,09 s | **3,34 s** | 133% | 84% | 140→181 MB |
+| Chain 9 PC, tree fan-out 2 | ±1,08 s | 2,38 s | **3,46 s** | 105% | 111% | 174→177 MB |
+| Chain 5 PC, berkas **128 MB** | 2,21 s (60,9 MB/s) | 2,14 s | **4,34 s** | 112% | 108% | 222→307 MB |
+| 100 klien WS idle di hub | hello 100 klien 65 ms | — | — | 28% (idle 5 s) | — | 83→104 MB |
+
+Pembanding build debug (64 MB): chain 5 PC 3,39 s, rata 9 PC 4,87 s (hub
+167%), tree fan-out 2 9 PC 6,12 s (hub 161%), RSS 147–332 MB — JIT membuat
+angka ini tidak layak dipakai sebagai kapasitas.
+
+Temuan: (1) CPU SHA-256 + tulis disk ±1 core/node adalah biaya dominan, bukan
+jaringan; 128 MB tepat 2× (linear). (2) Tree rata membebani hub dengan N
+salinan keluar; fan-out 2 memotong CPU hub 133% → 105% dengan tambahan 0,12 s
+pada 8 node. (3) Mesh berurutan 2,7× lebih lambat dari chain (5 PC). (4)
+Signaling 100 klien WS bukan bottleneck (hello 65 ms, heartbeat tetap
+2/detik, hub 28% idle). (5) Tidak ada kebocoran memori.
+
 **TIDAK TERUJI (jangan diklaim lulus):**
 
 | Butir | Alasan |
 |---|---|
-| Upload 500 MB dari HP ke hub | butuh berkas 500 MB + perangkat; belum dijalankan |
-| Penyebaran ke 100 PC | butuh 100 proses/PC; belum dijalankan |
+| Upload 500 MB dari HP ke hub | uji lokal hanya sampai 128 MB; disk mesin uji 2,4 GB tidak cukup untuk 5 salinan 500 MB |
+| Penyebaran ke 100 PC | uji lokal hanya 8 node (proses) di satu Mac; 100 PC fisik belum dijalankan |
 | Resume saat jaringan putus (bukan simulasi) | `ChainDownloader` diuji dengan transport palsu; flow test hanya satu GET utuh |
-| Node nyata menarik dari induk (dua PC) | flow test membuktikan token + `Range` di sisi hub; belum ada PC kedua |
-| Wall-clock total & total trafik LAN | tidak diukur |
+| Node di **PC fisik** menarik dari induk | uji lokal memakai 4–8 proses headless di satu Mac (bukan dua mesin/Wi-Fi) |
+| Wall-clock & trafik di LAN/Wi-Fi nyata | wall-clock diukur di loopback; trafik LAN nyata tidak diukur |
 | Checksum mismatch antara dua PC nyata | hanya transport palsu + satu server |
 | Campuran versi nyata (APK Stage 5 + server Stage 4) | hanya unit test gate |
 | Dua upload bersamaan dari dua HP | belum diuji; belum ada antrean global |
