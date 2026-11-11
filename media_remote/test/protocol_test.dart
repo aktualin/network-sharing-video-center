@@ -541,6 +541,46 @@ void main() {
       expect(back.payload['childOwners'], {'leaf-a': 'phone-1'});
     });
 
+    test('topology_update backupId (Stage 4) round-trip', () {
+      final m = SignalMessage.topologyUpdate(
+        hubId: 'hub-1',
+        role: RelayRole.hub,
+        tier: 0,
+        backupId: '192.168.1.20:45678',
+      );
+      final back = SignalMessage.decode(m.encode());
+      expect(back.str('backupId'), '192.168.1.20:45678');
+    });
+
+    test('topology_update tanpa backupId tidak mengirim field', () {
+      final m = SignalMessage.topologyUpdate(
+        hubId: 'hub-1',
+        role: RelayRole.hub,
+        tier: 0,
+      );
+      expect(m.payload.containsKey('backupId'), isFalse);
+    });
+
+    test('topology_update backupId bukan string ditolak', () {
+      final json = {
+        'v': protocolVersion,
+        'type': 'topology_update',
+        'id': 'x',
+        'payload': {
+          'hubId': 'hub-1',
+          'role': 'hub',
+          'childIds': <String>[],
+          'tier': 0,
+          'fanOutMax': 20,
+          'backupId': 42,
+        },
+      };
+      expect(
+        () => SignalMessage.fromJson(json),
+        throwsA(isA<ProtocolException>()),
+      );
+    });
+
     test('topology_update childOwners tidak valid ditolak', () {
       final json = {
         'v': protocolVersion,

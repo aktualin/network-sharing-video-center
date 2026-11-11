@@ -7,3 +7,4 @@ export 'src/rtc_stats.dart';
 export 'src/sdp_utils.dart';
 export 'src/log_redactor.dart';
 export 'src/pairing_qr.dart';
+export 'src/hub_failover.dart';

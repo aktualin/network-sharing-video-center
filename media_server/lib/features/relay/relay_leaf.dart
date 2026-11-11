@@ -94,7 +94,11 @@ class RelayLeaf {
   SignalingHub get _hub => ref.read(signalingHubProvider);
 
   /// Leaf aktif bila PC ini **bukan** hub.
-  bool get isLeaf => !ref.read(configValueProvider).relayHubEnabled;
+  ///
+  /// Memakai `RelayManager.isHub`, bukan `config.relayHubEnabled`, supaya
+  /// promosi runtime (`hub_failover`) dan penurunan karena konflik langsung
+  /// berlaku tanpa restart.
+  bool get isLeaf => !ref.read(relayManagerProvider).isHub;
 
   /// `host:port` hub yang sedang dilayani (untuk UI & test).
   List<String> get hubIds =>
@@ -400,7 +404,13 @@ final relayLeafProvider = Provider<RelayLeaf>((ref) {
   ref.listen<RelayTopologyState>(relayTopologyProvider, (_, next) {
     leaf.onAssignment(next);
   });
-  // Berubah menjadi hub → link masuk tidak relevan lagi.
+  // Berubah menjadi hub → link masuk tidak relevan lagi. Ini juga menangani
+  // promosi runtime Stage 4 (`hub_failover`), yang tidak mengubah config.
+  final manager = ref.read(relayManagerProvider);
+  void onBecameHub() => unawaited(leaf.closeAll());
+  manager.onBecameHub.add(onBecameHub);
+  ref.onDispose(() => manager.onBecameHub.remove(onBecameHub));
+  // Toggle config hub juga menutup link masuk (perilaku Stage 2–3).
   ref.listen<AppConfig>(configValueProvider, (prev, next) {
     if (prev?.relayHubEnabled == next.relayHubEnabled) return;
     if (next.relayHubEnabled) unawaited(leaf.closeAll());

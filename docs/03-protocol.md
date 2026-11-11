@@ -92,10 +92,10 @@ Arah: `R→S` remote ke server, `S→R` server ke remote, `↔` dua arah.
 | `relay_offer` | node→node | — | SDP offer untuk link relay hub→child (v3) |
 | `relay_answer` | node→node | — | SDP answer link relay (v3) |
 | `relay_ice` | ↔ | — | ICE candidate link relay (v3) |
-| `hub_failover` | S→R / node→node | — | broadcast hub baru terpilih (v3) |
-| `hub_elect` | node→node | — | usulan kandidat hub (v3) |
-| `hub_heartbeat` | S→R / node→node | — | heartbeat hub tiap ~500 ms (v3) |
-| `error` | S→R | — | kesalahan |
+| `hub_failover` | R→S (HP→backup) | — | minta backup menjadi hub (v3.4) |
+| `hub_elect` | node→node | — | usulan kandidat hub (v3, belum dipakai) |
+| `hub_heartbeat` | S→R / node→HP | — | heartbeat hub tiap ~500 ms (v3.4) |
+| `error` | ↔ | — | kesalahan; HP→PC membawa `TOPOLOGY_CONFLICT` |
 
 ## Detail & Contoh
 
@@ -406,8 +406,51 @@ sequenceDiagram
   `childOwners` dari pesan itu.
 - `topology_update` dikirim setiap kali bentuk tree berubah (set anak
   berubah, node masuk/keluar, re-parent saat failover).
-- `hub_heartbeat` dikirim hub tiap ~500 ms ke semua node & HP. 2–3 heartbeat
-  hilang → hub dianggap mati (failover, lihat Stage 4).
+- `hub_heartbeat` dikirim hub tiap ~500 ms ke semua node & HP. 3 heartbeat
+  hilang (≈1,5 s) → hub dianggap mati dan HP mempromosikan backup
+  (`relayBackupHubId` yang diumumkan lewat `topology_update.backupId`).
+  Bila belum pernah ada heartbeat (hub versi Stage 3), HP tidak menganggap hub
+  mati hanya karena diam — perilakunya sama dengan Stage 3 (mesh saat socket
+  putus). Lihat "Failover hub" di bawah.
+
+### Failover hub (Stage 4)
+
+```mermaid
+sequenceDiagram
+  participant H as HP
+  participant A as Hub A (mati)
+  participant B as Hub B (backup, di-pin)
+
+  H--xA: hub_heartbeat (hilang 3×)
+  Note over H: 1,5 s tanpa heartbeat → failover
+  H->>B: hub_failover {newHubId: B, newHubHost, newHubPort, graceDeadlineMs: 0}
+  B->>B: promoteToHub() (runtime, config tidak berubah)
+  B-->>H: topology_update {role: hub, backupId}
+  B-->>H: hub_heartbeat {hubId: B, seq: 1…}
+  H->>B: offer {streamId, sdp} (sesi media baru)
+```
+
+- **Backup dipilih manual** oleh operator di Pengaturan Jaringan PC (`host:port`
+  PC lain); belum ada election dinamis berbasis `loadPct`.
+- HP mengirim `hub_failover` **hanya ke backup yang sedang terhubung** ke HP
+  itu. Bila backup tidak terhubung (atau belum di-pin), HP kembali ke mesh —
+  lebih baik daripada menunggu hub yang tidak pernah hidup.
+- Backup tidak mengubah config: setelah restart ia kembali mengikuti
+  `relayHubEnabled`. Promosi hanya berlaku sampai proses berhenti.
+- Sesi media ke hub baru dibuat **baru** (offer/answer biasa dari HP), bukan
+  ICE restart: sesi ke hub lama sudah tidak bisa dipakai setelah hub berganti.
+  ICE restart tetap dipakai untuk gangguan jaringan biasa pada hub yang sama.
+- `graceDeadlineMs` dikirim `0` dan belum dipakai penerima (reserved).
+
+### Dua hub aktif — `TOPOLOGY_CONFLICT`
+
+Bila HP menerima `topology_update{role: "hub"}` dari dua PC yang sama-sama
+masih terhubung, aturannya deterministik: **id terkecil menang**
+(perbandingan string `host:port`, jadi semua HP memilih pemenang yang sama).
+HP mengirim `error{code: "TOPOLOGY_CONFLICT", winnerHubId, loserHubId}` ke PC
+yang kalah; PC itu berhenti menjadi hub (`standDown`) sampai toggle hub di
+config-nya diubah operator. Hub lama yang **sudah putus** tidak dianggap
+saingan — promosi backup memang menghasilkan hub baru.
 
 ### `topology_update` (S→R / node→node)
 ```json
@@ -426,6 +469,7 @@ sequenceDiagram
 | `from` | ya | `host:port` pengirim asli; diisi hub |
 | `to` | ya | `host:port` node tujuan; **ada** = penugasan beralamat |
 | `childOwners` | ya | anak → `deviceId` HP yang meneruskan sinyal pengirim ke anak itu |
+| `backupId` | ya | `host:port` PC backup hub (Stage 4); hanya diisi hub |
 
 - **HP → hub (laporan):** `topology_update{role: "none", childIds: [...]}` berisi
   PC lain yang dijumpai HP itu. Hub memakai laporan ini untuk membangun
@@ -438,6 +482,10 @@ sequenceDiagram
 - **`childOwners` dipakai sub-relay** untuk mengirim `relay_offer`/`relay_ice`
   ke anaknya lewat HP yang terhubung ke keduanya (hub mengirim penugasan
   lewat HP yang melaporkan node).
+- **`backupId`** hanya muncul di broadcast hub (tanpa `to`). HP menyimpannya
+  dan memakainya saat failover; node lain mengabaikannya. Server tidak
+  mengumumkan `backupId` bila nilainya kosong, tidak valid, atau menunjuk PC
+  itu sendiri.
 
 ### `relay_offer` / `relay_answer` / `relay_ice` (node↔node)
 ```json
@@ -472,28 +520,33 @@ mengabaikannya):
 - Penolakan `kind` yang bukan `screen`/`camera`, atau `from`/`to` kosong,
   memakai `BAD_MESSAGE` yang sudah ada.
 
-### `hub_failover` (S→R / node→node)
+### `hub_failover` (HP→backup)
 ```json
 { "newHubId": "192.168.1.20:45678", "newHubHost": "192.168.1.20",
-  "newHubPort": 45678, "graceDeadlineMs": 1500 }
+  "newHubPort": 45678, "graceDeadlineMs": 0 }
 ```
-Broadcast hub baru terpilih. `graceDeadlineMs` = lama waktu hub lama masih
-boleh melayani (0 = langsung berhenti). HP & node anak memakai ini untuk
-re-offer ke hub baru (ICE restart).
+Dikirim HP ke PC backup saat hub lama berhenti mengirim heartbeat. Penerima
+mempromosikan dirinya menjadi hub (runtime, config tidak berubah) lalu
+mengumumkan `topology_update{role: "hub"}` + mulai `hub_heartbeat`.
+`graceDeadlineMs` = lama waktu hub lama masih boleh melayani (0 = langsung
+berhenti); saat ini selalu 0 dan belum dipakai penerima.
 
 ### `hub_elect` (node→node)
 ```json
 { "candidateId": "192.168.1.30:45678", "loadPct": 42.5 }
 ```
-Usulan kandidat hub. Nama wire ini sudah direservasi di v2 agar Stage 4 tidak
-perlu menaikkan versi lagi.
+Usulan kandidat hub. Nama wire ini sudah direservasi di v2; belum dipakai —
+Stage 4 memakai backup yang di-pin manual, dan `loadPct` belum diukur
+(selalu 0 di `hub_heartbeat`).
 
-### `hub_heartbeat` (S→R / node→node)
+### `hub_heartbeat` (hub→HP / hub→node)
 ```json
-{ "hubId": "192.168.1.10:45678", "seq": 7, "loadPct": 12.5 }
+{ "hubId": "192.168.1.10:45678", "seq": 7, "loadPct": 0 }
 ```
-`seq` naik monoton per hub — receiver mendeteksi heartbeat hilang lewat
-`seq` yang tidak maju.
+`seq` naik monoton per hub. Receiver memakai **waktu dinding** untuk mendeteksi
+heartbeat hilang (3×500 ms = 1,5 s) dan menyimpan `seq` untuk diagnostik;
+watchdog di HP berjalan tiap 200 ms. Heartbeat dari PC yang bukan hub aktif
+diabaikan.
 
 ### Error baru
 
@@ -501,6 +554,10 @@ perlu menaikkan versi lagi.
 |---|---|
 | `HUB_UNREACHABLE` | Hub tidak bisa dihubungi (ICE gagal / timeout / proses mati). |
 | `TOPOLOGY_CONFLICT` | Ada dua hub aktif bersamaan, atau tree tidak konsisten. |
+
+`TOPOLOGY_CONFLICT` dari HP membawa `winnerHubId` dan `loserHubId`; PC yang
+kalah berhenti menjadi hub (`standDown`) sampai toggle hub di config-nya
+diubah.
 
 ## HTTP
 

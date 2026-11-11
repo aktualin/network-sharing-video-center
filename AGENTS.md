@@ -43,11 +43,12 @@ flutter test test/protocol_test.dart -j 1              # -j 1 avoids port-test f
 
 ### Current test state at HEAD — read this before assuming green
 
-- `media_remote`: **214 pass, 0 fail.**
-- `media_server`: **279 pass, 0 fail** (verified 2026-11-11, NSVC v3 Stage 3).
-  Earlier baselines of 160/212 were from v2; the v3 Stage 1 protocol bump
-  (`protocolVersion` 1 → 2, `RelayRole`, hub/relay messages) added 17 and 18
-  tests respectively. The four failures previously documented here — the
+- `media_remote`: **227 pass, 0 fail.**
+- `media_server`: **308 pass, 0 fail** (verified 2026-11-11, NSVC v3 Stage 4).
+  Earlier baselines of 160/212 were from v2; the v3 stages (Stage 1 protocol
+  bump — `protocolVersion` 1 → 2, `RelayRole`, hub/relay messages — then
+  Stages 2–4: hub, tree, failover) added the rest. The four failures
+  previously documented here — the
   `_OutputToggle` Row overflow in `stage_page.dart:244` and the
   `ref.read`-after-dispose in `output_manager.dart:69` reached via
   `YoutubeService._autoShow` — were fixed in the "Sesi 11 Nov 2026" pass (see
@@ -125,6 +126,15 @@ and `pairing_qr.dart`.
   number of target PCs (`adaptiveWidth` / `adaptiveHeight`).
 - Talkback is a **separate session** from the stream: `talkback_receiver.dart`
   (remote) / `talkback_sender.dart` (server), messages `talkback_offer/answer/ice`.
+- **Hub failover (v3 Stage 4):** hub sends `hub_heartbeat` every 500 ms; the
+  phone promotes the manually pinned backup (`relayBackupHubId`, announced as
+  `topology_update.backupId`) after 3 missed heartbeats (1.5 s) via
+  `hub_failover`, and falls back to mesh when no backup is connected. Timing
+  and conflict rules live in `shared/lib/src/hub_failover.dart` (single source
+  for both sides); `media_server/.../hub_election.dart` only re-exports them.
+  Two hubs → smallest `host:port` wins, loser gets
+  `error{TOPOLOGY_CONFLICT}` and stands down. Physical failover is **not**
+  verified; don't claim the < 3 s target as met.
 
 ### Stage
 

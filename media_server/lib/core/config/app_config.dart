@@ -107,6 +107,9 @@ class AppConfig {
     // Relay hub (NSVC v3, Stage 3): PC ini menjadi hub tree relay.
     this.relayHubEnabled = false,
     this.maxRelayLeaves = 20,
+    // Backup hub (Stage 4): `host:port` PC yang dipromosikan HP bila hub ini
+    // berhenti mengirim heartbeat. Null = tanpa backup (kembali ke mesh).
+    this.relayBackupHubId,
     this.pauseHidden = false,
     this.autoApproveShowRequest = true,
     this.autoFill = false,
@@ -139,6 +142,12 @@ class AppConfig {
   /// (batas stream masuk dari HP). Default 20 → 100 PC cukup 2 lapis.
   final int maxRelayLeaves;
 
+  /// `host:port` PC cadangan yang dipromosikan HP saat hub ini mati.
+  ///
+  /// Dipilih manual oleh operator (belum ada election dinamis). Null = tanpa
+  /// backup: HP kembali ke mesh setelah heartbeat hilang.
+  final String? relayBackupHubId;
+
   final bool pauseHidden;
   final bool autoApproveShowRequest;
   final bool autoFill;
@@ -169,6 +178,7 @@ class AppConfig {
     'maxStreams': maxStreams,
     'relayHubEnabled': relayHubEnabled,
     'maxRelayLeaves': maxRelayLeaves,
+    'relayBackupHubId': ?relayBackupHubId,
     'pauseHidden': pauseHidden,
     'autoApproveShowRequest': autoApproveShowRequest,
     'autoFill': autoFill,
@@ -202,6 +212,7 @@ class AppConfig {
       maxStreams: j['maxStreams'] as int? ?? d.maxStreams,
       relayHubEnabled: j['relayHubEnabled'] as bool? ?? d.relayHubEnabled,
       maxRelayLeaves: j['maxRelayLeaves'] as int? ?? d.maxRelayLeaves,
+      relayBackupHubId: j['relayBackupHubId'] as String? ?? d.relayBackupHubId,
       pauseHidden: j['pauseHidden'] as bool? ?? d.pauseHidden,
       autoApproveShowRequest:
           j['autoApproveShowRequest'] as bool? ?? d.autoApproveShowRequest,
@@ -232,6 +243,8 @@ class AppConfig {
     int? maxStreams,
     bool? relayHubEnabled,
     int? maxRelayLeaves,
+    String? relayBackupHubId,
+    bool clearRelayBackupHub = false,
     bool? pauseHidden,
     bool? autoApproveShowRequest,
     bool? autoFill,
@@ -254,6 +267,9 @@ class AppConfig {
     maxStreams: maxStreams ?? this.maxStreams,
     relayHubEnabled: relayHubEnabled ?? this.relayHubEnabled,
     maxRelayLeaves: maxRelayLeaves ?? this.maxRelayLeaves,
+    relayBackupHubId: clearRelayBackupHub
+        ? null
+        : (relayBackupHubId ?? this.relayBackupHubId),
     pauseHidden: pauseHidden ?? this.pauseHidden,
     autoApproveShowRequest:
         autoApproveShowRequest ?? this.autoApproveShowRequest,

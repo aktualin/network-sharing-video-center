@@ -171,6 +171,10 @@ Semua baris di bawah **belum dijalankan**; isi kolom Hasil apa adanya.
 | R7 | `perf_snapshot` di hub + 1 sub-relay selama 5 menit | Catat CPU/RAM/bitrate nyata (bukan estimasi) | |
 | R8 | Nyalakan toggle hub di PC kedua saat hub aktif | `TOPOLOGY_CONFLICT` terdeteksi; tidak ada dua hub melayani tree (Stage 4) | |
 | R9 | Kill proses hub saat streaming (Stage 4) | Ukur wall-clock sampai leaf tampil lagi; target < 3 s | |
+| R10 | Isi "Backup hub" di PC B, kill hub A saat streaming | HP mengirim `hub_failover`; B menjadi hub (log `dipromosikan`), leaf re-parent, video tampil lagi; catat wall-clock | |
+| R11 | Hub A menyala lagi setelah failover (id A < id B) | HP kembali ke A dan B `standDown`; tidak ada dua hub heartbeat bersamaan | |
+| R12 | Backup dikosongkan, kill hub | HP kembali ke mesh; stream sampai ke semua PC yang terhubung | |
+| R13 | Hub versi lama (tanpa heartbeat) + HP versi baru | HP tidak mem-failover hanya karena diam; perilaku = Stage 3 | |
 
 ## 3. Tabel performa
 

@@ -954,7 +954,7 @@ Hasil load/chaos test: `docs/14-scale-load-test-results.md` (Stage 7).
 | Opsi C — RTP multicast LAN (IGMP) | **Ditolak** sebagai jalur utama |
 | Fan-out default | 20 anak per node (rentang 16–25) |
 | Kedalaman maks 100 PC | 3 lapis node (1 hub + 5 sub-relay + 94–100 leaf) |
-| Pemilihan hub (Stage 2) | Manual via toggle UI server; auto-election (Stage 4) pakai backup yang di-pin manual |
+| Pemilihan hub (Stage 2) | Manual via toggle UI server; backup hub di-pin manual (Stage 4). Election dinamis berbasis beban **ditunda** |
 
 **Koreksi penting:** `flutter_webrtc ^1.6.3` tidak punya primitive forwarding
 RTP — tidak ada Insertable Streams / `RTCRtpScriptTransform` / akses
@@ -969,7 +969,7 @@ forwarding), bukan ditolak selamanya.
 - [x] Stage 1 — Protokol v2 (`protocolVersion` 1 → 2, `RelayRole`, pesan relay/topology) ✅ (2026-11-11)
 - [x] Stage 2 — Hub tunggal, 1 HP → 8 PC (`RelayManager` + `hub_selector`) — implementasi ✅ (2026-11-11), **penerimaan fisik TIDAK TERUJI**
 - [x] Stage 3 — Tree bertingkat 1 → 100 (`topology_builder`) — implementasi ✅ (2026-11-11), **tree fisik TIDAK TERUJI**
-- [ ] Stage 4 — Failover hub < 3 s (`hub_election`, `hub_failover`)
+- [x] Stage 4 — Failover hub < 3 s (`hub_election`, `hub_failover`) — implementasi ✅ (2026-11-11), **failover fisik TIDAK TERUJI**
 - [ ] Stage 5 — Upload berantai (checksum + resume)
 - [ ] Stage 6 — UI 100 PC + rate limiting + observability
 - [ ] Stage 7 — Load test & chaos test → `docs/14-scale-load-test-results.md`
@@ -1133,6 +1133,74 @@ Status: **kode selesai + uji unit hijau; tree fisik 100 PC TIDAK TERUJI**
 | Pengiriman penugasan hub → HP → PC | nol test runtime `_sendAssignments`, forwarding `topology_update` oleh HP, dan `_onTopology` beralamat |
 | Konflik dua hub / failover | Stage 4 |
 | Panel topologi UI | Stage 6 |
+
+### Stage 4 — Failover hub < 3 s (implementasi 2026-11-11)
+
+Status: **kode selesai + uji unit hijau; failover fisik TIDAK TERUJI**
+(kill hub saat streaming tidak dijalankan; tidak ada PC kedua/Windows).
+
+- Shared `lib/src/hub_failover.dart` (baru): satu sumber aturan untuk kedua
+  sisi — `kHubHeartbeatInterval` 500 ms, `kHubHeartbeatTimeout` 1,5 s
+  (`kHubMissedHeartbeats` 3), `kHubWatchdogInterval` 200 ms,
+  `kHubFailoverGraceMs` 0; `HubEndpoint` (`host:port`, parse + normalize,
+  IPv6 tidak didukung); `resolveHubConflict`/`hubConflict` (id terkecil
+  menang); `HubHeartbeatMonitor` (waktu diinjeksi, `expired`, `start`,
+  `reset`); `failoverTarget`.
+- Protokol: `topology_update.backupId` opsional (`host:port`). Tidak menaikkan
+  `protocolVersion`.
+- Server `features/relay/hub_election.dart` (baru): re-export aturan shared +
+  `isSelfHubId` (alias IP/hostname/`.local`) dan `announcedBackupId`.
+- Server `relay_manager.dart`: `isHub = !suppressed && (config || forced)`;
+  timer `hub_heartbeat` 500 ms (`loadPct` **0** — belum diukur); handler
+  `hub_failover` → `promoteToHub()` (runtime, config tidak berubah); handler
+  `error{TOPOLOGY_CONFLICT}` → `standDown()`; `backupId` diumumkan di
+  broadcast role hub; flag promosi/penurunan di-reset hanya saat toggle hub
+  berubah atau server berhenti; `onBecameHub` menutup link masuk di
+  `RelayLeaf`.
+- Server config/UI: `relayBackupHubId` + validasi `host:port`; field
+  "Backup hub (failover)" muncul saat toggle hub aktif; status hub
+  menampilkan promosi/penurunan konflik + `backupId`; perbandingan toggle
+  memakai `isConfigHub` supaya hub hasil failover tidak dilaporkan
+  "perlu Simpan".
+- Remote `hub_selector.dart`: `hub_heartbeat` hanya dicatat dari hub aktif;
+  watchdog 200 ms → `checkHeartbeatTimeout` → `failoverTarget` → kirim
+  `hub_failover` ke backup yang terhubung; tanpa backup / backup tak
+  terhubung → mesh; `backupId` disimpan; konflik dua hub → kirim
+  `error{TOPOLOGY_CONFLICT, winnerHubId, loserHubId}` ke yang kalah; alias
+  `backupId` dicocokkan lewat `HubEndpoint.normalize` + `serverName`.
+- Test: `hub_election_test.dart` (26), `hub_selector_test.dart` (+10),
+  protokol (3 baru × 2 app). Total `media_server` **308 lulus**,
+  `media_remote` **227 lulus**; analyze bersih 3 paket.
+
+**Penyimpangan / deviasi Stage 4:**
+
+1. Re-offer memakai **sesi media baru**, bukan ICE restart seperti teks
+   rencana: sesi ke hub lama tidak bisa dipakai setelah hub berganti.
+2. Backup dipilih manual; election dinamis (`hub_elect`, `loadPct`) ditunda.
+   `loadPct` selalu 0 supaya tidak ada angka palsu.
+3. `graceDeadlineMs` selalu 0 dan belum dipakai penerima (reserved).
+4. Deteksi memakai waktu dinding, bukan `seq`; `seq` hanya diagnostik.
+5. Hub lama yang menyala lagi bisa merebut peran (id terkecil menang) dan
+   memaksa backup `standDown` — konsisten lintas HP, tetapi menambah satu
+   pergantian. Operator sebaiknya mematikan toggle hub di PC lama.
+6. Alias IP vs hostname mDNS untuk `backupId`/`winnerHubId` belum tuntas;
+   bila tidak cocok, HP kembali ke mesh.
+7. `TOPOLOGY_CONFLICT` diterima dari HP mana pun yang terautentikasi (tanpa
+   konsensus/tanda tangan); dicatat di Log dengan `deviceId`. Risiko DoS di
+   LAN tepercaya, bukan bug yang disembunyikan.
+
+**TIDAK TERUJI (jangan diklaim lulus):**
+
+| Butir | Alasan |
+|---|---|
+| Kill proses hub saat streaming → semua leaf tampil < 3 s | butuh 2–3 PC nyata + pengukuran wall-clock |
+| Promosi backup nyata (`hub_failover` → `promoteToHub` → broadcast) | nol test runtime; hanya helper murni + state HP |
+| Re-parent leaf/sub-relay ke hub baru | butuh tree fisik + media nyata |
+| Video tetap mengalir setelah failover | `addTrack` track hasil `onTrack` masih risiko native |
+| Dua hub nyata → `TOPOLOGY_CONFLICT` + `standDown` | butuh 2 PC dengan toggle hub menyala |
+| `hub_heartbeat` 500 ms pada 100 PC | belum diukur; interval hanya konstanta |
+| Field "Backup hub" di UI | belum dijalankan di aplikasi; analyze bersih |
+| Alias mDNS vs IP untuk `backupId` | butuh dua mesin dengan nama host berbeda |
 
 ## Yang di-supersede oleh v3
 

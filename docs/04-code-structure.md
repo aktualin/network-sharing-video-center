@@ -38,7 +38,8 @@ lib/
 │   │   ├── topology_builder.dart     (v3) fungsi murni: laporan HP → tree BFS (fan-out, kedalaman, HP penerus)
 │   │   ├── relay_topology.dart       (v3) penugasan PC ini + validasi topology_update beralamat
 │   │   ├── relay_leaf.dart           (v3) penerima: relay_offer dari induk, validasi from == parentId
-│   │   └── relay_identity.dart       (v3) ip:port & hostname PC ini untuk field to
+│   │   ├── relay_identity.dart       (v3) ip:port & hostname PC ini untuk field to
+│   │   └── hub_election.dart         (v3.4) re-export aturan shared + isSelfHubId/announcedBackupId
 │   ├── content/
 │   │   ├── shared_content.dart
 │   │   └── content_registry.dart

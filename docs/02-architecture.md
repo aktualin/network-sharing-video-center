@@ -57,7 +57,7 @@ flowchart TB
 
 Semua komponen di `Features` dan `Core` adalah Riverpod provider (lihat `04-code-structure.md`). UI hanya membaca state dan memanggil aksi; tidak ada logika jaringan di widget.
 
-### Relay (v3 — Stage 3)
+### Relay (v3 — Stage 3–4)
 
 `RelayManager` menerima `MediaSource` yang sudah didecode `PeerManager`. Di
 **hub**, ia menghitung tree dari laporan HP (`topology_builder`), mengirim
@@ -78,6 +78,18 @@ Peran hub dipilih manual di halaman Jaringan (`relayHubEnabled`); node lain
 menerima penugasan otomatis. Batas anak per node: `maxRelayLeaves` (default
 20, terpisah dari `maxStreams`). PC yang tidak menerima penugasan tetap
 berperilaku seperti v2 (mesh).
+
+**Failover (Stage 4).** Hub mengirim `hub_heartbeat` 500 ms. HP memantau
+heartbeat hub aktif dan, setelah 1,5 s tanpa sampel, mempromosikan backup yang
+di-pin operator (`relayBackupHubId`, diumumkan hub lewat
+`topology_update.backupId`) lewat `hub_failover`. Backup menjadi hub secara
+runtime tanpa mengubah config, lalu mengumumkan peran + heartbeat-nya sendiri;
+HP membuka sesi media baru ke hub itu. Tanpa backup yang terhubung, HP kembali
+ke mesh. Aturan waktu/konflik ada di `shared/lib/src/hub_failover.dart` supaya
+kedua sisi memakai keputusan yang sama; `features/relay/hub_election.dart`
+hanya re-export + helper server. Bila dua PC sama-sama hub, id terkecil menang
+dan yang kalah menerima `error{TOPOLOGY_CONFLICT}` lalu berhenti menjadi hub.
+Jalur ini **belum diuji fisik**; lihat `13-scale-100-design.md` §13.
 
 ## Komponen Remote (`media_remote`)
 

@@ -61,10 +61,12 @@ Rencana eksekusi: `.claude/plans/scale-100-pc.md` (branch `feat/scale-100-pc`).
 | **V3.6** | UI 100 PC + observability | `ListView.builder` + search + multi-select "Hubungkan semua"; rate limit broadcast 50/s; panel topologi (bitrate/loss per edge) | mDNS Android 100 server belum terbukti |
 | **V3.7** | Load & chaos test | `docs/14`: N = 20/50/100; latensi p95; CPU HP & hub; failover; chaos (kill hub / putus Wi-Fi 10 s / kill 10 node) | Angka gagal ditulis apa adanya, target tidak diturunkan diam-diam |
 
-Status per 2026-11-11: **V3.0, V3.1, V3.2, V3.3** sudah diimplementasikan di
-branch `feat/scale-100-pc`. V3.3 lolos uji unit (bentuk tree, fan-out,
+Status per 2026-11-11: **V3.0, V3.1, V3.2, V3.3, V3.4** sudah diimplementasikan
+di branch `feat/scale-100-pc`. V3.3 lolos uji unit (bentuk tree, fan-out,
 kedalaman, reflow), tetapi tree fisik 100 PC dan p95 latensi **belum
 dijalankan** — lihat `docs/13` §12. Fan-out default naik 8 → **20** di V3.3.
+V3.4 juga baru lolos uji unit: failover fisik (kill hub saat streaming dan
+ukur wall-clock < 3 s) **belum dijalankan** — lihat `docs/13` §13.
 
 ### Target v3 (angka, wajib dilaporkan apa adanya)
 

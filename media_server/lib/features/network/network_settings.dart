@@ -5,6 +5,7 @@ import '../../core/config/config_store.dart';
 import '../../core/logger/app_logger.dart';
 import '../../core/network/signaling_hub.dart';
 import '../../core/protocol/protocol.dart';
+import '../relay/hub_election.dart';
 import '../relay/relay_manager.dart';
 import 'ice_server_probe.dart';
 
@@ -18,6 +19,7 @@ class NetworkDraft {
     required this.maxStreams,
     required this.relayHubEnabled,
     required this.maxRelayLeaves,
+    this.relayBackupHubId = '',
   });
 
   factory NetworkDraft.fromConfig(AppConfig c) => NetworkDraft(
@@ -28,6 +30,7 @@ class NetworkDraft {
     maxStreams: c.maxStreams,
     relayHubEnabled: c.relayHubEnabled,
     maxRelayLeaves: c.maxRelayLeaves,
+    relayBackupHubId: c.relayBackupHubId ?? '',
   );
 
   final TransportMode transportMode;
@@ -41,6 +44,10 @@ class NetworkDraft {
 
   /// Batas anak langsung per node relay (fan-out). Terpisah dari [maxStreams].
   final int maxRelayLeaves;
+
+  /// `host:port` PC cadangan untuk failover hub (Stage 4). Kosong = tanpa
+  /// backup.
+  final String relayBackupHubId;
 
   /// Batas yang ditampilkan UI (docs/09: budget 5–100 Mbps, stream 1–16).
   static const minBudgetKbps = 5000;
@@ -83,6 +90,10 @@ class NetworkDraft {
         maxRelayLeaves > maxRelayLeavesLimit) {
       errors.add('fan-out relay harus 1–25');
     }
+    final backup = relayBackupHubId.trim();
+    if (backup.isNotEmpty && HubEndpoint.parse(backup) == null) {
+      errors.add('backup hub harus host:port (mis. 192.168.1.20:45678)');
+    }
     return errors;
   }
 
@@ -94,6 +105,7 @@ class NetworkDraft {
     int? maxStreams,
     bool? relayHubEnabled,
     int? maxRelayLeaves,
+    String? relayBackupHubId,
   }) => NetworkDraft(
     transportMode: transportMode ?? this.transportMode,
     iceServers: iceServers ?? this.iceServers,
@@ -102,17 +114,23 @@ class NetworkDraft {
     maxStreams: maxStreams ?? this.maxStreams,
     relayHubEnabled: relayHubEnabled ?? this.relayHubEnabled,
     maxRelayLeaves: maxRelayLeaves ?? this.maxRelayLeaves,
+    relayBackupHubId: relayBackupHubId ?? this.relayBackupHubId,
   );
 
-  AppConfig applyTo(AppConfig c) => c.copyWith(
-    transportMode: transportMode,
-    iceServers: iceServers,
-    defaultProfile: defaultProfile,
-    budgetKbps: budgetKbps,
-    maxStreams: maxStreams,
-    relayHubEnabled: relayHubEnabled,
-    maxRelayLeaves: maxRelayLeaves,
-  );
+  AppConfig applyTo(AppConfig c) {
+    final backup = relayBackupHubId.trim();
+    return c.copyWith(
+      transportMode: transportMode,
+      iceServers: iceServers,
+      defaultProfile: defaultProfile,
+      budgetKbps: budgetKbps,
+      maxStreams: maxStreams,
+      relayHubEnabled: relayHubEnabled,
+      maxRelayLeaves: maxRelayLeaves,
+      relayBackupHubId: backup.isEmpty ? null : backup,
+      clearRelayBackupHub: backup.isEmpty,
+    );
+  }
 }
 
 /// Simpan pengaturan jaringan dan sebarkan ke perangkat aktif.

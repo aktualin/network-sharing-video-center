@@ -542,6 +542,8 @@ class SignalMessage {
         // Topology beralamat (Stage 3): hub → satu node lewat HP penerus.
         _optionalString('from');
         _optionalString('to');
+        // Backup hub yang di-pin operator (Stage 4), `host:port`.
+        _optionalString('backupId');
         // HP penerus untuk tiap anak (anak → deviceId HP). Wajib ada bila
         // node ini sub-relay: PC tidak punya kanal sinyal ke PC lain.
         final childOwners = payload['childOwners'];
@@ -1017,6 +1019,7 @@ class SignalMessage {
     String? from,
     String? to,
     Map<String, String> childOwners = const {},
+    String? backupId,
   }) => SignalMessage(
     type: MessageType.topologyUpdate,
     payload: {
@@ -1030,6 +1033,10 @@ class SignalMessage {
       'from': ?from,
       'to': ?to,
       if (childOwners.isNotEmpty) 'childOwners': childOwners,
+      // `host:port` backup hub yang di-pin operator (Stage 4). Diumumkan hub
+      // di pesan peran supaya HP bisa langsung mempromosikannya saat hub
+      // berhenti mengirim heartbeat.
+      'backupId': ?backupId,
     },
   );
 

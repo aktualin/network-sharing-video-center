@@ -617,3 +617,106 @@ Status: **kode selesai + uji unit hijau; tree fisik 100 PC TIDAK TERUJI**
 | Pengiriman penugasan hub → HP → PC | nol test runtime untuk `_sendAssignments`, `HubSelector.forwardRelay` pada `topology_update`, dan `RelayManager._onTopology` beralamat |
 | Konflik dua hub | Stage 4 |
 | Panel topologi di UI | Stage 6 |
+
+---
+
+## 13. Hasil awal Stage 4 (implementasi)
+
+Status: **kode selesai + uji unit hijau; failover fisik (kill hub saat
+streaming) TIDAK TERUJI**. Angka target < 3 s belum pernah diukur di mesin
+nyata.
+
+### Yang dibangun
+
+| Sisi | Berkas | Isi |
+|---|---|---|
+| Shared | `shared/lib/src/hub_failover.dart` (baru) | Sumber tunggal aturan waktu & konflik: `kHubHeartbeatInterval` 500 ms, `kHubHeartbeatTimeout` 1,5 s (`kHubMissedHeartbeats` 3), `kHubWatchdogInterval` 200 ms, `kHubFailoverGraceMs` 0; `HubEndpoint` (`host:port`, parse/normalize tanpa IPv6); `resolveHubConflict`/`hubConflict` (id terkecil menang); `HubHeartbeatMonitor` (waktu diinjeksi, `expired`); `failoverTarget`. |
+| Shared | `shared/lib/src/protocol.dart` | `topology_update.backupId` opsional (`host:port`). Tidak menaikkan `protocolVersion`. |
+| Server | `features/relay/hub_election.dart` (baru) | Re-export aturan shared + helper server: `isSelfHubId` (alias IP/hostname/`.local`) dan `announcedBackupId` (tolak kosong/tidak valid/PC sendiri). |
+| Server | `features/relay/relay_manager.dart` | `isHub = !suppressed && (config \|\| forced)`; timer `hub_heartbeat` 500 ms (`loadPct` 0); handler `hub_failover` → `promoteToHub()`; handler `error{TOPOLOGY_CONFLICT}` → `standDown()`; `backupId` diumumkan di broadcast role hub; flag promosi/penurunan di-reset hanya saat toggle hub berubah atau server berhenti. |
+| Server | `features/relay/relay_leaf.dart` | `isLeaf` mengikuti `RelayManager.isHub` (bukan config), jadi promosi/penurunan langsung berlaku; link masuk ditutup saat PC menjadi hub (`onBecameHub`). |
+| Server | `core/config/app_config.dart`, `features/network/network_settings.dart`, `ui/pages/network_page.dart` | `relayBackupHubId` (String?, `host:port`) + validasi; field "Backup hub (failover)" muncul saat toggle hub aktif; status hub menampilkan promosi/penurunan konflik + `backupId`; perbandingan toggle memakai `isConfigHub` supaya hub hasil failover tidak dilaporkan "perlu Simpan". |
+| Remote | `features/webrtc/hub_selector.dart` | `hub_heartbeat` hanya dicatat dari hub aktif + watchdog 200 ms; `checkHeartbeatTimeout` → `failoverTarget` → kirim `hub_failover` ke backup yang terhubung; tanpa backup / backup tak terhubung → mesh; `backupId` disimpan dari `topology_update`; konflik dua hub → kirim `error{TOPOLOGY_CONFLICT, winnerHubId, loserHubId}` ke yang kalah; alias `backupId` dicocokkan lewat `HubEndpoint.normalize` dan `server_info.serverName`. |
+
+### Alur failover yang diimplementasikan
+
+1. Hub mengirim `hub_heartbeat{hubId, seq, loadPct: 0}` tiap 500 ms ke semua
+   HP/node yang terhubung.
+2. HP menyimpan waktu heartbeat terakhir untuk hub aktif. Heartbeat dari PC
+   lain diabaikan. Tanpa heartbeat sama sekali (hub Stage 3) HP **tidak**
+   pernah menganggap hub mati karena diam.
+3. Setelah 1,5 s tanpa heartbeat (3 sampel), HP memilih backup dari
+   `topology_update.backupId`. Backup harus sedang terhubung ke HP itu.
+4. HP mengirim `hub_failover{newHubId, newHubHost, newHubPort,
+   graceDeadlineMs: 0}` ke backup.
+5. Backup mempromosikan dirinya (`promoteToHub`) tanpa mengubah config,
+   menutup link relay lama, membangun tree dari nol, lalu mengumumkan
+   `topology_update{role: hub}` + mulai heartbeat.
+6. HP mengganti hub pilihan → `PeerSessionManager` membuka sesi media **baru**
+   ke hub baru (offer/answer biasa); leaf/sub-relay menerima penugasan baru
+   dari hub baru lewat HP.
+7. Bila tidak ada backup yang layak: HP kembali ke mesh (semua PC terhubung
+   menjadi target) — fallback Stage 2–3 dipertahankan.
+
+Konflik dua hub: bila HP menerima `role: hub` dari PC kedua yang masih
+terhubung, id terkecil menang; HP mengirim `error{TOPOLOGY_CONFLICT}` ke yang
+kalah, dan PC itu berhenti menjadi hub sampai toggle di config-nya diubah.
+
+### Yang teruji otomatis
+
+- `media_server/test/hub_election_test.dart` (26 test): parse/normalize
+  `HubEndpoint` (termasuk penolakan IPv6/skema), determinisme
+  `resolveHubConflict`/`hubConflict`, monitor heartbeat (belum ada sampel,
+  batas 1,5 s, perpanjangan sampel, `start`/`reset`), konstanta waktu
+  konsisten, `failoverTarget` (backup terhubung / tanpa backup / backup =
+  hub / backup tak terhubung), `isSelfHubId`, `announcedBackupId`,
+  `nodeIdsFor`.
+- `media_remote/test/hub_selector_test.dart` (+10 test): heartbeat dari hub
+  aktif dicatat, heartbeat dari PC lain diabaikan, hub Stage 3 (tanpa
+  heartbeat) tidak di-failover, heartbeat belum kedaluwarsa tetap di hub,
+  3 heartbeat hilang tanpa backup → mesh, backup tak terhubung → mesh, hub
+  baru menggantikan hub lama yang sudah putus, `backupId` disimpan.
+- Kedua `protocol_test.dart` (+3 test masing-masing): round-trip `backupId`,
+  field tidak dikirim bila null, tipe salah ditolak.
+
+### Penyimpangan dari rencana (disengaja)
+
+1. **Re-offer memakai sesi media baru, bukan ICE restart.** Sesi ke hub lama
+   sudah tidak bisa dipakai setelah hub berganti; ICE restart hanya untuk
+   gangguan jaringan pada hub yang sama. Rencana menyebut ICE restart — itu
+   tidak berlaku untuk pergantian hub.
+2. **Backup dipilih manual** (`relayBackupHubId`), belum election dinamis.
+   `hub_elect` tetap direservasi dan `loadPct` selalu 0 karena belum ada
+   pengukuran beban; angka palsu lebih berbahaya daripada 0 yang jujur.
+3. **`graceDeadlineMs` selalu 0 dan belum dipakai penerima.** Hub lama sudah
+   mati saat failover; field dipertahankan untuk kompatibilitas.
+4. **Deteksi memakai waktu dinding, bukan `seq`.** `seq` disimpan untuk
+   diagnostik; jam yang dipakai hanya selisih waktu lokal HP, bukan jam hub.
+5. **Hub lama yang hidup kembali bisa merebut peran.** Aturan id terkecil
+   berlaku juga setelah failover: bila PC hub lama menyala lagi dan id-nya
+   lebih kecil, HP berpindah kembali dan backup diminta berhenti. Konsisten
+   lintas HP, tetapi menambah satu kali pergantian. Operator sebaiknya
+   mematikan toggle hub di PC lama.
+6. **Alias identitas belum sepenuhnya selesai.** `backupId`/`winnerHubId`
+   dicocokkan lewat `HubEndpoint.normalize` dan `serverName`; PC yang hanya
+   dikenal lewat IP sementara backup ditulis sebagai hostname mDNS (atau
+   sebaliknya) bisa gagal dicocokkan → HP kembali ke mesh.
+7. **`TOPOLOGY_CONFLICT` dipercaya dari HP mana pun yang sudah terautentikasi.**
+   Tidak ada tanda tangan/konsensus; di LAN tepercaya (PIN + token) ini
+   diterima, dan setiap pesan dicatat di Log dengan `deviceId`. Konsekuensinya
+   HP yang rusak/berniat jahat bisa memaksa hub berhenti (`standDown`) sampai
+   toggle diubah operator.
+
+### Yang **TIDAK** teruji (jangan diklaim lulus)
+
+| Butir | Alasan |
+|---|---|
+| Kill proses hub saat streaming → semua leaf tampil lagi < 3 s | butuh 2–3 PC nyata + pengukuran wall-clock; belum pernah dijalankan |
+| Promosi backup nyata (`hub_failover` → `promoteToHub` → broadcast) | nol test runtime; hanya helper murni dan state HP yang diuji |
+| Re-parent leaf/sub-relay ke hub baru setelah failover | butuh tree fisik + media nyata |
+| Video tetap mengalir setelah failover (sesi media baru) | `addTrack` track hasil `onTrack` masih risiko native (lihat §11) |
+| Dua hub nyata → `TOPOLOGY_CONFLICT` dan `standDown` | butuh 2 PC dengan toggle hub menyala; unit test hanya menguji aturan pemilihan |
+| `hub_heartbeat` 500 ms pada 100 PC | belum diukur; interval diuji sebagai konstanta |
+| Field "Backup hub" di UI | belum dijalankan di aplikasi; analyze bersih |
+| Alias mDNS vs IP untuk `backupId` | butuh dua mesin dengan nama host berbeda |
+

@@ -1,4 +1,15 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:nsvc_shared/nsvc_shared.dart'
+    show
+        HubEndpoint,
+        HubHeartbeatMonitor,
+        failoverTarget,
+        hubConflict,
+        kHubFailoverGraceMs,
+        kHubWatchdogInterval,
+        resolveHubConflict;
 
 import '../../core/logger/app_logger.dart';
 import '../../core/protocol/protocol.dart';
@@ -8,7 +19,11 @@ import '../signaling/server_connection.dart';
 
 /// Peran relay yang diketahui HP dari `topology_update` server.
 class HubSelection {
-  const HubSelection({this.hubServerId, this.childIds = const []});
+  const HubSelection({
+    this.hubServerId,
+    this.childIds = const [],
+    this.backupHubId,
+  });
 
   /// `host:port` PC yang menyatakan dirinya hub (mis. `192.168.1.10:45678`).
   ///
@@ -21,6 +36,12 @@ class HubSelection {
   /// ke anak-anak ini.
   final List<String> childIds;
 
+  /// `host:port` backup hub seperti diumumkan hub (`topology_update.backupId`).
+  ///
+  /// Aliasnya bisa berbeda dari `serverId` yang dikenal HP; pencocokan
+  /// dilakukan saat failover (`HubEndpoint.normalize`).
+  final String? backupHubId;
+
   bool get relayActive => hubServerId != null;
 
   /// Kembali ke mesh (relay dimatikan hub).
@@ -28,7 +49,8 @@ class HubSelection {
 
   @override
   String toString() =>
-      'HubSelection(hub: $hubServerId, children: ${childIds.length})';
+      'HubSelection(hub: $hubServerId, children: ${childIds.length}, '
+      'backup: ${backupHubId ?? '-'})';
 }
 
 /// Server yang harus dibuka sesi medianya.
@@ -78,6 +100,17 @@ class HubSelector extends Notifier<HubSelection> {
   /// Sumber kandidat leaf terakhir yang dikirim ke hub (hindari spam).
   String? _lastCandidates;
 
+  /// Monitor heartbeat hub (Stage 4). Hanya menerima sinyal dari hub aktif;
+  /// hub versi lama yang belum mengirim heartbeat tidak pernah dianggap mati
+  /// karena diam.
+  final HubHeartbeatMonitor _heartbeat = HubHeartbeatMonitor();
+
+  /// Watchdog failover; dibuat saat heartbeat pertama diterima.
+  Timer? _watchdog;
+
+  /// Cegah failover ganda dari watchdog + perubahan koneksi bersamaan.
+  bool _failingOver = false;
+
   /// Disimpan saat build supaya `onDispose` tidak memanggil `ref.read`
   /// (Riverpod melarangnya di dalam life-cycle).
   late ConnectionManager _mgr;
@@ -108,6 +141,15 @@ class HubSelector extends Notifier<HubSelection> {
 
   bool get relayActive => state.relayActive;
 
+  /// Sudah ada `hub_heartbeat` masuk untuk hub aktif (Stage 4).
+  ///
+  /// False berarti hub belum/tidak mengirim heartbeat (versi Stage 3) —
+  /// watchdog tidak boleh menganggapnya mati.
+  bool get hubHeartbeatSeen => _heartbeat.hasSignal;
+
+  /// Waktu heartbeat hub terakhir (null bila belum pernah).
+  DateTime? get lastHubHeartbeat => _heartbeat.lastSeen;
+
   /// PC lain yang terhubung ke HP (kandidat leaf untuk hub).
   List<String> get peerIds {
     final ids = [
@@ -127,6 +169,7 @@ class HubSelector extends Notifier<HubSelection> {
     conn.on(MessageType.relayOffer, (m) => forwardRelay(id, m));
     conn.on(MessageType.relayAnswer, (m) => forwardRelay(id, m));
     conn.on(MessageType.relayIce, (m) => forwardRelay(id, m));
+    conn.on(MessageType.hubHeartbeat, (m) => onHubHeartbeat(id, m));
   }
 
   void _attachToExisting() {
@@ -147,14 +190,28 @@ class HubSelector extends Notifier<HubSelection> {
       if (conn != null) _attach(conn);
     }
 
-    // Hub putus (entri koneksi tetap ada, hanya phase-nya berubah) → kembali
-    // ke mesh supaya stream tetap sampai ke PC lain yang masih terhubung.
+    // Hub putus (entri koneksi tetap ada, hanya phase-nya berubah).
+    //
+    // Stage 4: bila hub sudah pernah mengirim heartbeat dan backup sudah
+    // diumumkan, tunggu watchdog heartbeat — socket bisa putus sesaat tanpa
+    // hub benar-benar mati, dan promosi backup memutus semua sesi media.
+    // Hub versi Stage 3 (tanpa heartbeat) langsung kembali ke mesh seperti
+    // sebelumnya.
     final hubId = state.hubServerId;
     if (hubId != null &&
         next.connections[hubId]?.phase != ConnectionPhase.connected) {
-      _log.warn(LogSource.webrtc, 'hub $hubId terputus, kembali ke mesh');
-      state = HubSelection.inactive;
-      _lastCandidates = null;
+      final canFailover =
+          _heartbeat.hasSignal && _resolveServerId(state.backupHubId) != null;
+      if (canFailover) {
+        _log.warn(
+          LogSource.webrtc,
+          'hub $hubId terputus — menunggu batas heartbeat sebelum failover',
+        );
+        checkHeartbeatTimeout();
+      } else {
+        _log.warn(LogSource.webrtc, 'hub $hubId terputus, kembali ke mesh');
+        _setInactive();
+      }
     }
 
     // Set PC berubah → beri tahu hub kandidat leaf yang baru.
@@ -162,11 +219,14 @@ class HubSelector extends Notifier<HubSelection> {
   }
 
   void _detachAll() {
+    _stopWatchdog();
+    _heartbeat.reset();
     for (final conn in _mgr.activeConnections) {
       conn.removeHandler(MessageType.topologyUpdate);
       conn.removeHandler(MessageType.relayOffer);
       conn.removeHandler(MessageType.relayAnswer);
       conn.removeHandler(MessageType.relayIce);
+      conn.removeHandler(MessageType.hubHeartbeat);
     }
   }
 
@@ -193,10 +253,36 @@ class HubSelector extends Notifier<HubSelection> {
         .toList();
 
     if (role == RelayRole.hub) {
-      final changed = state.hubServerId != serverId;
+      final current = state.hubServerId;
+      if (current != null && current != serverId) {
+        // Dua PC mengaku hub pada saat yang sama. Bila hub lama masih
+        // terhubung, pilih deterministik (id terkecil) dan beri tahu yang
+        // kalah lewat `error{TOPOLOGY_CONFLICT}` supaya ia berhenti menjadi
+        // hub. Hub lama yang sudah putus tidak dianggap saingan: promosi
+        // backup memang menghasilkan hub baru.
+        final alive = _mgr.connection(current)?.isConnected ?? false;
+        if (alive) {
+          _resolveConflict(current: current, candidate: serverId);
+          if (resolveHubConflict([current, serverId]) != serverId) return;
+        }
+      }
+
+      final backup = msg.str('backupId');
+      final children = childIds ?? const <String>[];
+      final changed = current != serverId;
+      if (!changed &&
+          backup == state.backupHubId &&
+          _sameIds(children, state.childIds)) {
+        return;
+      }
+      if (changed) {
+        _heartbeat.start(serverId);
+        _stopWatchdog();
+      }
       state = HubSelection(
         hubServerId: serverId,
-        childIds: childIds ?? const [],
+        childIds: children,
+        backupHubId: backup,
       );
       if (changed) {
         _log.info(LogSource.webrtc, 'hub terdeteksi: $serverId');
@@ -210,9 +296,42 @@ class HubSelector extends Notifier<HubSelection> {
         LogSource.webrtc,
         'relay dimatikan oleh $serverId, kembali ke mesh',
       );
-      state = HubSelection.inactive;
-      _lastCandidates = null;
+      _setInactive();
     }
+  }
+
+  /// Id terkecil menang; yang kalah diminta berhenti menjadi hub.
+  void _resolveConflict({required String current, required String candidate}) {
+    final pair = hubConflict(current: current, candidate: candidate);
+    if (pair == null) return;
+    final winner = pair.winner;
+    final loser = pair.loser;
+    _log.warn(
+      LogSource.webrtc,
+      'dua hub aktif ($current vs $candidate) — $winner menang',
+    );
+    final sent = _mgr.sendTo(
+      loser,
+      SignalMessage.error(
+        code: ErrorCode.topologyConflict,
+        message: 'dua hub aktif; $winner menang',
+        extra: {'winnerHubId': winner, 'loserHubId': loser},
+      ),
+    );
+    if (!sent) {
+      _log.warn(
+        LogSource.webrtc,
+        'tidak bisa mengirim TOPOLOGY_CONFLICT ke $loser',
+      );
+    }
+  }
+
+  static bool _sameIds(List<String> a, List<String> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
   }
 
   /// Kirim daftar PC lain ke hub supaya hub tahu siapa yang bisa di-fan-out.
@@ -244,6 +363,152 @@ class HubSelector extends Notifier<HubSelection> {
       LogSource.webrtc,
       'kandidat leaf dikirim ke hub $hubId: ${peers.length} PC',
     );
+  }
+
+  // -------------------------------------------------------------------------
+  // Failover hub (Stage 4)
+  // -------------------------------------------------------------------------
+
+  /// Catat `hub_heartbeat` dari hub yang sedang dipakai HP.
+  ///
+  /// Heartbeat dari PC lain (mis. backup yang belum dipromosikan) diabaikan:
+  /// hanya hub aktif yang boleh menentukan hidup/matinya relay.
+  void onHubHeartbeat(String serverId, SignalMessage msg) {
+    final hubId = state.hubServerId;
+    if (hubId == null || hubId != serverId) return;
+    _heartbeat.record(
+      hubId: msg.str('hubId') ?? serverId,
+      seq: msg.integer('seq') ?? 0,
+      at: DateTime.now(),
+    );
+    _watchdog ??= Timer.periodic(kHubWatchdogInterval, (_) {
+      checkHeartbeatTimeout();
+    });
+  }
+
+  /// Failover bila heartbeat hub sudah kedaluwarsa.
+  ///
+  /// Tidak melakukan apa pun sebelum heartbeat pertama masuk: hub versi
+  /// Stage 3 tidak mengirim `hub_heartbeat`, dan diam bukan bukti mati.
+  void checkHeartbeatTimeout({DateTime? now}) {
+    if (state.hubServerId == null || _failingOver) return;
+    if (!_heartbeat.hasSignal) return;
+    if (!_heartbeat.expired(now ?? DateTime.now())) return;
+    _failover();
+  }
+
+  /// Promosikan backup yang di-pin operator, atau kembali ke mesh.
+  ///
+  /// Backup hanya dipromosikan bila PC itu benar-benar terhubung ke HP ini —
+  /// `hub_failover` yang dikirim ke alamat tak terjangkau hanya akan membuat
+  /// HP menunggu hub yang tidak pernah hidup.
+  void _failover() {
+    _failingOver = true;
+    try {
+      final oldHub = state.hubServerId;
+      final backupRaw = state.backupHubId;
+      final connected = [
+        for (final c in _mgr.activeConnections)
+          if (c.isConnected) c.serverId,
+      ];
+      final backup = _resolveServerId(backupRaw);
+      final target = failoverTarget(
+        backupId: backup,
+        currentHubId: oldHub,
+        connected: connected,
+      );
+      _stopWatchdog();
+      _heartbeat.reset();
+
+      if (target == null) {
+        _log.warn(
+          LogSource.webrtc,
+          'hub $oldHub berhenti mengirim heartbeat — '
+          '${backupRaw == null ? 'tanpa backup' : 'backup $backupRaw tidak terhubung'}'
+          ', kembali ke mesh',
+        );
+        _setInactive();
+        return;
+      }
+
+      final conn = _mgr.connection(target);
+      if (conn == null) {
+        _setInactive();
+        return;
+      }
+      final sent = _mgr.sendTo(
+        target,
+        SignalMessage.hubFailover(
+          newHubId: target,
+          newHubHost: conn.host,
+          newHubPort: conn.port,
+          graceDeadlineMs: kHubFailoverGraceMs,
+        ),
+      );
+      if (!sent) {
+        _log.warn(
+          LogSource.webrtc,
+          'gagal meminta $target menjadi hub, kembali ke mesh',
+        );
+        _setInactive();
+        return;
+      }
+
+      _log.warn(
+        LogSource.webrtc,
+        'hub $oldHub mati — backup $target dipromosikan',
+      );
+      // Backup tetap dipertahankan sampai hub baru mengumumkan miliknya
+      // sendiri lewat `topology_update.backupId`.
+      state = HubSelection(hubServerId: target, backupHubId: backupRaw);
+      _lastCandidates = null;
+      _publishLeafCandidates();
+    } finally {
+      _failingOver = false;
+    }
+  }
+
+  /// Kembali ke mesh: semua PC yang terhubung jadi target sesi media.
+  void _setInactive() {
+    _stopWatchdog();
+    _heartbeat.reset();
+    _lastCandidates = null;
+    if (state.hubServerId == null) return;
+    state = HubSelection.inactive;
+  }
+
+  void _stopWatchdog() {
+    _watchdog?.cancel();
+    _watchdog = null;
+  }
+
+  /// Petakan alias `host:port` (dari config hub / `topology_update.backupId`)
+  /// ke `serverId` yang dikenal HP.
+  ///
+  /// Server bisa menyebut dirinya lewat IP sedangkan HP menghubunginya lewat
+  /// hostname mDNS (atau sebaliknya), jadi pencocokan memakai
+  /// [HubEndpoint.normalize] dan nama server yang dilaporkan di `server_info`.
+  String? _resolveServerId(String? raw) {
+    if (raw == null) return null;
+    final text = raw.trim();
+    if (text.isEmpty) return null;
+    final ids = [for (final c in _mgr.activeConnections) c.serverId];
+    if (ids.contains(text)) return text;
+    final needle = HubEndpoint.normalize(text);
+    for (final id in ids) {
+      if (HubEndpoint.normalize(id) == needle) return id;
+    }
+    final parsed = HubEndpoint.parse(text);
+    if (parsed != null) {
+      final host = HubEndpoint.normalize(parsed.host);
+      for (final conn in _mgr.activeConnections) {
+        final name = conn.serverName;
+        if (name == null || name.isEmpty) continue;
+        if (conn.port != parsed.port) continue;
+        if (HubEndpoint.normalize(name) == host) return conn.serverId;
+      }
+    }
+    return null;
   }
 
   // -------------------------------------------------------------------------

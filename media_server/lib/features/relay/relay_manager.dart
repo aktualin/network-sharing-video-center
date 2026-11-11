@@ -10,6 +10,7 @@ import '../../core/network/ws_connection.dart';
 import '../../core/protocol/protocol.dart';
 import '../webrtc/ice_filter.dart';
 import '../webrtc/media_source.dart';
+import 'hub_election.dart';
 import 'relay_identity.dart';
 import 'relay_topology.dart';
 import 'topology_builder.dart';
@@ -87,6 +88,25 @@ class RelayManager {
   bool _attached = false;
   String? _selfId;
 
+  /// Dipromosikan HP lewat `hub_failover` (runtime, config tidak berubah).
+  bool _forcedHub = false;
+
+  /// Kalah `TOPOLOGY_CONFLICT`: berhenti menjadi hub sampai toggle config
+  /// diubah operator. Mencegah dua hub melayani tree yang sama.
+  bool _suppressedHub = false;
+
+  /// Nilai toggle config terakhir — untuk tahu kapan operator benar-benar
+  /// mengubah peran (bukan sekadar menyimpan setting lain).
+  bool? _lastConfigHub;
+
+  /// Timer `hub_heartbeat` (Stage 4). Hanya hidup di hub.
+  Timer? _heartbeatTimer;
+  int _heartbeatSeq = 0;
+
+  /// Dipanggil saat PC ini **menjadi** hub (config atau failover), supaya
+  /// `RelayLeaf` menutup link masuk yang sudah tidak relevan.
+  final List<void Function()> onBecameHub = [];
+
   /// Serialisasi `_syncLinks`: dua pemanggil bersamaan tidak boleh membuat
   /// dua link untuk anak yang sama.
   Future<void> _syncChain = Future<void>.value();
@@ -97,7 +117,21 @@ class RelayManager {
   AppLogger get _log => ref.read(loggerProvider.notifier);
   SignalingHub get _hub => ref.read(signalingHubProvider);
 
-  bool get isHub => ref.read(configValueProvider).relayHubEnabled;
+  bool get isHub => !_suppressedHub && (isConfigHub || _forcedHub);
+
+  /// Peran dari config (tanpa promosi runtime). UI membandingkan toggle
+  /// dengan nilai ini, bukan [isHub], supaya hub hasil failover tidak
+  /// dilaporkan sebagai "perlu Simpan".
+  bool get isConfigHub => ref.read(configValueProvider).relayHubEnabled;
+
+  /// Hub karena dipromosikan HP (`hub_failover`), bukan dari config.
+  bool get isPromotedHub => _forcedHub && !_suppressedHub;
+
+  /// Berhenti menjadi hub karena kalah konflik dengan hub lain.
+  bool get isSuppressedHub => _suppressedHub;
+
+  /// `host:port` backup yang diumumkan ke HP (Stage 4).
+  String? get backupHubId => ref.read(configValueProvider).relayBackupHubId;
 
   /// Batas anak per node (dulu "maks PC leaf"; di Stage 3 jadi fan-out).
   int get maxLeaves => ref.read(configValueProvider).maxRelayLeaves;
@@ -138,6 +172,10 @@ class RelayManager {
     _hub.registerHandler(MessageType.relayAnswer, _onAnswer);
     _hub.registerHandler(MessageType.relayIce, _onIce);
     _hub.registerHandler(MessageType.topologyUpdate, _onTopology);
+    // Failover (Stage 4): HP mempromosikan backup lewat `hub_failover`, dan
+    // memberi tahu hub yang kalah lewat `error{TOPOLOGY_CONFLICT}`.
+    _hub.registerHandler(MessageType.hubFailover, _onHubFailover);
+    _hub.registerHandler(MessageType.error, _onError);
     _hub.onDisconnected.add(_onDeviceDisconnected);
     _hub.onAuthenticated.add(_onAuthenticated);
   }
@@ -159,11 +197,14 @@ class RelayManager {
   Future<void> start() async {
     attach();
     _selfId = null;
+    _lastConfigHub = isConfigHub;
     // Server di-restart saat HP sudah share: jangan menunggu stream baru.
     _adoptLiveSource();
     if (isHub) {
       await _rebuildTopology();
+      _startHeartbeat();
     } else {
+      _stopHeartbeat();
       await _broadcastRole(RelayRole.none);
     }
   }
@@ -177,7 +218,17 @@ class RelayManager {
     attach();
     _selfId = null;
     _failed.clear();
+    // Hanya perubahan toggle yang membatalkan status "kalah konflik" /
+    // promosi runtime; menyimpan setting lain tidak boleh menghidupkan
+    // kembali dua hub.
+    final cfgHub = isConfigHub;
+    if (_lastConfigHub != cfgHub) {
+      _forcedHub = false;
+      _suppressedHub = false;
+    }
+    _lastConfigHub = cfgHub;
     if (!isHub) {
+      _stopHeartbeat();
       await _closeAllLinks();
       _reports.clear();
       _reportSignatures.clear();
@@ -199,6 +250,163 @@ class RelayManager {
     // Toggle dinyalakan saat HP sudah share → langsung pakai sumber yang ada.
     _adoptLiveSource();
     await _rebuildTopology();
+    _startHeartbeat();
+  }
+
+  // -------------------------------------------------------------------------
+  // Failover hub (Stage 4)
+  // -------------------------------------------------------------------------
+
+  /// Mulai mengirim `hub_heartbeat` tiap 500 ms (hanya di hub).
+  void _startHeartbeat() {
+    _heartbeatTimer?.cancel();
+    _heartbeatTimer = null;
+    _heartbeatSeq = 0;
+    if (!isHub) return;
+    _heartbeatTimer = Timer.periodic(
+      kHubHeartbeatInterval,
+      (_) => unawaited(_sendHeartbeat()),
+    );
+    _log.info(
+      LogSource.webrtc,
+      'heartbeat hub aktif tiap ${kHubHeartbeatInterval.inMilliseconds} ms',
+    );
+  }
+
+  void _stopHeartbeat() {
+    if (_heartbeatTimer == null) return;
+    _heartbeatTimer!.cancel();
+    _heartbeatTimer = null;
+    _log.info(LogSource.webrtc, 'heartbeat hub berhenti');
+  }
+
+  Future<void> _sendHeartbeat() async {
+    if (!isHub) {
+      _stopHeartbeat();
+      return;
+    }
+    final self = await _selfIdOrNull();
+    if (self == null || self.isEmpty) return;
+    _hub.broadcast(
+      SignalMessage.hubHeartbeat(
+        hubId: self,
+        seq: ++_heartbeatSeq,
+        loadPct: hubLoadPct(),
+      ),
+    );
+  }
+
+  /// Beban hub untuk `hub_heartbeat.loadPct`.
+  ///
+  /// Selalu 0 sampai ada pengukuran nyata (CPU/RAM) — election dinamis
+  /// berbasis `loadPct` belum diimplementasikan (gap Stage 4). Angka palsu
+  /// lebih berbahaya daripada 0 yang jujur.
+  double hubLoadPct() => 0;
+
+  /// Promote runtime: PC ini menjadi hub karena diminta HP lewat
+  /// `hub_failover`. Tidak mengubah config — setelah restart ia kembali
+  /// mengikuti config (`relayHubEnabled`).
+  Future<void> promoteToHub({String? reason}) async {
+    if (isHub) return;
+    _forcedHub = true;
+    _suppressedHub = false;
+    _log.warn(
+      LogSource.webrtc,
+      'PC ini dipromosikan menjadi hub'
+      '${reason == null ? '' : ' ($reason)'}',
+    );
+    _notifyBecameHub();
+    _stopHeartbeat();
+    await _closeAllLinks();
+    _reports.clear();
+    _reportSignatures.clear();
+    _failed.clear();
+    _topology = null;
+    _selfNode = null;
+    _assignment = null;
+    // Sumber relay dari hub lama tidak bisa dipakai lagi setelah promosi;
+    // stream HP akan datang lewat sesi media baru ke PC ini.
+    _source = null;
+    _selfId = null;
+    ref.read(relayTopologyProvider.notifier).clear();
+    _adoptLiveSource();
+    await _rebuildTopology();
+    _startHeartbeat();
+  }
+
+  /// Berhenti menjadi hub karena kalah konflik (`TOPOLOGY_CONFLICT`).
+  ///
+  /// Node tetap hidup sebagai leaf: penugasan dari hub pemenang akan datang
+  /// lewat HP seperti node lain.
+  Future<void> standDown({String? winnerHubId}) async {
+    if (!isHub && _suppressedHub) return;
+    _suppressedHub = true;
+    _forcedHub = false;
+    _stopHeartbeat();
+    await _closeAllLinks();
+    _reports.clear();
+    _reportSignatures.clear();
+    _failed.clear();
+    _topology = null;
+    _selfNode = null;
+    _assignment = null;
+    ref.read(relayTopologyProvider.notifier).clear();
+    _log.warn(
+      LogSource.webrtc,
+      'berhenti menjadi hub — hub lain menang '
+      '(${winnerHubId ?? 'tanpa id'})',
+    );
+    await _broadcastRole(RelayRole.none);
+  }
+
+  Future<void> _onHubFailover(WsConnection conn, SignalMessage msg) async {
+    final newHubId = msg.str('newHubId');
+    if (newHubId == null || newHubId.isEmpty) return;
+    // Sudah hub → tidak perlu dipromosikan (mungkin ini hub lama yang masih
+    // hidup; konflik peran diselesaikan lewat TOPOLOGY_CONFLICT).
+    if (isHub) return;
+    final selfIds = await selfNodeIds(ref);
+    if (!isSelfHubId(newHubId, selfIds)) return;
+    _log.info(
+      LogSource.webrtc,
+      'hub_failover dari HP: diminta menjadi hub',
+      deviceId: conn.deviceId,
+    );
+    await promoteToHub(reason: 'hub_failover dari HP');
+  }
+
+  Future<void> _onError(WsConnection conn, SignalMessage msg) async {
+    if (ErrorCode.fromWire(msg.str('code')) != ErrorCode.topologyConflict) {
+      return;
+    }
+    final winner = msg.str('winnerHubId');
+    if (winner == null || winner.isEmpty) return;
+    final selfIds = await selfNodeIds(ref);
+    if (isSelfHubId(winner, selfIds)) {
+      _log.info(
+        LogSource.webrtc,
+        'konflik topologi: PC ini pemenang ($winner)',
+        deviceId: conn.deviceId,
+      );
+      return;
+    }
+    if (!isHub) return;
+    _log.warn(
+      LogSource.webrtc,
+      'konflik topologi dilaporkan HP; pemenang $winner',
+      deviceId: conn.deviceId,
+    );
+    await standDown(winnerHubId: winner);
+  }
+
+  void _notifyBecameHub() {
+    for (final cb in onBecameHub.toList()) {
+      try {
+        cb();
+      } catch (e, st) {
+        _log.error(LogSource.webrtc, 'callback onBecameHub gagal: $e\n$st');
+      }
+    }
   }
 
   /// Ambil satu sumber live yang **sudah** ada sebagai sumber fan-out.
@@ -651,12 +859,23 @@ class RelayManager {
   Future<SignalMessage?> _roleMessage(RelayRole role) async {
     final hubId = await _selfIdOrNull();
     if (hubId == null || hubId.isEmpty) return null;
+    // Backup hanya diumumkan hub; leaf/sub-relay tidak punya tree untuk
+    // diambil alih. `selfNodeIds` mencakup IP + hostname + `.local`, jadi
+    // operator yang menulis alamat PC ini sendiri lewat nama host juga
+    // tertolak.
+    final backup = role == RelayRole.hub
+        ? announcedBackupId(
+            pinned: ref.read(configValueProvider).relayBackupHubId,
+            selfIds: await selfNodeIds(ref),
+          )
+        : null;
     return SignalMessage.topologyUpdate(
       hubId: hubId,
       role: role,
       childIds: role == RelayRole.hub ? childIds : const [],
       tier: 0,
       fanOutMax: fanOutMax,
+      backupId: backup,
     );
   }
 
@@ -712,6 +931,7 @@ class RelayManager {
 
   /// Tutup semua link (server berhenti).
   Future<void> closeAll() async {
+    _stopHeartbeat();
     await _closeAllLinks();
     _reports.clear();
     _reportSignatures.clear();
@@ -720,6 +940,9 @@ class RelayManager {
     _topology = null;
     _selfNode = null;
     _assignment = null;
+    _forcedHub = false;
+    _suppressedHub = false;
+    _lastConfigHub = null;
   }
 }
 

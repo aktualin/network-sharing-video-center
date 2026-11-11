@@ -395,7 +395,8 @@ class _IceServerRowState extends ConsumerState<_IceServerRow> {
   }
 }
 
-/// Peran relay PC ini (Stage 3: hub dipilih manual, tree dihitung hub).
+/// Peran relay PC ini (Stage 3: hub dipilih manual, tree dihitung hub;
+/// Stage 4: backup hub untuk failover).
 class _RelaySection extends ConsumerWidget {
   const _RelaySection({required this.draft, required this.onChanged});
 
@@ -414,6 +415,19 @@ class _RelaySection extends ConsumerWidget {
           onChanged: (v) => onChanged(draft.copyWith(relayHubEnabled: v)),
           content: const Text('Jadikan PC ini hub relay'),
         ),
+        if (draft.relayHubEnabled) ...[
+          const SizedBox(height: AppSpacing.s),
+          _BackupHubField(
+            value: draft.relayBackupHubId,
+            onChanged: (v) => onChanged(draft.copyWith(relayBackupHubId: v)),
+          ),
+          const Text(
+            'PC cadangan yang dipromosikan HP bila hub ini berhenti mengirim '
+            'heartbeat (3×500 ms). Kosong = HP kembali ke mesh. Backup juga '
+            'harus PC kedua yang menyala dan terhubung ke HP.',
+            style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+          ),
+        ],
         const SizedBox(height: AppSpacing.s),
         Text(
           'Fan-out maksimum per node: ${draft.maxRelayLeaves} PC',
@@ -449,10 +463,21 @@ class _RelaySection extends ConsumerWidget {
   }
 
   List<Widget> _status(WidgetRef ref, RelayManager hub, RelayLeaf leaf) {
-    if (draft.relayHubEnabled != hub.isHub) {
+    // Bandingkan toggle dengan peran **config**, bukan `isHub`: hub hasil
+    // promosi failover (Stage 4) tidak boleh dilaporkan sebagai "perlu Simpan".
+    if (draft.relayHubEnabled != hub.isConfigHub) {
       return const [
         Text(
           'Peran berubah setelah Simpan.',
+          style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+        ),
+      ];
+    }
+    if (hub.isSuppressedHub) {
+      return const [
+        Text(
+          'Berhenti menjadi hub: PC lain menang konflik topologi. '
+          'Ubah toggle lalu Simpan untuk mencoba lagi.',
           style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
         ),
       ];
@@ -463,8 +488,10 @@ class _RelaySection extends ConsumerWidget {
       return [
         Text(
           tree == null
-              ? 'Hub aktif — menunggu laporan HP.'
-              : 'Hub aktif — ${tree.pcCount} PC, kedalaman ${tree.depth}, '
+              ? 'Hub aktif${hub.isPromotedHub ? ' (hasil failover)' : ''} — '
+                    'menunggu laporan HP.'
+              : 'Hub aktif${hub.isPromotedHub ? ' (hasil failover)' : ''} — '
+                    '${tree.pcCount} PC, kedalaman ${tree.depth}, '
                     '${hub.linkCount} link, '
                     '${hub.pendingCandidates.length} kandidat menunggu.',
           style: const TextStyle(fontSize: 12),
@@ -472,6 +499,14 @@ class _RelaySection extends ConsumerWidget {
         if (children.isNotEmpty)
           Text(
             'Anak langsung: ${children.join(', ')}',
+            style: const TextStyle(
+              fontSize: 11,
+              color: AppColors.textSecondary,
+            ),
+          ),
+        if (hub.backupHubId != null)
+          Text(
+            'Backup hub: ${hub.backupHubId}',
             style: const TextStyle(
               fontSize: 11,
               color: AppColors.textSecondary,
@@ -520,6 +555,46 @@ class _RelaySection extends ConsumerWidget {
       ),
     ];
   }
+}
+
+/// Input `host:port` backup hub (Stage 4).
+///
+/// Controller dimiliki widget ini supaya kursor tidak melompat saat halaman
+/// induk rebuild setiap kali draft berubah.
+class _BackupHubField extends StatefulWidget {
+  const _BackupHubField({required this.value, required this.onChanged});
+
+  final String value;
+  final ValueChanged<String> onChanged;
+
+  @override
+  State<_BackupHubField> createState() => _BackupHubFieldState();
+}
+
+class _BackupHubFieldState extends State<_BackupHubField> {
+  late final _ctl = TextEditingController(text: widget.value);
+
+  @override
+  void didUpdateWidget(covariant _BackupHubField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.value != _ctl.text) _ctl.text = widget.value;
+  }
+
+  @override
+  void dispose() {
+    _ctl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => InfoLabel(
+    label: 'Backup hub (failover)',
+    child: TextBox(
+      controller: _ctl,
+      placeholder: '192.168.1.20:45678',
+      onChanged: widget.onChanged,
+    ),
+  );
 }
 
 class _QualitySection extends StatelessWidget {

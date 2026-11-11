@@ -10,7 +10,8 @@ Langkah eksekusi dan lembar hasil uji manual: [`12-manual-test-checklist.md`](12
 | Relay — tree (v3) | `test/topology_builder_test.dart` | BFS deterministik 1/8/20/21/50/100 PC; fan-out 16/20/25/4/1; kedalaman; tidak ada node > fan-out; HP penerus per edge; reflow; `unassigned` |
 | Relay — penugasan (v3) | `test/relay_topology_test.dart` | parsing `topology_update` beralamat valid/tidak; konsistensi role ↔ anak; `childOwners` wajib; dedupe + revision; clear |
 | Relay — keputusan lama (v3) | `test/relay_test.dart` | dedupe kandidat; `plannedLinks`; identitas `ip:port`/hostname; `sourceId` relay tetap terpecah `SourceId` |
-| Hub selection (remote, v3) | `media_remote/test/hub_selector_test.dart` | target sesi mesh vs hub; penerusan `to`; penugasan beralamat tidak mengubah hub HP |
+| Hub failover (v3.4) | `test/hub_election_test.dart` | `HubEndpoint` parse/normalize (tolak IPv6/skema); pemenang konflik deterministik (`resolveHubConflict`/`hubConflict`); monitor heartbeat (tanpa sampel, batas 1,5 s, perpanjangan, reset); `failoverTarget`; `isSelfHubId`/`announcedBackupId`/`nodeIdsFor` |
+| Hub selection (remote, v3) | `media_remote/test/hub_selector_test.dart` | target sesi mesh vs hub; penerusan `to`; penugasan beralamat tidak mengubah hub HP; heartbeat hanya dari hub aktif; hub Stage 3 tidak di-failover; 3 heartbeat hilang → backup/mesh; `backupId` disimpan |
 | Signaling state machine (remote) | `test/signaling_client_test.dart` | mock WS: connect→hello→ack; PIN salah→error→closed; reconnect backoff 1/2/5/10; pong dibalas < 50 ms |
 | SignalingHub (server) | `test/signaling_hub_test.dart` | pesan sebelum hello ditolak; role source kirim stage_command → FORBIDDEN; blocked device ditolak; PIN brute-force lockout |
 | DeviceRegistry | `test/device_registry_test.dart` | RTT moving average 5 sampel; offline setelah 3 ping; riwayat 60 s terpotong |
