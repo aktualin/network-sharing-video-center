@@ -1,5 +1,5 @@
 fase,metrik,nilai
 failover,backupId,192.168.2.1:47200
-failover,failoverRequestMs,1600
-failover,backupPromotedMs,1604
+failover,failoverRequestMs,1401
+failover,backupPromotedMs,1403
 failover,promoted,true

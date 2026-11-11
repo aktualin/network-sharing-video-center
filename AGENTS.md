@@ -43,8 +43,8 @@ flutter test test/protocol_test.dart -j 1              # -j 1 avoids port-test f
 
 ### Current test state at HEAD — read this before assuming green
 
-- `media_remote`: **258 pass, 0 fail.**
-- `media_server`: **362 pass, 0 fail** (verified 2026-11-11, NSVC v3 Stage 5).
+- `media_remote`: **278 pass, 0 fail.**
+- `media_server`: **435 pass, 0 fail** (verified 2026-11-12, NSVC v3 Stage 8).
   Earlier baselines of 160/212 were from v2; the v3 stages (Stage 1 protocol
   bump — `protocolVersion` 1 → 2, `RelayRole`, hub/relay messages — then
   Stages 2–5: hub, tree, failover, chain upload) added the rest. The four

@@ -63,7 +63,12 @@ class _ChildLink {
 /// melewati encoder** (lihat `docs/13-scale-100-design.md` §2.2). Yang
 /// dihemat adalah encoder di HP, bukan di hub/sub-relay.
 class RelayManager {
-  RelayManager(this.ref);
+  RelayManager(this.ref) {
+    _pump = RelayChunkPump(
+      desiredProvider: _desiredChildIds,
+      onChunk: _handleChunk,
+    );
+  }
 
   final Ref ref;
   final Map<String, _ChildLink> _links = {};
@@ -81,14 +86,12 @@ class RelayManager {
   /// (mencegah loop buat-gagal-buat).
   final Set<String> _failed = {};
 
-  /// Antrean fan-out chunked (lihat `relay_fanout.dart`).
+  /// Pemompa fan-out chunked (lihat `relay_fanout.dart`).
   ///
   /// Anak dilayani per chunk supaya CPU/uplink hub naik bertahap dan SDP/ICE
-  /// tidak menumpuk lewat satu HP.
-  final RelayFanout _fanout = RelayFanout();
-
-  /// Timer jeda antar chunk fan-out.
-  Timer? _fanoutTimer;
+  /// tidak menumpuk lewat satu HP. Pemompa yang dipakai di sini **juga**
+  /// yang diuji unit (`relay_fanout_pacing_test.dart`).
+  late final RelayChunkPump _pump;
 
   /// Tree lengkap — hanya diisi di hub.
   RelayTopology? _topology;
@@ -170,8 +173,8 @@ class RelayManager {
 
   /// Cuplikan state fan-out (observability).
   RelayFanoutState get fanoutState {
-    _fanout.policy = fanoutPolicy;
-    return _fanout.state;
+    _pump.policy = fanoutPolicy;
+    return _pump.fanout.state;
   }
 
   int get fanOutMax => maxLeaves;
@@ -738,35 +741,52 @@ class RelayManager {
         continue;
       }
       _links.remove(id);
-      _fanout.release(id);
+      _pump.fanout.release(id);
       await link.close();
       _log.info(LogSource.webrtc, 'link relay ke $id ditutup');
     }
 
     final source = _source;
     if (source == null || desired.isEmpty) {
-      _fanout.setDesired(const []);
-      _cancelFanoutTimer();
+      _pump.stop();
       return;
     }
-    final self = await _selfIdOrNull();
-    final missing = <String>[
-      for (final id in desired)
+    _pump.policy = fanoutPolicy;
+    // Pemompa mengambil satu chunk dan menjadwalkan chunk berikutnya
+    // (jeda `chunkInterval`) bila antrean masih ada.
+    await _pump.pump();
+  }
+
+  /// Daftar anak yang harus dilayani (dipakai pemompa tiap chunk).
+  ///
+  /// Anak yang link-nya sudah ada **tidak** diantrekan ulang; anak yang
+  /// gagal sebelumnya juga tidak (lihat `_failed`).
+  List<String> _desiredChildIds() {
+    return [
+      for (final id in childIds)
         if (!_links.containsKey(id) && !_failed.contains(id)) id,
     ];
-    _fanout.policy = fanoutPolicy;
-    _fanout.setDesired(missing);
-    await _admitChunk(source, self);
-    _scheduleNextChunk();
   }
 
   /// Layani satu chunk anak (maks `chunkSize` PC per chunk).
-  Future<void> _admitChunk(MediaSource source, String? self) async {
-    final chunk = _fanout.takeNextChunk();
-    if (chunk == null) return;
+  Future<void> _handleChunk(List<String> chunk) async {
+    final source = _source;
+    if (source == null) {
+      for (final id in chunk) {
+        _pump.fanout.release(id);
+      }
+      return;
+    }
+    final self = await _selfIdOrNull();
     for (final id in chunk) {
+      // Topologi bisa berubah selagi chunk menunggu — pastikan anak ini
+      // masih diminta sebagai anak relay.
+      if (!childIds.contains(id)) {
+        _pump.fanout.release(id);
+        continue;
+      }
       if (_links.containsKey(id)) {
-        _fanout.markAdmitted(id);
+        _pump.fanout.markAdmitted(id);
         continue;
       }
       final owner = childOwners[id];
@@ -775,37 +795,23 @@ class RelayManager {
           LogSource.webrtc,
           'anak $id tidak punya HP penerus — link dilewati',
         );
-        _fanout.markFailed(id);
+        _pump.fanout.markFailed(id);
         continue;
       }
       try {
         final link = await _createLink(id, owner, source, self);
         _links[id] = link;
-        _fanout.markAdmitted(id);
+        _pump.fanout.markAdmitted(id);
       } catch (e, st) {
         _failed.add(id);
-        _fanout.markFailed(id);
+        _pump.fanout.markFailed(id);
         _log.error(
           LogSource.webrtc,
           'gagal membuat link relay ke $id: $e\n$st',
         );
       }
     }
-    _log.info(LogSource.webrtc, 'chunk fan-out: ${_fanout.state}');
-  }
-
-  /// Jadwalkan chunk berikutnya (bila antrean masih ada).
-  void _scheduleNextChunk() {
-    _cancelFanoutTimer();
-    if (_fanout.isComplete) return;
-    _fanoutTimer = Timer(fanoutPolicy.chunkInterval, () {
-      unawaited(_syncLinks());
-    });
-  }
-
-  void _cancelFanoutTimer() {
-    _fanoutTimer?.cancel();
-    _fanoutTimer = null;
+    _log.info(LogSource.webrtc, 'chunk fan-out: ${_pump.fanout.state}');
   }
 
   Future<_ChildLink> _createLink(
@@ -889,14 +895,19 @@ class RelayManager {
     final link = _links.remove(childId);
     if (failed) {
       _failed.add(childId);
-      _fanout.markFailed(childId);
+      _pump.fanout.markFailed(childId);
     } else {
       // Bukan kegagalan: anak boleh dicoba lagi pada sinkronisasi berikutnya.
-      _fanout.release(childId);
+      _pump.fanout.release(childId);
     }
     if (link == null) return;
     await link.close();
-    if (isHub) await _broadcastRole(RelayRole.hub);
+    if (isHub) {
+      await _broadcastRole(RelayRole.hub);
+      // Sinkron ulang supaya anak yang link-nya putus diantrekan kembali
+      // (dan chunk yang tersisa dilayani).
+      unawaited(_syncLinks());
+    }
   }
 
   /// Tutup semua link lalu buat ulang untuk sumber saat ini.
@@ -904,7 +915,7 @@ class RelayManager {
     _settleTimer?.cancel();
     _settleTimer = null;
     await _closeAllLinks();
-    _fanout.reset();
+    _pump.reset();
     await _syncLinks();
     if (isHub) await _broadcastRole(RelayRole.hub);
   }
@@ -912,8 +923,7 @@ class RelayManager {
   Future<void> _closeAllLinks() async {
     final links = _links.values.toList();
     _links.clear();
-    _fanout.reset();
-    _cancelFanoutTimer();
+    _pump.reset();
     for (final link in links) {
       await link.close();
     }

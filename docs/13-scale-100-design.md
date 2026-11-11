@@ -1123,22 +1123,37 @@ Modul baru (murni, tanpa WebRTC native, jadi unit-testable):
 | `planRelayChunks(ids, chunkSize)` | membagi daftar anak menjadi chunk berukuran tetap, urutan dipertahankan |
 | `RelayFanout` | antrean: `setDesired` → `takeNextChunk` → `markAdmitted` / `markFailed` / `release`; status *in-flight* mencegah anak diambil dua kali |
 | `RelayFanoutState` | snapshot observability: desired / admitted / failed / pending / chunks |
+| `RelayChunkPump` | **pemompa chunk yang dipakai produksi** (`RelayManager`): ambil satu chunk, jalankan handler, jeda `chunkInterval`, lalu chunk berikutnya. Daftar anak di-refresh **sebelum tiap chunk** (topologi berubah langsung tercermin) |
 
 Integrasi di `relay_manager.dart`:
 
-- `_syncLinksNow()` dirombak: hanya menghitung anak yang belum punya link,
-  lalu.takeNextChunk()` — anak dilayani **maks `chunkSize` per chunk**.
-- `_scheduleNextChunk()` menjadwalkan chunk berikutnya via
-  `Timer(chunkInterval)` → `_syncLinks()`; timer dibatalkan kalau antrean
-  habis.
+- `_syncLinksNow()` dirombak: menutup link usang, lalu menyerahkan antrean ke
+  `RelayChunkPump` — anak dilayani **maks `chunkSize` per chunk**.
+- `RelayChunkPump` menjadwalkan chunk berikutnya via `Timer(chunkInterval)`;
+  timer dibatalkan kalau antrean habis. Daftar anak di-refresh sebelum tiap
+  chunk, jadi topologi yang berubah (anak keluar/masuk, link putus)
+  langsung tercermin.
 - `_dropLink` → `markFailed` (gagal = tidak dicoba lagi) atau `release`
-  (ditutup normal = boleh dicoba lagi).
+  (ditutup normal = boleh dicoba lagi), lalu sinkronisasi ulang.
 - `_rebuildLinks` / `_closeAllLinks` → `reset()` fan-out.
 - `_applyChildEncodingLimits(pc)` memasang `maxBitrate` + `scaleResolutionDownBy`
   + `degradationPreference = MAINTAIN_RESOLUTION` di tiap sender video link
   anak (via `RTCRtpSender.setParameters`).
 - Config baru di `app_config.dart`: `relayChunkSize`, `relayChunkIntervalMs`,
   `relayChildBitrateKbps`, `relayChildScaleDown`.
+
+**Verifikasi pacing (deterministik, tanpa menjalankan aplikasi).**
+Karena `RelayChunkPump` yang dipakai server **juga** yang diuji unit,
+pacing-nya bisa dibuktikan tanpa WebRTC native:
+
+- `media_server/test/relay_fanout_pacing_test.dart` — 8 test dengan
+  `fakeAsync`: ukuran chunk, jeda tepat `chunkInterval` (499 ms belum cukup),
+  urutan terjaga, anak gagal tidak diantrekan ulang, daftar anak di-refresh
+  tiap chunk, `stop()`/`reset()`.
+- `media_server/tool/fanout_sim.dart` — simulasi timeline (Dart murni):
+  20 anak → 5 chunk @ 500 ms → ramp ≈ 2,0 s, maksimum 4 encoder aktif
+  bersamaan (dibanding 20 link sekaligus tanpa chunking). Sudah menjadi
+  langkah di `tools/verify.sh`.
 
 Efek yang diharapkan (belum diukur):
 
@@ -1180,12 +1195,20 @@ Perbaikan:
 | Butir | Status |
 |---|---|
 | Logika chunking + antrean fan-out | **LULUS** — `media_server/test/relay_fanout_test.dart` (21 test) |
+| Pacing chunk (ukuran, jeda 500 ms, urutan, gagal tidak diulang) | **LULUS** — `media_server/test/relay_fanout_pacing_test.dart` (8 test, `fakeAsync`, deterministik) |
+| Simulasi timeline 20 anak → 5 chunk, ramp ≈ 2,0 s | **LULUS** — `dart run tool/fanout_sim.dart` |
 | `MediaSource.hasAudio` jujur | **LULUS** — test yang sama |
 | `flutter analyze` (server + remote) | **LULUS** — bersih |
-| `flutter test` server / remote | **LULUS** — 427 / 278 test |
+| `flutter test` server / remote | **LULUS** — 435 / 278 test |
 | Audio HP benar-benar terdengar di server | **TIDAK TERUJI** — butuh 2 perangkat nyata |
 | Penurunan CPU hub saat fan-out besar | **TIDAK TERUJI** — butuh ≥2 PC + encode nyata |
-| Ramp chunking (chunkSize 4 → 20 anak) | **TIDAK TERUJI** |
+| Ramp chunking pada encode/link nyata | **TIDAK TERUJI** — simulasi hanya membuktikan urutan & jeda, bukan beban CPU |
+| Biaya 1 encoder per anak di libwebrtc (§4.3b Skenario B) | **TIDAK TERUJI** |
+
+Catatan: `test/server_port_test.dart` pernah flaky — asumsi "port berikutnya
+= `taken + 1`" tidak berlaku karena port ephemeral bisa sedang dipakai proses
+lain. Assertion sudah dibuat robust (port ≠ `taken`, tetap searching ke depan,
+dalam rentang `kPortProbeLimit`).
 
 ### 17.5 CI multi-runner
 

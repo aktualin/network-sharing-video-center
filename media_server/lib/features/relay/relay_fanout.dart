@@ -19,6 +19,8 @@
 /// Modul ini murni (tanpa I/O) supaya bisa diuji tanpa WebRTC native.
 library;
 
+import 'dart:async';
+
 /// Kebijakan fan-out chunked.
 class RelayFanoutPolicy {
   const RelayFanoutPolicy({
@@ -221,5 +223,94 @@ class RelayFanout {
       chunksServed: _chunksServed,
       chunksTotal: total,
     );
+  }
+}
+
+/// Penangan satu chunk — membuat link untuk anak-anak di dalam chunk.
+typedef RelayChunkHandler = Future<void> Function(List<String> chunk);
+
+/// Pemompa chunk: menjalankan [onChunk] per chunk dengan jeda
+/// `chunkInterval` di antaranya.
+///
+/// Modul ini yang **dipakai produksi** oleh `RelayManager`, jadi perilaku
+/// pacing (ukuran chunk, jeda antar chunk, urutan) bisa diuji deterministik
+/// tanpa WebRTC native — cukup lewat `fakeAsync`.
+///
+/// Alur:
+/// 1. [desiredProvider] memberi daftar anak yang harus dilayani. Dipanggil
+///    ulang **sebelum tiap chunk** supaya topologi yang berubah (anak keluar,
+///    linkDrop) langsung tercermin.
+/// 2. Satu chunk diambil dari antrean [fanout] dan diteruskan ke [onChunk].
+/// 3. Bila masih ada antrean, chunk berikutnya dijadwalkan
+///    `chunkInterval` kemudian.
+class RelayChunkPump {
+  RelayChunkPump({
+    RelayFanoutPolicy policy = const RelayFanoutPolicy(),
+    required this.desiredProvider,
+    required this.onChunk,
+  }) : _fanout = RelayFanout(policy: policy);
+
+  final RelayFanout _fanout;
+
+  /// Sumber daftar anak yang harus dilayani (di-refresh tiap chunk).
+  final List<String> Function() desiredProvider;
+
+  /// Penangan satu chunk.
+  final RelayChunkHandler onChunk;
+
+  Timer? _timer;
+  bool _pumping = false;
+
+  /// Antrean & status anak.
+  RelayFanout get fanout => _fanout;
+
+  /// Kebijakan aktif (ukuran chunk, jeda, batas encoder).
+  RelayFanoutPolicy get policy => _fanout.policy;
+
+  set policy(RelayFanoutPolicy value) => _fanout.policy = value;
+
+  /// Apakah semua anak yang diminta sudah dilayani.
+  bool get isComplete => _fanout.isComplete;
+
+  /// Jadwal chunk berikutnya aktif?
+  bool get hasScheduledChunk => _timer != null;
+
+  /// Refresh antrean lalu layani **satu** chunk.
+  ///
+  /// Bila masih ada anak yang menunggu, chunk berikutnya dijadwalkan
+  /// `chunkInterval` kemudian.
+  Future<void> pump() async {
+    if (_pumping) return;
+    _pumping = true;
+    try {
+      _fanout.setDesired(desiredProvider());
+      final chunk = _fanout.takeNextChunk();
+      if (chunk == null) return;
+      await onChunk(chunk);
+      if (!_fanout.isComplete) _scheduleNext();
+    } finally {
+      _pumping = false;
+    }
+  }
+
+  /// Hentikan penjadwalan dan kosongkan antrean (mis. sumber hilang).
+  void stop() {
+    _timer?.cancel();
+    _timer = null;
+    _fanout.setDesired(const []);
+  }
+
+  /// Hentikan penjadwalan dan reset total (mis. peran berubah).
+  void reset() {
+    stop();
+    _fanout.reset();
+  }
+
+  void _scheduleNext() {
+    _timer?.cancel();
+    _timer = Timer(_fanout.policy.chunkInterval, () {
+      _timer = null;
+      unawaited(pump());
+    });
   }
 }

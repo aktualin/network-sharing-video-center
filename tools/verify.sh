@@ -53,6 +53,10 @@ run_in "analyze media_remote" "$ROOT/media_remote" flutter analyze
 run_in "test media_server" "$ROOT/media_server" flutter test
 run_in "test media_remote" "$ROOT/media_remote" flutter test
 
+# Simulasi timeline fan-out chunked — Dart murni, tanpa aplikasi.
+run_in "simulasi fan-out chunked" "$ROOT/media_server" \
+  dart run tool/fanout_sim.dart
+
 if [ "$RUN_LOAD" -eq 1 ]; then
   step "uji beban & chaos (Stage 7)"
   if [ "$SKIP_BUILD" -eq 1 ]; then

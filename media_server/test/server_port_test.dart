@@ -22,13 +22,22 @@ void main() {
     await s1.start(0);
     final taken = s1.boundPort!;
 
-    // Server kedua minta port yang sama; harus geser ke port berikutnya.
+    // Server kedua minta port yang sama; harus geser ke port bebas
+    // berikutnya.
     final (c2, _) = await testContainer();
     final s2 = c2.read(serverServiceProvider);
     await s2.start(taken);
 
+    // Port yang dipakai **tidak boleh** sama dengan `taken` (masih dipakai
+    // s1), dan harus berada di rentang probe (`kPortProbeLimit` port ke
+    // depan). Angka pastinya tidak bisa diasumsikan `taken + 1`: port
+    // ephemeral bisa saja sedang dipakai proses lain (test lain yang jalan
+    // paralel, atau proses lain di mesin ini) sehingga server melompat ke
+    // `taken + 2`. Yang dijamin server: tidak memakai port yang sudah
+    // dipakai, dan tetap mencari ke depan.
     expect(s2.boundPort, isNot(taken));
-    expect(s2.boundPort, taken + 1);
+    expect(s2.boundPort, greaterThan(taken));
+    expect(s2.boundPort, lessThanOrEqualTo(taken + kPortProbeLimit - 1));
     // Status yang dibaca UI/mDNS harus port yang benar-benar dipakai.
     expect(c2.read(serverStatusProvider).port, s2.boundPort);
     expect(c2.read(serverStatusProvider).running, isTrue);

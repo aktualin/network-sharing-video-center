@@ -1563,11 +1563,14 @@ relay ke anak me-*encode* ulang. Yang bisa dilakukan di level aplikasi:
 | Area | Perubahan |
 |---|---|
 | Server — baru | `media_server/lib/features/relay/relay_fanout.dart` (`RelayFanoutPolicy`, `planRelayChunks`, `RelayFanout`, `RelayFanoutState`) — modul murni, tanpa WebRTC native, jadi unit-testable |
-| Server — relay | `relay_manager.dart`: `_syncLinksNow` dirombak jadi admission per chunk (`_admitChunk`, `_scheduleNextChunk`, `_cancelFanoutTimer`), `_applyChildEncodingLimits(pc)`, `fanoutPolicy`/`fanoutState` getter, `sourceSettleDelay` 400 ms |
+| Server — baru | `RelayChunkPump` di modul yang sama: **pemompa chunk yang dipakai produksi** (`RelayManager`) sekaligus diuji unit — pacing (ukuran chunk, jeda, urutan, kegagalan) terverifikasi deterministik lewat `fakeAsync` |
+| Server — relay | `relay_manager.dart`: `_syncLinksNow` dirombak jadi admission per chunk (`_handleChunk`), `RelayChunkPump` (pemompa + `desiredProvider`/`onChunk`), `_applyChildEncodingLimits(pc)`, `fanoutPolicy`/`fanoutState` getter, `sourceSettleDelay` 400 ms |
 | Server — config | `app_config.dart`: `relayChunkSize` (4), `relayChunkIntervalMs` (500), `relayChildBitrateKbps` (2000), `relayChildScaleDown` (1.0) + JSON `to/fromJson`/`copyWith` |
 | Server — audio | `media_source.dart` (`hasAudio` jujur dari track), `renderer_pool.dart` (`rebindSource`), `peer_manager.dart` (onTrack → rebind), `relay_leaf.dart` (snapshot di-update tiap track baru) |
 | Remote — audio | `peer_session_manager.dart`: `_ensureMicTrack()` — mikrofon dicapture terpisah via `getUserMedia` lalu digabung ke stream layar (`getDisplayMedia` di Android selalu tanpa audio) |
-| Test | `media_server/test/relay_fanout_test.dart` (21 test baru), `media_server/test/webrtc_fakes.dart` (`FakeMediaStreamTrack` + `FakeMediaStream` yang bisa menerima track) |
+| Test | `media_server/test/relay_fanout_test.dart` (21 test), `media_server/test/relay_fanout_pacing_test.dart` (8 test pacing deterministik via `fakeAsync`), `media_server/test/webrtc_fakes.dart` (`FakeMediaStreamTrack` + `FakeMediaStream` yang bisa menerima track) |
+| Perkakas | `media_server/tool/fanout_sim.dart` — simulasi timeline fan-out chunked (Dart murni, tanpa aplikasi); sudah jadi langkah `tools/verify.sh` |
+| Dependensi | `fake_async` (dev_dependency `media_server`) — sudah ada sebagai transitif `flutter_test`, ditulis eksplisit supaya boleh diimpor untuk uji pacing |
 
 **Kenapa audio tidak pernah masuk ke server (2 sebab, keduanya diperbaiki)**
 
@@ -1584,9 +1587,11 @@ relay ke anak me-*encode* ulang. Yang bisa dilakukan di level aplikasi:
 | Butir | Status |
 |---|---|
 | Logika chunking + antrean fan-out | **LULUS** (21 test) |
+| Pacing chunk (ukuran, jeda 500 ms, urutan, gagal tidak diulang) | **LULUS** — `relay_fanout_pacing_test.dart` (8 test, `fakeAsync`, deterministik) |
+| Simulasi timeline 20 anak → 5 chunk, ramp ~2,0 s | **LULUS** — `dart run tool/fanout_sim.dart` |
 | `MediaSource.hasAudio` jujur | **LULUS** |
 | `flutter analyze` server + remote | **LULUS** (bersih) |
-| `flutter test` server / remote | **LULUS** — 427 / 278 |
+| `flutter test` server / remote | **LULUS** — 435 / 278 |
 | Audio HP terdengar di server | **TIDAK TERUJI** (butuh 2 perangkat nyata) |
 | CPU hub turun saat fan-out besar | **TIDAK TERUJI** |
 | Ramp chunking pada 20 anak | **TIDAK TERUJI** |

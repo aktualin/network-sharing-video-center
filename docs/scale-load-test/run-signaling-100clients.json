@@ -1,5 +1,5 @@
 {
-  "startedAt": "2026-11-12T01:11:55.792398",
+  "startedAt": "2026-11-12T03:17:40.671185",
   "machine": "macOS Version 26.5.1 (Build 25F80) · 8 CPU · 8192 MB RAM",
   "options": {
     "clients": 100,
@@ -11,15 +11,15 @@
   },
   "signaling": {
     "clients": 100,
-    "connectRampMs": 124,
+    "connectRampMs": 131,
     "latencyMs": {
       "p50": 2,
-      "p95": 7,
+      "p95": 6,
       "p99": 8,
-      "max": 8
+      "max": 9
     },
     "samples": 1050,
-    "fileUploadFanOutMs": 1523,
+    "fileUploadFanOutMs": 1581,
     "fileUploadReceived": 100,
     "fileUploadSpreadMs": 1502,
     "fileUploadAllReceived": true,
@@ -27,19 +27,19 @@
     "fileUploadError": null,
     "stageSnapshotFanOutMs": 0,
     "outageClients": 10,
-    "outageRecoveryMs": 40,
+    "outageRecoveryMs": 15,
     "cpuRss": {
       "koneksi": {
-        "hub": "96.7"
+        "hub": "95.4"
       },
       "koneksi::cpu": {
         "hub": "0.0"
       },
       "beban": {
-        "hub": "96.7"
+        "hub": "105.2"
       },
       "beban::cpu": {
-        "hub": "12.3"
+        "hub": "16.5"
       }
     }
   }
