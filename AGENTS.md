@@ -43,8 +43,8 @@ flutter test test/protocol_test.dart -j 1              # -j 1 avoids port-test f
 
 ### Current test state at HEAD — read this before assuming green
 
-- `media_remote`: **278 pass, 0 fail.**
-- `media_server`: **435 pass, 0 fail** (verified 2026-11-12, NSVC v3 Stage 8).
+- `media_remote`: **285 pass, 0 fail.**
+- `media_server`: **442 pass, 0 fail** (verified 2026-11-12, NSVC v3 Stage 8).
   Earlier baselines of 160/212 were from v2; the v3 stages (Stage 1 protocol
   bump — `protocolVersion` 1 → 2, `RelayRole`, hub/relay messages — then
   Stages 2–5: hub, tree, failover, chain upload) added the rest. The four
@@ -70,6 +70,9 @@ flutter build windows --release                        # server build (Windows /
 flutter build apk --release                            # remote build
 tools/perf_snapshot.sh <label> <seconds>               # CPU/RAM CSV while dev
 tools/create_android_keystore.sh                       # release keystore (writes outside the repo)
+tools/verify.sh [--no-load]                            # analyze + test + simulasi fan-out + uji audio + uji beban
+tools/audio_check.sh                                    # uji jalur audio HP → server (tanpa perangkat)
+tools/load_test.sh [--skip-build]                      # uji beban & chaos (bangun headless_server macOS)
 ```
 
 `media_server/tool/headless_server.dart` runs signaling + HTTP + mDNS with no

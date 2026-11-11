@@ -4,7 +4,9 @@
 # Menjalankan berurutan:
 #   1. `flutter analyze` di shared, media_server, media_remote;
 #   2. `flutter test` di media_server dan media_remote;
-#   3. uji beban & chaos (`tools/load_test.sh`).
+#   3. simulasi timeline fan-out chunked (Dart murni);
+#   4. uji jalur audio HP → server (`tools/audio_check.sh`);
+#   5. uji beban & chaos (`tools/load_test.sh`).
 #
 # Pakai:
 #   tools/verify.sh                 # analyze + test + uji beban
@@ -56,6 +58,15 @@ run_in "test media_remote" "$ROOT/media_remote" flutter test
 # Simulasi timeline fan-out chunked — Dart murni, tanpa aplikasi.
 run_in "simulasi fan-out chunked" "$ROOT/media_server" \
   dart run tool/fanout_sim.dart
+
+# Jalur audio HP → server (tanpa perangkat nyata).
+step "uji jalur audio (tanpa perangkat)"
+if "$ROOT/tools/audio_check.sh"; then
+  printf '  [LULUS] uji jalur audio\n'
+else
+  printf '  [GAGAL] uji jalur audio\n' >&2
+  STATUS=1
+fi
 
 if [ "$RUN_LOAD" -eq 1 ]; then
   step "uji beban & chaos (Stage 7)"

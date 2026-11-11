@@ -1190,6 +1190,25 @@ Perbaikan:
 
 `docs/06-streaming-quality.md` §Audio HP ditulis ulang sesuai temuan ini.
 
+#### Verifikasi jalur audio lewat skrip (tanpa perangkat)
+
+| Yang diuji | Cara | Status |
+|---|---|---|
+| Mic harus dicapture terpisah lalu digabung ke stream layar | `media_remote/lib/features/webrtc/mic_capture.dart` — keputusan capture dipisah dari eksekusi `getUserMedia` (`planMicCapture`); diuji di `media_remote/test/mic_capture_test.dart` | **LULUS** (7 test) |
+| Pengumuman `stream_started.hasAudio` diterima server | Klien WS sungguhan ke server uji → `media_server/test/audio_pipeline_test.dart` | **LULUS** |
+| Track audio yang tiba menandai stream punya audio (bukti, bukan klaim) | `onTrack` → `DeviceRegistry.setStreamHasAudio` | **LULUS** |
+| `MediaSource.hasAudio` jujur dari track nyata | `FakeMediaStream` + `FakeMediaStreamTrack` | **LULUS** |
+| Audio **benar-benar terdengar** di output server | — | **TIDAK TERUJI** — butuh HP + server sungguhan |
+| Latensi audio (glass-to-glass) & mutu encoding | — | **TIDAK TERUJI** |
+| Perilaku saat izin mic dicabut di tengah share | — | **TIDAK TERUJI** |
+
+Skrip: `tools/audio_check.sh` (masih jadi bagian dari `tools/verify.sh`).
+
+Catatan: `stream_started.hasAudio` **sebelumnya** diabaikan server —
+payloadnya ada di protokol tapi tidak pernah disimpan, sehingga UI
+perangkat tidak bisa menampilkan status audio. Sekarang dicatat di
+`DeviceRegistry` (`ActiveStream.hasAudio`).
+
 ### 17.4 Status verifikasi
 
 | Butir | Status |

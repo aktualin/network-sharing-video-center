@@ -106,6 +106,31 @@ Konsekuensi & penanganannya:
 - `MediaSource.hasAudio` dihitung dari track yang benar-benar ada — bukan
   hardcode `true`.
 
+### Status audio di server (dikirim HP, dicatat server)
+
+- HP mengirim `stream_started{hasAudio: …}` — nilainya berasal dari
+  `stream.getAudioTracks().isNotEmpty` **setelah** track mikrofon digabung.
+- Server **mencatat** payload itu di `DeviceRegistry` (`ActiveStream.hasAudio`)
+  sehingga UI perangkat bisa menampilkan status audio. Sebelumnya payloadnya
+  ada di protokol tapi diabaikan server.
+- Selain itu, saat track audio benar-benar tiba lewat `onTrack`, server
+  menandai stream punya audio — itu bukti track mic masuk ke server, bukan
+  sekadar klaim HP.
+
+### Cara menguji tanpa perangkat
+
+```bash
+tools/audio_check.sh
+```
+
+Yang terverifikasi: keputusan capture mic di sisi remote, penerimaan
+`stream_started.hasAudio` oleh server, penandaan stream saat track audio
+tiba, dan kejujuran `MediaSource.hasAudio`.
+
+Yang **tidak** terverifikasi tanpa perangkat: audio benar-benar terdengar di
+output server, latensi (glass-to-glass), mutu encoding, dan perilaku saat
+izin mic dicabut di tengah share.
+
 Tanpa `rebindSource`, `RTCVideoRenderer.setVolume` (yang iterasi
 `getAudioTracks()` dari snapshot) tidak pernah menyentuh track audio, jadi
 slider volume/dbisu tidak berpengaruh pada suara.

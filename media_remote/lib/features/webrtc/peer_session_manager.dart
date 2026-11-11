@@ -15,6 +15,7 @@ import '../signaling/server_connection.dart';
 import '../signaling/signaling_client.dart';
 import 'capture_sizing.dart';
 import 'hub_selector.dart';
+import 'mic_capture.dart';
 import 'peer_session.dart';
 
 export 'capture_sizing.dart' show adaptiveHeight, adaptiveWidth;
@@ -269,8 +270,18 @@ class PeerSessionManager extends Notifier<PeerSessionManagerState> {
     MediaStream stream, {
     required bool wantMic,
   }) async {
-    if (stream.getAudioTracks().isNotEmpty) return true;
-    if (!wantMic) return false;
+    final plan = planMicCapture(
+      wantMic: wantMic,
+      existingAudioTracks: stream.getAudioTracks().length,
+    );
+    switch (plan) {
+      case MicCapturePlan.alreadyHasAudio:
+        return true;
+      case MicCapturePlan.skip:
+        return false;
+      case MicCapturePlan.captureAndAttach:
+        break;
+    }
     try {
       final mic = await navigator.mediaDevices.getUserMedia({
         'audio': true,

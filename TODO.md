@@ -1567,9 +1567,10 @@ relay ke anak me-*encode* ulang. Yang bisa dilakukan di level aplikasi:
 | Server — relay | `relay_manager.dart`: `_syncLinksNow` dirombak jadi admission per chunk (`_handleChunk`), `RelayChunkPump` (pemompa + `desiredProvider`/`onChunk`), `_applyChildEncodingLimits(pc)`, `fanoutPolicy`/`fanoutState` getter, `sourceSettleDelay` 400 ms |
 | Server — config | `app_config.dart`: `relayChunkSize` (4), `relayChunkIntervalMs` (500), `relayChildBitrateKbps` (2000), `relayChildScaleDown` (1.0) + JSON `to/fromJson`/`copyWith` |
 | Server — audio | `media_source.dart` (`hasAudio` jujur dari track), `renderer_pool.dart` (`rebindSource`), `peer_manager.dart` (onTrack → rebind), `relay_leaf.dart` (snapshot di-update tiap track baru) |
-| Remote — audio | `peer_session_manager.dart`: `_ensureMicTrack()` — mikrofon dicapture terpisah via `getUserMedia` lalu digabung ke stream layar (`getDisplayMedia` di Android selalu tanpa audio) |
-| Test | `media_server/test/relay_fanout_test.dart` (21 test), `media_server/test/relay_fanout_pacing_test.dart` (8 test pacing deterministik via `fakeAsync`), `media_server/test/webrtc_fakes.dart` (`FakeMediaStreamTrack` + `FakeMediaStream` yang bisa menerima track) |
-| Perkakas | `media_server/tool/fanout_sim.dart` — simulasi timeline fan-out chunked (Dart murni, tanpa aplikasi); sudah jadi langkah `tools/verify.sh` |
+| Remote — audio | `peer_session_manager.dart`: `_ensureMicTrack()` — mikrofon dicapture terpisah via `getUserMedia` lalu digabung ke stream layar (`getDisplayMedia` di Android selalu tanpa audio); **keputusan** capture dipisah ke modul murni `mic_capture.dart` (`planMicCapture`) supaya bisa diuji tanpa perangkat |
+| Server — audio (status) | `peer_manager.dart`: `stream_started.hasAudio` **akhirnya dicatat** di `DeviceRegistry` (`ActiveStream.hasAudio`; sebelumnya payload ada di protokol tapi diabaikan server) + `onTrack` menandai stream punya audio saat track audio benar-benar tiba (`DeviceRegistry.setStreamHasAudio`) |
+| Test | `media_server/test/relay_fanout_test.dart` (21 test), `media_server/test/relay_fanout_pacing_test.dart` (8 test pacing deterministik via `fakeAsync`), `media_server/test/webrtc_fakes.dart` (`FakeMediaStreamTrack` + `FakeMediaStream` yang bisa menerima track), `media_server/test/audio_pipeline_test.dart` (7 test jalur audio), `media_remote/test/mic_capture_test.dart` (7 test rencana capture mic) |
+| Perkakas | `media_server/tool/fanout_sim.dart` — simulasi timeline fan-out chunked (Dart murni, tanpa aplikasi); `tools/audio_check.sh` — uji jalur audio tanpa perangkat; keduanya sudah jadi langkah `tools/verify.sh` |
 | Dependensi | `fake_async` (dev_dependency `media_server`) — sudah ada sebagai transitif `flutter_test`, ditulis eksplisit supaya boleh diimpor untuk uji pacing |
 
 **Kenapa audio tidak pernah masuk ke server (2 sebab, keduanya diperbaiki)**
@@ -1590,9 +1591,13 @@ relay ke anak me-*encode* ulang. Yang bisa dilakukan di level aplikasi:
 | Pacing chunk (ukuran, jeda 500 ms, urutan, gagal tidak diulang) | **LULUS** — `relay_fanout_pacing_test.dart` (8 test, `fakeAsync`, deterministik) |
 | Simulasi timeline 20 anak → 5 chunk, ramp ~2,0 s | **LULUS** — `dart run tool/fanout_sim.dart` |
 | `MediaSource.hasAudio` jujur | **LULUS** |
+| Rencana capture mic di remote (mic terpisah → digabung) | **LULUS** — `media_remote/test/mic_capture_test.dart` (7 test) |
+| Server menerima `stream_started.hasAudio` → registry mencatatnya | **LULUS** — `media_server/test/audio_pipeline_test.dart` (klien WS sungguhan) |
+| Track audio yang tiba menandai stream punya audio | **LULUS** — `DeviceRegistry.setStreamHasAudio` |
 | `flutter analyze` server + remote | **LULUS** (bersih) |
-| `flutter test` server / remote | **LULUS** — 435 / 278 |
+| `flutter test` server / remote | **LULUS** — 442 / 285 |
 | Audio HP terdengar di server | **TIDAK TERUJI** (butuh 2 perangkat nyata) |
+| Latensi audio (glass-to-glass) & mutu encoding | **TIDAK TERUJI** |
 | CPU hub turun saat fan-out besar | **TIDAK TERUJI** |
 | Ramp chunking pada 20 anak | **TIDAK TERUJI** |
 

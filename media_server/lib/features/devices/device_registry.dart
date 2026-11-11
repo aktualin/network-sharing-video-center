@@ -250,6 +250,31 @@ class DeviceRegistry extends Notifier<Map<String, ConnectedDevice>> {
     state = {...state, id: d.copyWith(activeStreams: list)};
   }
 
+  /// Tandai (atau kosongkan) status audio sebuah stream.
+  ///
+  /// Dipakai server saat track audio benar-benar tiba lewat `onTrack` —
+  /// itu bukti track mic masuk ke server, bukan sekadar klaim HP di
+  /// pesan `stream_started`.
+  void setStreamHasAudio(String id, String streamId, bool hasAudio) {
+    final d = state[id];
+    if (d == null) return;
+    final list = [
+      for (final s in d.activeStreams)
+        if (s.streamId == streamId)
+          ActiveStream(
+            streamId: s.streamId,
+            kind: s.kind,
+            width: s.width,
+            height: s.height,
+            fps: s.fps,
+            hasAudio: hasAudio,
+          )
+        else
+          s,
+    ];
+    state = {...state, id: d.copyWith(activeStreams: list)};
+  }
+
   void removeStream(String id, String streamId) {
     final d = state[id];
     if (d == null) return;
