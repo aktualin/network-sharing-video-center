@@ -133,6 +133,33 @@ jobs:
           path: installer/Output/*.exe
           if-no-files-found: error
 
+  build-macos:
+    name: Build macOS (media_server)
+    # Target macOS ada di `media_server/macos/`. Dibangun di runner macOS
+    # (Xcode + CocoaPods tersedia). Tidak dipakai untuk GitHub Release —
+    # hanya artefak pengembangan (signed/notarized distribution belum ada).
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: media_server
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - run: flutter pub get
+      - run: flutter build macos --release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-release
+          path: media_server/build/macos/Build/Products/Release/media_server.app
+          if-no-files-found: error
+
   # main / manual -> rilis bergulir "latest" (file ditimpa tiap build).
   # tag v*        -> rilis bernomor versi.
   release:

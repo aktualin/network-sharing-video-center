@@ -1186,3 +1186,20 @@ Perbaikan:
 | Audio HP benar-benar terdengar di server | **TIDAK TERUJI** — butuh 2 perangkat nyata |
 | Penurunan CPU hub saat fan-out besar | **TIDAK TERUJI** — butuh ≥2 PC + encode nyata |
 | Ramp chunking (chunkSize 4 → 20 anak) | **TIDAK TERUJI** |
+
+### 17.5 CI multi-runner
+
+`.github/workflows/ci.yml` (baru) menjalankan `flutter analyze` + `flutter test`
+untuk `shared`, `media_server`, dan `media_remote` di tiga runner GitHub
+(`ubuntu-latest`, `macos-latest`, `windows-latest`), plus uji beban & chaos di
+runner **macOS** (karena `tools/load_test.sh` membangun `headless_server` untuk
+macOS). `.github/workflows/build.yml` ditambah job `build-macos`.
+
+Job build **iOS** sengaja tidak ada: `media_remote` tidak punya folder
+platform `ios/`, dan menambahkannya berarti membuat platform baru +
+mengimplementasikan screen capture & foreground service untuk iOS — di luar
+rencana v3 dan dilarang oleh `AGENTS.md` (jangan re-create scaffold dengan
+`flutter create`).
+
+Status: konfigurasi CI ada, **belum pernah dieksekusi di GitHub** (belum ada
+run).

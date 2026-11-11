@@ -1595,6 +1595,35 @@ relay ke anak me-*encode* ulang. Yang bisa dilakukan di level aplikasi:
 baru, jadi `shared/lib/src/protocol.dart`, `docs/03-protocol.md`, dan kedua
 `protocol_test.dart` tidak perlu disinkronkan pada tahap ini.
 
+### CI multi-runner (2026-11-12)
+
+Permintaan lama: tambah runner GitHub Actions untuk server + mobile.
+
+**File**
+
+| File | Isi |
+|---|---|
+| `.github/workflows/ci.yml` (baru) | Workflow `ci`: `verify` (matrix `ubuntu-latest` / `macos-latest` / `windows-latest` × `shared` / `media_server` / `media_remote` → `flutter analyze` + `flutter test`; `flutter test` dilewati untuk `shared` karena tidak ada folder `test/`) + job `load` (uji beban & chaos di runner macOS, artefak di-upload). Jalan pada setiap push & PR. |
+| `.github/workflows/build.yml` | Ditambah job `build-macos` (`flutter build macos --release` di runner `macos-latest`, artefak `macos-release`). Job `release` **tidak** bergantung ke build macOS (belum ada distribusi signed/notarized). |
+
+**Kenapa job uji beban harus di macOS:** `tools/load_test.sh` membangun
+`headless_server` untuk platform **macOS** (`flutter build macos`), jadi runner
+Linux tidak bisa menjalankan skrip itu apa adanya.
+
+**Cakupan platform yang TIDAK bisa/job iOS**
+
+| Target | Status | Alasan |
+|---|---|---|
+| Android (`media_remote`) | ✅ ada (build.yml) | target `media_remote/android` |
+| Windows (`media_server`) | ✅ ada (build.yml + installer Inno Setup) | target `media_server/windows` |
+| macOS (`media_server`) | ✅ ada (build.yml + ci.yml) | target `media_server/macos` |
+| **iOS** | ❌ **tidak ada** | `media_remote` **tidak punya** folder platform `ios/`. Menambahnya berarti membuat platform baru + mengimplementasikan screen capture (`mediaProjection` Android) & foreground service untuk iOS — `AGENTS.md` melarang `flutter create` ulang scaffold, dan iOS tidak ada di rencana v3. |
+| Linux (`media_server`) | ❌ tidak ada | tidak ada folder `linux/`; `flutter create --platforms=linux` di luar rencana |
+
+Status: **konfigurasi CI sudah ada, belum pernah dieksekusi di GitHub** —
+repo belum push / belum ada run. locally `flutter analyze` + `flutter test`
+hijau di ketiga paket (427 / 278 test).
+
 ## Yang di-supersede oleh v3
 
 | Lokasi | Isi lama | Status baru |

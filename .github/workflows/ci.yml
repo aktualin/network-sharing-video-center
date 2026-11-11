@@ -1,0 +1,100 @@
+# CI lintas-platform NSVC.
+#
+# `build.yml` hanya build rilis (Android + Windows) dan jalan saat push ke
+# `main` / tag. Workflow ini selalu jalan pada setiap push & PR, di tiga
+# runner GitHub:
+#
+#   ubuntu-latest  -> runner Linux
+#   macos-latest   -> runner macOS (Xcode + CocoaPods tersedia)
+#   windows-latest -> runner Windows
+#
+# Isi workflow:
+#   1. `verify`  — `flutter analyze` + `flutter test` untuk shared,
+#                   media_server, dan media_remote di ketiga runner.
+#   2. `load`    — uji beban & chaos (Stage 7) di runner Linux.
+#
+# Catatan cakupan platform:
+#   - `media_remote` hanya punya target **Android** (`media_remote/android`).
+#     Tidak ada folder `ios/`, jadi **tidak ada job build iOS** — menambah
+#     target iOS berarti membuat platform baru + mengimplementasikan
+#     foreground service & screen capture untuk iOS (belum ada).
+#   - `media_server` punya target `windows/` dan `macos/`. Target macOS
+#     dibangun di runner macOS.
+name: ci
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: '3.47.6'
+
+jobs:
+  verify:
+    name: Verify (${{ matrix.os }}, ${{ matrix.package }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        package: [shared, media_server, media_remote]
+    defaults:
+      run:
+        working-directory: ${{ matrix.package }}
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - run: flutter pub get
+
+      - name: flutter analyze
+        run: flutter analyze
+
+      # `shared/` tidak punya folder test/ — `flutter test` di sana gagal
+      # dengan "Test directory not found".
+      - name: flutter test
+        if: matrix.package != 'shared'
+        run: flutter test
+
+  load:
+    name: Uji beban & chaos (macOS)
+    # `tools/load_test.sh` membangun `headless_server` untuk **macOS**
+    # (`flutter build macos`), jadi job ini harus jalan di runner macOS.
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      # `tools/verify.sh` menjalankan analyze + test di 3 paket lalu uji
+      # beban & chaos. Butuh python3 (ada di runner macOS) untuk ringkasan
+      # JSON/CSV.
+      - name: tools/verify.sh
+        run: ./tools/verify.sh
+
+      - name: Simpan artefak uji beban
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scale-load-test
+          path: media_server/build/load_test/
+          if-no-files-found: warn

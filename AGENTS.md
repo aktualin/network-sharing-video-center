@@ -84,6 +84,19 @@ Flutter `3.47.6`. Jobs: `test` (analyze + test for both apps, Linux) →
 otherwise it falls back to debug signing. The Windows installer is built with
 `ISCC.exe /DAppVersion=<ver> installer/media_server.iss` from the repo root.
 
+### CI (`.github/workflows/ci.yml`)
+
+Runs on every push/PR. `verify` job = matrix `ubuntu-latest` /
+`macos-latest` / `windows-latest` × `shared` / `media_server` /
+`media_remote`, running `flutter analyze` + `flutter test` (test skipped for
+`shared` — it has no `test/` dir). The `load` job runs `tools/verify.sh` on
+**macOS** because `tools/load_test.sh` builds `headless_server` for macOS.
+
+There is **no iOS job**: `media_remote` has no `ios/` platform folder. Adding
+one means a new platform target plus iOS screen capture / foreground service —
+out of scope for v3, and `AGENTS.md` forbids re-creating the scaffold with
+`flutter create`. `media_server` also has no `linux/` target.
+
 ## Architecture rules
 
 ### Protocol lives in exactly one place
