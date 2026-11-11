@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,7 +10,9 @@ import 'package:media_server/core/protocol/protocol.dart';
 import 'package:media_server/features/pairing/pin_controller.dart';
 import 'package:media_server/features/stage/stage_controller.dart';
 import 'package:media_server/features/upload/file_store.dart';
+import 'package:media_server/features/upload/pull_token_store.dart';
 import 'package:media_server/features/upload/upload_service.dart';
+import 'package:nsvc_shared/nsvc_shared.dart' show sha256Hex;
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'helpers.dart';
@@ -125,6 +128,29 @@ void main() {
       }
       expect(token, isNotNull, reason: 'tidak menerima hello_ack');
       return (token: token!, deviceId: deviceId);
+    }
+
+    /// Kirim satu berkas multipart dan kembalikan status + body JSON.
+    Future<({int status, Map<String, dynamic> body})> upload(
+      String token, {
+      required String name,
+      required List<int> bytes,
+      Map<String, String> fields = const {},
+    }) async {
+      final req =
+          http.MultipartRequest(
+              'POST',
+              Uri.parse('http://127.0.0.1:$port/api/upload'),
+            )
+            ..headers['authorization'] = 'Bearer $token'
+            ..fields.addAll(fields)
+            ..files.add(
+              http.MultipartFile.fromBytes('file', bytes, filename: name),
+            );
+      final sent = await req.send();
+      final body =
+          jsonDecode(await sent.stream.bytesToString()) as Map<String, dynamic>;
+      return (status: sent.statusCode, body: body);
     }
 
     test('tanpa token → 401', () async {
@@ -329,6 +355,190 @@ void main() {
       );
       expect(res.statusCode, 200);
       expect(res.bodyBytes.length, 32);
+    });
+
+    // ------------------------------------------------------------------
+    // Stage 5 — checksum, Range, dan token tarik per-berkas.
+    // ------------------------------------------------------------------
+
+    test('checksum benar diterima dan dicatat di registry', () async {
+      final dev = await connectDevice('perangkat-a');
+      final bytes = List<int>.generate(500, (i) => i % 256);
+      final sum = sha256Hex(bytes);
+
+      final res = await upload(
+        dev.token,
+        name: 'chainsum.mp4',
+        bytes: bytes,
+        fields: {'checksum': sum},
+      );
+
+      expect(res.status, 200);
+      expect(res.body['checksum'], sum);
+      expect(res.body['chain'], isFalse, reason: 'bukan hub');
+      expect(res.body['childCount'], 0);
+      expect(c.read(uploadRegistryProvider).values.single.checksum, sum);
+    });
+
+    test('tanpa field checksum, server tetap menghitung sendiri', () async {
+      final dev = await connectDevice('perangkat-a');
+      final bytes = List<int>.generate(64, (i) => i * 3 % 256);
+
+      final res = await upload(dev.token, name: 'nosum.mp4', bytes: bytes);
+
+      expect(res.status, 200);
+      expect(res.body['checksum'], sha256Hex(bytes));
+    });
+
+    test('checksum tidak cocok → 400 dan berkas dihapus', () async {
+      final dev = await connectDevice('perangkat-a');
+      final res = await upload(
+        dev.token,
+        name: 'rusak.mp4',
+        bytes: List<int>.filled(100, 1),
+        fields: {'checksum': sha256Hex(List<int>.filled(100, 2))},
+      );
+
+      expect(res.status, 400);
+      expect(res.body['error'], 'checksum_mismatch');
+      expect(c.read(uploadRegistryProvider), isEmpty);
+
+      final dir = await c.read(uploadDirProvider.future);
+      final leftover = dir
+          .listSync()
+          .whereType<File>()
+          .where((f) => f.path.endsWith('.mp4'))
+          .toList();
+      expect(leftover, isEmpty, reason: 'berkas rusak tidak boleh tersisa');
+    });
+
+    test('checksum bukan hex → 400 bad_checksum', () async {
+      final dev = await connectDevice('perangkat-a');
+      final res = await upload(
+        dev.token,
+        name: 'aneh.mp4',
+        bytes: List<int>.filled(10, 1),
+        fields: {'checksum': 'BUKAN-HEX'},
+      );
+
+      expect(res.status, 400);
+      expect(res.body['error'], 'bad_checksum');
+      expect(c.read(uploadRegistryProvider), isEmpty);
+    });
+
+    test('GET dengan Range → 206 hanya potongan yang diminta', () async {
+      final dev = await connectDevice('perangkat-a');
+      final bytes = List<int>.generate(32, (i) => i);
+      final up = await upload(dev.token, name: 'potong.mp4', bytes: bytes);
+      final fileId = up.body['fileId'] as String;
+
+      final res = await http.get(
+        Uri.parse('http://127.0.0.1:$port/api/files/$fileId'),
+        headers: {'authorization': 'Bearer ${dev.token}', 'range': 'bytes=4-9'},
+      );
+
+      expect(res.statusCode, 206);
+      expect(res.headers['content-range'], 'bytes 4-9/32');
+      expect(res.headers['accept-ranges'], 'bytes');
+      expect(res.headers['x-nsvc-checksum'], sha256Hex(bytes));
+      expect(res.bodyBytes, bytes.sublist(4, 10));
+    });
+
+    test('GET dengan Range terbuka (bytes=N-) → sisa berkas', () async {
+      final dev = await connectDevice('perangkat-a');
+      final bytes = List<int>.generate(20, (i) => i);
+      final up = await upload(dev.token, name: 'lanjut.mp4', bytes: bytes);
+      final fileId = up.body['fileId'] as String;
+
+      final res = await http.get(
+        Uri.parse('http://127.0.0.1:$port/api/files/$fileId'),
+        headers: {'authorization': 'Bearer ${dev.token}', 'range': 'bytes=15-'},
+      );
+
+      expect(res.statusCode, 206);
+      expect(res.headers['content-range'], 'bytes 15-19/20');
+      expect(res.bodyBytes, bytes.sublist(15));
+    });
+
+    test('GET Range di luar ukuran → 416', () async {
+      final dev = await connectDevice('perangkat-a');
+      final up = await upload(
+        dev.token,
+        name: 'kecil.mp4',
+        bytes: List<int>.filled(8, 1),
+      );
+      final fileId = up.body['fileId'] as String;
+
+      final res = await http.get(
+        Uri.parse('http://127.0.0.1:$port/api/files/$fileId'),
+        headers: {
+          'authorization': 'Bearer ${dev.token}',
+          'range': 'bytes=100-',
+        },
+      );
+
+      expect(res.statusCode, 416);
+      expect(res.headers['content-range'], 'bytes */8');
+    });
+
+    test('pull token mengizinkan GET tanpa bearer', () async {
+      final dev = await connectDevice('perangkat-a');
+      final bytes = List<int>.generate(16, (i) => i);
+      final up = await upload(dev.token, name: 'tarik.mp4', bytes: bytes);
+      final fileId = up.body['fileId'] as String;
+      final token = c.read(pullTokenStoreProvider).issue(fileId);
+
+      final res = await http.get(
+        Uri.parse('http://127.0.0.1:$port/api/files/$fileId'),
+        headers: {'x-nsvc-pull-token': token},
+      );
+
+      expect(res.statusCode, 200);
+      expect(res.bodyBytes, bytes);
+    });
+
+    test('pull token untuk berkas lain / salah → 401', () async {
+      final dev = await connectDevice('perangkat-a');
+      final up = await upload(
+        dev.token,
+        name: 'rahasia.mp4',
+        bytes: List<int>.filled(4, 1),
+      );
+      final fileId = up.body['fileId'] as String;
+      final other = c.read(pullTokenStoreProvider).issue('file-lain');
+
+      final wrongFile = await http.get(
+        Uri.parse('http://127.0.0.1:$port/api/files/$fileId'),
+        headers: {'x-nsvc-pull-token': other},
+      );
+      expect(wrongFile.statusCode, 401);
+
+      final bogus = await http.get(
+        Uri.parse('http://127.0.0.1:$port/api/files/$fileId'),
+        headers: {'x-nsvc-pull-token': 'token-ngawur'},
+      );
+      expect(bogus.statusCode, 401);
+    });
+
+    test('hapus berkas mencabut pull token-nya', () async {
+      final dev = await connectDevice('operator-1');
+      final up = await upload(
+        dev.token,
+        name: 'hapus-token.mp4',
+        bytes: List<int>.filled(4, 1),
+      );
+      final fileId = up.body['fileId'] as String;
+      final store = c.read(pullTokenStoreProvider);
+      final token = store.issue(fileId);
+      expect(store.allows(token, fileId), isTrue);
+
+      final del = await http.delete(
+        Uri.parse('http://127.0.0.1:$port/api/files/$fileId'),
+        headers: {'authorization': 'Bearer ${dev.token}'},
+      );
+
+      expect(del.statusCode, 200);
+      expect(store.allows(token, fileId), isFalse);
     });
   });
 }

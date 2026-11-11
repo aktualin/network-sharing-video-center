@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:nsvc_shared/nsvc_shared.dart'
+    show Sha256Accumulator, isSha256Hex;
 import 'package:shelf/shelf.dart';
 import 'package:shelf_multipart/shelf_multipart.dart';
 import 'package:shelf_router/shelf_router.dart';
@@ -16,6 +18,8 @@ import '../content/content_registry.dart';
 import '../output/output_manager.dart';
 import '../stage/stage_actions.dart';
 import 'file_store.dart';
+import 'pull_token_store.dart';
+import 'upload_chain.dart';
 
 /// Hasil autentikasi bearer token.
 enum _AuthStatus {
@@ -120,6 +124,23 @@ class UploadService {
     }
   }
 
+  /// Daftarkan berkas ke registry konten lalu tampilkan di Program.
+  ///
+  /// Dipakai jalur upload HTTP **dan** tarik berantai (Stage 5) supaya
+  /// keduanya berperilaku sama: berkas yang diterima langsung bisa diputar.
+  void publish(StoredFile stored) {
+    ref
+        .read(contentRegistryProvider.notifier)
+        .addFile(
+          fileId: stored.id,
+          type: stored.type,
+          title: stored.name,
+          size: stored.size,
+          thumbnailUrl: '/api/files/${stored.id}',
+        );
+    _autoShow(stored.sourceId);
+  }
+
   // ---------------------------------------------------------------------------
   // Autentikasi
   // ---------------------------------------------------------------------------
@@ -187,19 +208,42 @@ class UploadService {
     IOSink? sink;
     bool tooLarge = false;
     File? target;
+    String? checksumField;
+    var chainRequested = false;
+    var fileSeen = false;
+    // Hash dihitung saat byte ditulis — tidak perlu membaca berkas ulang.
+    final hash = Sha256Accumulator();
 
     try {
       await for (final data in form.formData) {
-        if (data.name != 'file') continue;
-        rawName = data.filename;
-        if (rawName == null || rawName.trim().isEmpty) {
+        // Field teks (checksum/chain) bisa datang sebelum atau sesudah file.
+        if (data.filename == null) {
+          final value = await data.part.readString();
+          if (data.name == 'checksum') {
+            checksumField = value.trim();
+          } else if (data.name == 'chain') {
+            chainRequested = value.trim() == '1';
+          }
+          continue;
+        }
+
+        if (data.name != 'file' || fileSeen) {
+          // Hanya satu berkas per request; buang bagian file lain.
+          await data.part.drain<void>();
+          continue;
+        }
+        fileSeen = true;
+
+        final raw = data.filename;
+        if (raw == null || raw.trim().isEmpty) {
           return Response.badRequest(
             body: jsonEncode({'ok': false, 'error': 'filename_required'}),
             headers: {'content-type': 'application/json'},
           );
         }
+        rawName = raw;
 
-        final safeName = FileStore.sanitizeFileName(rawName);
+        final safeName = FileStore.sanitizeFileName(raw);
         if (!FileStore.isAllowed(safeName)) {
           return Response(
             415,
@@ -213,18 +257,19 @@ class UploadService {
         }
 
         fileId = _uuid.v4();
-        final storedName = FileStore.storedNameFor(fileId, safeName);
+        final id = fileId;
         target = store.fileFor(
           StoredFile(
-            id: fileId,
+            id: id,
             name: safeName,
-            storedName: storedName,
+            storedName: FileStore.storedNameFor(id, safeName),
             size: 0,
             type: FileStore.contentTypeOf(safeName),
             uploadedAt: DateTime.now(),
           ),
         );
-        sink = target.openWrite();
+        final out = target.openWrite();
+        sink = out;
 
         await for (final chunk in data.part) {
           size += chunk.length;
@@ -232,12 +277,14 @@ class UploadService {
             tooLarge = true;
             break;
           }
-          sink.add(chunk);
+          out.add(chunk);
+          hash.add(chunk);
         }
-        await sink.flush();
-        await sink.close();
+        await out.flush();
+        await out.close();
         sink = null;
-        break;
+        // Terlalu besar: jangan baca sisa body, langsung balas 413.
+        if (tooLarge) break;
       }
     } catch (e) {
       await sink?.close();
@@ -266,39 +313,57 @@ class UploadService {
       );
     }
 
+    final targetFile = target;
+    final id = fileId;
+    final computed = hash.close();
+
+    if (checksumField != null && !isSha256Hex(checksumField)) {
+      if (targetFile.existsSync()) targetFile.deleteSync();
+      return Response.badRequest(
+        body: jsonEncode({'ok': false, 'error': 'bad_checksum'}),
+        headers: {'content-type': 'application/json'},
+      );
+    }
+    if (checksumField != null && checksumField != computed) {
+      if (targetFile.existsSync()) targetFile.deleteSync();
+      _log.warn(
+        LogSource.upload,
+        'checksum ${rawName ?? 'file'} tidak cocok: '
+        '$checksumField != $computed — berkas dihapus',
+      );
+      return Response(
+        400,
+        body: jsonEncode({
+          'ok': false,
+          'error': 'checksum_mismatch',
+          'checksum': computed,
+        }),
+        headers: {'content-type': 'application/json'},
+      );
+    }
+
+    final safeName = FileStore.sanitizeFileName(rawName ?? 'file');
     final stored = StoredFile(
-      id: fileId,
-      name: FileStore.sanitizeFileName(rawName ?? 'file'),
-      storedName: FileStore.storedNameFor(fileId, rawName ?? 'file'),
+      id: id,
+      name: safeName,
+      storedName: FileStore.storedNameFor(id, safeName),
       size: size,
-      type: FileStore.contentTypeOf(rawName ?? 'file'),
+      type: FileStore.contentTypeOf(safeName),
       uploadedAt: DateTime.now(),
       uploaderDeviceId: conn.deviceId,
+      checksum: computed,
     );
 
     ref.read(uploadRegistryProvider.notifier).add(stored);
-    ref
-        .read(contentRegistryProvider.notifier)
-        .addFile(
-          fileId: stored.id,
-          type: stored.type,
-          title: stored.name,
-          size: stored.size,
-          thumbnailUrl: '/api/files/${stored.id}',
-        );
-    _autoShow(stored.sourceId);
-    _hub.broadcast(
-      SignalMessage.fileUploaded(
-        fileId: stored.id,
-        name: stored.name,
-        size: stored.size,
-        type: stored.type,
-        uploaderDeviceId: stored.uploaderDeviceId,
-      ),
-    );
+    publish(stored);
+    final chainedTo = ref
+        .read(uploadChainProvider)
+        .afterLocalUpload(stored, chain: chainRequested);
+
     _log.info(
       LogSource.upload,
-      'file diterima: ${stored.name} (${stored.size} byte)',
+      'file diterima: ${stored.name} (${stored.size} byte, '
+      'sha256 ${computed.substring(0, 12)}…)',
     );
 
     return Response.ok(
@@ -308,6 +373,9 @@ class UploadService {
         'name': stored.name,
         'size': stored.size,
         'type': stored.type.name,
+        'checksum': stored.checksum,
+        'chain': chainedTo > 0,
+        'childCount': chainedTo,
       }),
       headers: {'content-type': 'application/json'},
     );
@@ -325,7 +393,16 @@ class UploadService {
 
   Future<Response> _handleGet(Request request, String id) async {
     final auth = _authenticate(request);
-    if (auth.status != _AuthStatus.ok) return _unauthorized(auth);
+    var allowed = auth.status == _AuthStatus.ok;
+    if (!allowed) {
+      // PC yang menarik berkas berantai tidak punya `sessionToken` HP. Ia
+      // memakai token per-berkas dari `file_uploaded{pullToken}`.
+      allowed = ref
+          .read(pullTokenStoreProvider)
+          .allows(request.headers['x-nsvc-pull-token'], id);
+    }
+    if (!allowed) return _unauthorized(auth);
+
     final stored = ref.read(uploadRegistryProvider.notifier).byId(id);
     if (stored == null) {
       return Response(
@@ -343,15 +420,33 @@ class UploadService {
         headers: {'content-type': 'application/json'},
       );
     }
-    return Response.ok(
-      file.openRead(),
-      headers: {
-        'content-type': stored.type == ContentType.image
-            ? 'image/*'
-            : 'application/octet-stream',
-        'content-length': '${file.lengthSync()}',
-      },
-    );
+
+    final total = file.lengthSync();
+    final range = parseRangeHeader(request.headers['range'], total);
+    final headers = <String, String>{
+      'content-type': stored.type == ContentType.image
+          ? 'image/*'
+          : 'application/octet-stream',
+      'accept-ranges': 'bytes',
+      if (stored.checksum != null) 'x-nsvc-checksum': stored.checksum!,
+    };
+
+    switch (range.status) {
+      case RangeParse.unsatisfiable:
+        headers['content-range'] = 'bytes */$total';
+        return Response(416, headers: headers);
+      case RangeParse.ok:
+        headers['content-range'] = 'bytes ${range.start}-${range.end}/$total';
+        headers['content-length'] = '${range.end - range.start + 1}';
+        return Response(
+          206,
+          body: file.openRead(range.start, range.end + 1),
+          headers: headers,
+        );
+      case RangeParse.none:
+        headers['content-length'] = '$total';
+        return Response.ok(file.openRead(), headers: headers);
+    }
   }
 
   Future<Response> _handleDelete(Request request, String id) async {
@@ -377,6 +472,8 @@ class UploadService {
     }
     registry.remove(id);
     ref.read(contentRegistryProvider.notifier).remove(stored.sourceId);
+    // Token tarik untuk berkas ini tidak boleh lagi berlaku.
+    ref.read(pullTokenStoreProvider).revoke(id);
     _log.info(LogSource.upload, 'file dihapus: ${stored.name}');
     return Response.ok(
       jsonEncode({'ok': true, 'fileId': id}),
@@ -387,6 +484,67 @@ class UploadService {
 
 final uploadServiceProvider = Provider<UploadService>((ref) {
   final s = UploadService(ref);
+  // Route HTTP memegang instance ini sepanjang umur server; jangan sampai
+  // provider di-dispose saat tidak ada listener.
+  ref.keepAlive();
   ref.onDispose(() {});
   return s;
 });
+
+/// Status hasil parse header `Range`.
+enum RangeParse {
+  /// Tidak ada / tidak bisa dipahami → kirim seluruh berkas.
+  none,
+
+  /// Range sah → 206 Partial Content.
+  ok,
+
+  /// Awal range di luar ukuran berkas → 416.
+  unsatisfiable,
+}
+
+/// Parse satu header `Range: bytes=...` untuk berkas berukuran [size].
+///
+/// Hanya single-range yang didukung; header multi-range/malformed diabaikan
+/// dan berkas dikirim penuh (lebih aman daripada menebak). Fungsi murni
+/// supaya bisa diuji tanpa HTTP.
+({RangeParse status, int start, int end}) parseRangeHeader(
+  String? header,
+  int size,
+) {
+  const none = (status: RangeParse.none, start: 0, end: 0);
+  if (header == null || header.trim().isEmpty || size <= 0) return none;
+
+  final match = RegExp(r'^bytes=(\d*)-(\d*)$').firstMatch(header.trim());
+  if (match == null) return none;
+  final rawStart = match.group(1)!;
+  final rawEnd = match.group(2)!;
+  if (rawStart.isEmpty && rawEnd.isEmpty) return none;
+
+  int start;
+  int end;
+  if (rawStart.isEmpty) {
+    // Suffix range: N byte terakhir.
+    final suffix = int.tryParse(rawEnd);
+    if (suffix == null || suffix <= 0) return none;
+    start = size - suffix;
+    if (start < 0) start = 0;
+    end = size - 1;
+  } else {
+    final parsedStart = int.tryParse(rawStart);
+    if (parsedStart == null) return none;
+    start = parsedStart;
+    if (rawEnd.isEmpty) {
+      end = size - 1;
+    } else {
+      final parsedEnd = int.tryParse(rawEnd);
+      if (parsedEnd == null) return none;
+      end = parsedEnd >= size ? size - 1 : parsedEnd;
+    }
+  }
+
+  if (start >= size || start > end) {
+    return (status: RangeParse.unsatisfiable, start: 0, end: 0);
+  }
+  return (status: RangeParse.ok, start: start, end: end);
+}

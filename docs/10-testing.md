@@ -20,11 +20,17 @@ Langkah eksekusi dan lembar hasil uji manual: [`12-manual-test-checklist.md`](12
 | QualityManager | `test/quality_manager_test.dart` | main=high, kecil=low; budget 25 Mbps dengan 9 stream → total ≤ budget; hysteresis; loss>5% turun |
 | IceFilter | `test/ice_filter_test.dart` | parse protocol dari candidate string; udp_only buang tcp; tcp_only buang udp |
 | YouTube URL | `test/youtube_url_test.dart` | `watch?v=`, `youtu.be/`, `shorts/`, `embed/`, dengan query tambahan, invalid |
-| Upload | `test/upload_service_test.dart` | sanitasi nama (`../`, spasi, unicode); tolak ekstensi; tolak > 2 GB; 401 tanpa token; 403 DELETE non-operator; **upload langsung auto-show di Program** |
+| Upload | `test/upload_service_test.dart` | sanitasi nama (`../`, spasi, unicode); tolak ekstensi; tolak > 2 GB; 401 tanpa token; 403 DELETE non-operator; **upload langsung auto-show di Program**; **checksum cocok/ditolak (400 `checksum_mismatch`)/format salah (`bad_checksum`)**; server tetap menghitung tanpa field; `Range` → 206/416 + `Content-Range`; pull token tanpa bearer; pull token berkas lain → 401; delete mencabut token |
+| Checksum (v3.5) | `test/file_checksum_test.dart` | vektor NIST `sha256Hex`; `isSha256Hex` (huruf besar, panjang, non-hex); `Sha256Accumulator` potongan kecil / add setelah close / close dua kali; `sha256File` & `sha256Stream` berkas 1 MB bertahap; satu byte berubah → beda |
+| Tarik berantai (v3.5) | `test/upload_chain_test.dart` | `ChainDownloader`: tarik penuh 200 + verifikasi; resume `Range` → 206 menyambung; server abaikan `Range` → tulis ulang (tidak dobel); checksum salah → `.part` dihapus; header checksum induk beda → batal sebelum menulis; 401/404/416; tarikan belum lengkap → `.part` dipertahankan; berkas kosong; `.part` > ukuran → buang; IPv6 dikurung siku; `parseRangeHeader` (`N-`, `a-b`, `-N`, 416, bentuk asing) |
+| Pull token (v3.5) | `test/pull_token_store_test.dart` | token hanya berlaku untuk berkasnya; kosong/tak dikenal ditolak; ttl 1 jam (tepat batas = kedaluwarsa); token lama dipangkas; revoke per berkas; dua token berbeda |
+| Rantai upload (hub asli, v3.5) | `test/upload_chain_flow_test.dart` | hub asli + WS + HTTP: HP lapor 2 kandidat → `topology_update.chainUpload`; upload `chain=1` → `chain:true`, `childCount:2`, checksum; 2 `file_uploaded` beralamat dengan `from`=hub, `sourceHubId`, `pullToken`; token itu benar-benar dipakai `GET` `Range` → 206; tanpa anak → `chain:false`, tanpa pesan beralamat |
 | Layout | `test/layout_test.dart` | semua rect dalam 0–1; grid3x3 9 slot; z-order pip |
 | OutputManager | `test/output_manager_test.dart` | `enable()` ditolak saat Program kosong; `autoEnable()` dilewati bila hanya 1 monitor; `programHasContent` mengikuti stage |
 | StageController (aditif) | `test/stage_controller_test.dart` | `showAdditive`: sumber baru di depan tanpa menendang yang lama; idempoten; layout menyesuaikan jumlah sumber |
-| MediaSync (remote) | `media_remote/test/media_sync_test.dart` | berkas sama di beberapa PC jadi satu kelompok (kunci nama+ukuran+pengirim); `fileIdByServer` per PC |
+| MediaSync (remote) | `media_remote/test/media_sync_test.dart` | berkas sama di beberapa PC jadi satu kelompok (kunci checksum; fallback nama+ukuran+pengirim); checksum beda tetap terpisah; `fileIdByServer` per PC |
+| Rencana upload (remote, v3.5) | `media_remote/test/upload_service_test.dart` | `planUploadTargets`: chain hanya bila semua PC mendukung + hub siap + punya anak; satu PC lama → mesh; hub terputus/belum siap → mesh; 1 PC → mesh; target kosong; urutan deterministik; `RemoteFile`/`UploadTask` field Stage 5 |
+| HubSelector rantai (remote, v3.5) | `media_remote/test/hub_selector_test.dart` | `topology_update.chainUpload` disimpan & dicabut; `server_info.chainUpload` → `supportsFileChain`; server tanpa field = tidak mendukung; `file_uploaded{to}` diteruskan tanpa menulis ulang `from`; broadcast tanpa `to` tidak diteruskan ke PC lain |
 | Daftar PC & Pengaturan (remote) | `media_remote/test/servers_settings_test.dart` | tile PC (status/transport/ping/OPERATOR, tombol minimize/restore/putus); ServerListSheet identik dengan tab; pengaturan tersimpan, dimuat ulang, dan diterapkan ke PeerSessionManager |
 
 ## Widget Test
@@ -68,6 +74,10 @@ Langkah eksekusi dan lembar hasil uji manual: [`12-manual-test-checklist.md`](12
 | F10 | HP ke-10 connect saat maxStreams=9 | hello OK, `stream_started` → `error LIMIT_REACHED` |
 | F11 | TURN mati di mode relay_only | iceConnectionState failed; UI merah; log jelas |
 | F12 | Monitor kedua dicabut saat output aktif | jendela output pindah ke monitor utama / fullscreen utama |
+| F13 | Jaringan PC putus saat tarik berantai 500 MB, lalu kembali | `.part` dipertahankan; tarikan lanjut lewat `Range: bytes=<offset>-`; checksum akhir cocok; berkas terdaftar sekali |
+| F14 | Satu byte berkas berubah di induk saat tarik berantai | checksum tidak cocok → `.part` dihapus, berkas tidak didaftarkan, log jelas (tidak ada berkas rusak tampil) |
+| F15 | Satu PC masih versi Stage 4 (tanpa `chainUpload`) | HP kembali ke mesh: semua PC menerima upload langsung; tidak ada PC yang kehilangan berkas |
+| F16 | Hub mati saat HP meng-upload dengan `chain=1` | upload ke hub gagal → HP mengirim langsung ke PC lain (fallback mesh); PC yang sudah menerima tidak dikirimi ulang |
 
 ## Pengukuran Performa (server)
 

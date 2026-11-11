@@ -55,7 +55,9 @@ lib/
 │   ├── player/slot_player.dart       media_kit Player per sourceId
 │   ├── player/media_control_service.dart  handler `control` dari HP: play/pause/stop/seek/volume/mute/loop/playAt (v2)
 │   ├── upload/file_store.dart        whitelist ekstensi, sanitasi nama, folder uploads/
-│   ├── upload/upload_service.dart    route HTTP /api/upload, /api/files, UploadRegistry
+│   ├── upload/upload_service.dart    route HTTP /api/upload, /api/files (+Range, pull token), UploadRegistry
+│   ├── upload/pull_token_store.dart  (v3.5) token tarik per berkas (1 jam), dicabut saat delete
+│   ├── upload/upload_chain.dart      (v3.5) ChainDownloader (node) + UploadChain (hub): .part, Range, verifikasi
 │   ├── youtube/youtube_service.dart  handler youtube_open/close, batas 2 aktif
 │   ├── youtube/youtube_player_pool.dart  webview_windows + HTML IFrame API, 1 webview/video
 │   ├── wallpaper/wallpaper_service.dart
@@ -112,7 +114,7 @@ lib/
 │   ├── webrtc/
 │   │   ├── peer_session_manager.dart ORCHESTRATOR: Map<serverId, PeerSession> (v2)
 │   │   ├── peer_session.dart        satu RTCPeerConnection + offer/answer/ice
-│   │   ├── hub_selector.dart        (v3) pilih hub dari topology_update, teruskan sinyal relay
+│   │   ├── hub_selector.dart        (v3) pilih hub, teruskan sinyal relay + file_uploaded bertarget (v3.5)
 │   │   ├── rtc_sender.dart           wrapper backward-compat atas PeerSessionManager
 │   │   ├── talkback_receiver.dart    talkback_offer/answer/ice → audio server→HP (v2)
 │   │   ├── rtc_stats.dart            parser getStats (identik di server), stats tiap 2 s
@@ -121,7 +123,7 @@ lib/
 │   ├── screen/screen_capture_service.dart   MethodChannel ke Kotlin foreground service
 │   ├── settings/remote_settings.dart  pengaturan persisten (preset/skala/mic) + SettingsController (v2)
 │   ├── stage/stage_status.dart       state dari stage_state
-│   ├── upload/upload_service.dart    dio progress
+│   ├── upload/upload_service.dart    dio progress, SHA-256, planUploadTargets chain/mesh
 │   ├── youtube/youtube_url.dart      parse videoId
 │   └── stage/studio_control.dart     stage_command (operator)
 └── ui/
@@ -222,6 +224,7 @@ Semua provider berumur panjang dideklarasikan dengan `Ref.keepAlive()` atau dibu
 | `shared_preferences` | remote | deviceId, server terakhir | Android |
 | `permission_handler` | remote | kamera/mic/notifikasi | Android |
 | `device_info_plus` | remote | model, OS | Android |
+| `crypto` | shared | SHA-256 streaming untuk checksum upload berantai (Stage 5) | semua |
 
 ## Konvensi
 

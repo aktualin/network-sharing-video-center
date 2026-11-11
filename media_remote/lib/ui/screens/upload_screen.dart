@@ -161,6 +161,7 @@ class _TaskTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final (Color color, String status) = switch (task.status) {
+      UploadStatus.hashing => (AppColors.textSecondary, 'Checksum'),
       UploadStatus.running => (AppColors.accent, 'Mengirim'),
       UploadStatus.done => (AppColors.success, 'Selesai'),
       UploadStatus.failed => (AppColors.onAir, 'Gagal'),
@@ -190,6 +191,17 @@ class _TaskTile extends ConsumerWidget {
             LinearProgressIndicator(
               value: task.status == UploadStatus.done ? 1 : task.progress,
             ),
+            if (task.note != null)
+              Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.xs),
+                child: Text(
+                  task.note!,
+                  style: const TextStyle(
+                    color: AppColors.textSecondary,
+                    fontSize: 11,
+                  ),
+                ),
+              ),
             if (task.error != null)
               Padding(
                 padding: const EdgeInsets.only(top: AppSpacing.xs),

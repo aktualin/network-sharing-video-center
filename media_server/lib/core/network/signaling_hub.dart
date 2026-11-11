@@ -378,6 +378,9 @@ class SignalingHub {
       name: identity.hostName(serverName),
       macAddress: identity.cachedMacAddress,
       version: appVersion,
+      // Build ini bisa menarik berkas dari induk (Stage 5). HP hanya
+      // meng-upload sekali bila semua PC yang terhubung mengumumkannya.
+      chainUpload: true,
     ));
   }
 

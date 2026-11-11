@@ -394,6 +394,11 @@ void main() {
           name: 'a.mp4',
           size: 1,
           type: ContentType.file,
+          checksum: '0' * 64,
+          sourceHubId: 'hub-1',
+          from: 'hub-1',
+          to: 'leaf-1',
+          pullToken: 'pull-token-1234567890',
         ),
         SignalMessage.kick(),
         SignalMessage.serverInfo(
@@ -401,6 +406,7 @@ void main() {
           name: 'Studio',
           macAddress: 'aa:bb:cc',
           version: '1.0',
+          chainUpload: true,
         ),
         SignalMessage.windowCommand(command: WindowCommand.minimize),
         SignalMessage.windowState(state: WindowState.minimized),
@@ -414,6 +420,7 @@ void main() {
           childIds: ['c1', 'c2'],
           tier: 0,
           fanOutMax: 20,
+          chainUpload: true,
         ),
         SignalMessage.relayOffer(streamId: 'rl-1', sdp: 'v=0'),
         SignalMessage.relayAnswer(streamId: 'rl-1', sdp: 'v=0'),
@@ -561,6 +568,46 @@ void main() {
       expect(m.payload.containsKey('backupId'), isFalse);
     });
 
+    test('topology_update chainUpload (Stage 5) round-trip', () {
+      final m = SignalMessage.topologyUpdate(
+        hubId: 'hub-1',
+        role: RelayRole.hub,
+        tier: 0,
+        chainUpload: true,
+      );
+      final back = SignalMessage.decode(m.encode());
+      expect(back.payload['chainUpload'], isTrue);
+    });
+
+    test('topology_update tanpa chainUpload tidak mengirim field', () {
+      final m = SignalMessage.topologyUpdate(
+        hubId: 'hub-1',
+        role: RelayRole.hub,
+        tier: 0,
+      );
+      expect(m.payload.containsKey('chainUpload'), isFalse);
+    });
+
+    test('topology_update chainUpload bukan bool ditolak', () {
+      final json = {
+        'v': protocolVersion,
+        'type': 'topology_update',
+        'id': 'x',
+        'payload': {
+          'hubId': 'hub-1',
+          'role': 'hub',
+          'childIds': <String>[],
+          'tier': 0,
+          'fanOutMax': 20,
+          'chainUpload': 'yes',
+        },
+      };
+      expect(
+        () => SignalMessage.fromJson(json),
+        throwsA(isA<ProtocolException>()),
+      );
+    });
+
     test('topology_update backupId bukan string ditolak', () {
       final json = {
         'v': protocolVersion,
@@ -644,6 +691,70 @@ void main() {
           reason: 'tanpa $drop',
         );
       }
+    });
+
+    test('file_uploaded Stage 5 round-trip', () {
+      final m = SignalMessage.fileUploaded(
+        fileId: 'f',
+        name: 'a.mp4',
+        size: 10,
+        type: ContentType.file,
+        checksum: 'a' * 64,
+        sourceHubId: 'hub-1',
+        from: 'hub-1',
+        to: 'leaf-1',
+        pullToken: 'pull-token-1234567890',
+      );
+      final back = SignalMessage.decode(m.encode());
+      expect(back.str('checksum'), 'a' * 64);
+      expect(back.str('sourceHubId'), 'hub-1');
+      expect(back.str('from'), 'hub-1');
+      expect(back.str('to'), 'leaf-1');
+      expect(back.str('pullToken'), 'pull-token-1234567890');
+    });
+
+    test('file_uploaded tanpa field Stage 5 tetap valid', () {
+      final m = SignalMessage.fileUploaded(
+        fileId: 'f',
+        name: 'a.mp4',
+        size: 10,
+        type: ContentType.file,
+      );
+      final back = SignalMessage.decode(m.encode());
+      expect(back.payload.containsKey('checksum'), isFalse);
+      expect(back.payload.containsKey('pullToken'), isFalse);
+    });
+
+    test('file_uploaded checksum bukan hex ditolak', () {
+      for (final bad in ['x' * 64, 'A' * 64, 'a' * 63, 'a' * 65]) {
+        final json = {
+          'v': protocolVersion,
+          'type': 'file_uploaded',
+          'id': 'x',
+          'payload': {
+            'fileId': 'f',
+            'name': 'a.mp4',
+            'size': 10,
+            'type': 'file',
+            'checksum': bad,
+          },
+        };
+        expect(
+          () => SignalMessage.fromJson(json),
+          throwsA(isA<ProtocolException>()),
+          reason: bad,
+        );
+      }
+    });
+
+    test('server_info chainUpload (Stage 5) round-trip', () {
+      final m = SignalMessage.serverInfo(
+        os: 'windows',
+        name: 'Studio',
+        chainUpload: true,
+      );
+      final back = SignalMessage.decode(m.encode());
+      expect(back.payload['chainUpload'], isTrue);
     });
 
     test('relay offer/answer/ice round-trip', () {

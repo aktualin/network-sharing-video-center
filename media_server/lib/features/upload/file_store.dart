@@ -12,6 +12,8 @@ class StoredFile {
     required this.type,
     required this.uploadedAt,
     this.uploaderDeviceId,
+    this.checksum,
+    this.sourceHubId,
   });
 
   /// Id acak (uuid) yang dipakai di URL dan sebagai sourceId (`file:<id>`).
@@ -28,6 +30,16 @@ class StoredFile {
   final DateTime uploadedAt;
   final String? uploaderDeviceId;
 
+  /// SHA-256 isi berkas (hex huruf kecil), dihitung server saat menulis.
+  ///
+  /// Null hanya untuk berkas lama yang tersimpan sebelum Stage 5; berkas baru
+  /// selalu punya checksum. Dipakai untuk verifikasi rantai dan pengelompokan
+  /// berkas yang sama di beberapa PC.
+  final String? checksum;
+
+  /// `host:port` hub asal rantai (null bila berkas masuk lewat mesh).
+  final String? sourceHubId;
+
   /// sourceId sesuai format protokol: `file:<id>`.
   String get sourceId => 'file:$id';
 
@@ -37,6 +49,8 @@ class StoredFile {
         'size': size,
         'type': type.name,
         'uploaderDeviceId': ?uploaderDeviceId,
+        'checksum': ?checksum,
+        'sourceHubId': ?sourceHubId,
       };
 
   static const sourceIdPrefix = 'file:';

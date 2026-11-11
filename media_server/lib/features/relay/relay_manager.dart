@@ -162,6 +162,16 @@ class RelayManager {
     return pending.toList()..sort();
   }
 
+  /// True bila hub boleh menerima **satu** upload lalu menyebarkannya
+  /// berantai (Stage 5).
+  ///
+  /// Syaratnya tree sudah dibentuk dan semua PC yang dilaporkan sudah punya
+  /// tempat serta link yang berhasil. Kalau ada kandidat tertunda, HP harus
+  /// tetap meng-upload ke semua PC (mesh) supaya tidak ada PC yang kehilangan
+  /// berkas — nilai ini diumumkan lewat `topology_update.chainUpload`.
+  bool get canChainUpload =>
+      isHub && _topology != null && pendingCandidates.isEmpty;
+
   MediaSource? get source => _source;
 
   /// Daftarkan handler pesan. Aman dipanggil sebelum server listen; peran
@@ -876,6 +886,9 @@ class RelayManager {
       tier: 0,
       fanOutMax: fanOutMax,
       backupId: backup,
+      // Stage 5: hanya hub dengan tree lengkap yang boleh menerima satu
+      // upload; selain itu HP kembali mengirim ke semua PC.
+      chainUpload: role == RelayRole.hub ? canChainUpload : null,
     );
   }
 

@@ -53,6 +53,13 @@ class ServerConnection {
   int _attempt = 0;
   bool _disposed = false;
 
+  /// Build server mendukung tarik berantai (`server_info.chainUpload`).
+  ///
+  /// Server lama tidak mengirim field ini. HP hanya meng-upload sekali bila
+  /// **semua** PC yang terhubung mengumumkannya — kalau tidak, berkas akan
+  /// hilang di PC yang belum mendukung (Stage 5).
+  bool _supportsFileChain = false;
+
   /// Server menolak autentikasi (PIN salah / perangkat diblokir).
   ///
   /// Setelah itu koneksi tidak boleh dicoba ulang otomatis — retry dengan
@@ -95,6 +102,9 @@ class ServerConnection {
   /// True bila server menolak versi protokol pada percobaan terakhir.
   bool get versionRejected => _versionRejected;
 
+  /// True bila server ini bisa menarik berkas berantai (Stage 5).
+  bool get supportsFileChain => _supportsFileChain;
+
   void _setState(SignalingStatus s) {
     _state = s;
     onStateChanged(this);
@@ -114,6 +124,7 @@ class ServerConnection {
     _versionRejected = false;
     _handshakeStarted = false;
     _sessionEstablished = false;
+    _supportsFileChain = false;
     _deviceIdFn = deviceIdFn;
     _displayNameFn = displayNameFn;
     _setState(
@@ -135,6 +146,7 @@ class ServerConnection {
     _token = null;
     _role = null;
     _serverName = null;
+    _supportsFileChain = false;
     _setState(const SignalingStatus());
   }
 
@@ -260,6 +272,9 @@ class ServerConnection {
         onStageSnapshot(this, msg);
       case MessageType.fileUploaded:
         onFileUploaded(this, msg);
+        // Fitur lain (penerus rantai di `HubSelector`) juga perlu pesan ini;
+        // pengumuman biasa tetap diproses `onFileUploaded` di atas.
+        _handlers[MessageType.fileUploaded]?.call(msg);
       case MessageType.showResponse:
         onShowResponse(this, msg);
       case MessageType.serverInfo:
@@ -310,6 +325,9 @@ class ServerConnection {
   void _onServerInfo(SignalMessage msg) {
     final osName = msg.str('os') ?? '';
     final name = msg.str('name') ?? '';
+    // Stage 5: build yang bisa menarik berkas dari induk. Field absen =
+    // server lama, jangan pernah dianggap mendukung.
+    _supportsFileChain = msg.payload['chainUpload'] == true;
     final label = name.isNotEmpty
         ? name
         : (osName.isNotEmpty ? osName : _serverName);

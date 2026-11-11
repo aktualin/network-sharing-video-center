@@ -46,9 +46,12 @@ class RemoteFileGroups extends Notifier<List<RemoteFileGroup>> {
   void rebuild(List<RemoteFile> files) {
     final byKey = <String, List<RemoteFile>>{};
     for (final f in files) {
-      // Kunci kelompok: nama + ukuran + pengirim. Dua berkas berbeda dengan
-      // nama sama tetap terpisah bila ukuran/pengirim berbeda.
-      final key = '${f.name}|${f.size}|${f.uploaderDeviceId ?? ''}';
+      // Kunci kelompok: checksum bila ada (Stage 5) — dua salinan berkas yang
+      // sama di PC berbeda pasti punya SHA-256 sama, walau nama/uploader
+      // berbeda. Server lama tanpa checksum memakai nama + ukuran + pengirim.
+      final key = f.checksum != null && f.checksum!.isNotEmpty
+          ? 'sha:${f.checksum}'
+          : '${f.name}|${f.size}|${f.uploaderDeviceId ?? ''}';
       byKey.putIfAbsent(key, () => []).add(f);
     }
     final groups = <RemoteFileGroup>[];

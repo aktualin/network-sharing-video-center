@@ -6,6 +6,8 @@ library;
 
 import 'dart:convert';
 
+import 'sha256_hex.dart';
+
 /// Versi protokol pada field `v` di amplop.
 ///
 /// v1 → v2 (NSVC v3, skala 100 PC): pesan hub/relay baru, enum `RelayRole`,
@@ -470,6 +472,22 @@ class SignalMessage {
       case MessageType.fileUploaded:
         _requireString('fileId');
         _requireString('name');
+        // Stage 5 — semua field opsional supaya server/APK lama tetap bisa
+        // membaca pengumuman biasa. Checksum yang ada wajib berbentuk hex
+        // huruf kecil 64 karakter; kalau tidak, node akan menolak berkas
+        // yang salah dan menganggapnya rusak.
+        final checksum = payload['checksum'];
+        if (checksum != null &&
+            !isSha256Hex(checksum is String ? checksum : null)) {
+          throw ProtocolException(
+            ErrorCode.badMessage,
+            '"checksum" harus SHA-256 hex huruf kecil (64 karakter)',
+          );
+        }
+        _optionalString('sourceHubId');
+        _optionalString('from');
+        _optionalString('to');
+        _optionalString('pullToken');
       case MessageType.error:
         _requireString('code');
       case MessageType.stats:
@@ -493,6 +511,14 @@ class SignalMessage {
       case MessageType.serverInfo:
         _requireString('os');
         _requireString('name', min: 1, max: 40);
+        // Stage 5: build yang mendukung tarik berantai. Opsional karena
+        // server lama tidak mengirimnya.
+        if (payload['chainUpload'] != null && payload['chainUpload'] is! bool) {
+          throw ProtocolException(
+            ErrorCode.badMessage,
+            '"chainUpload" harus bool',
+          );
+        }
       case MessageType.windowCommand:
         _requireString('command');
       case MessageType.windowState:
@@ -544,6 +570,13 @@ class SignalMessage {
         _optionalString('to');
         // Backup hub yang di-pin operator (Stage 4), `host:port`.
         _optionalString('backupId');
+        // Stage 5: hub siap menerima satu upload lalu menyebarkannya.
+        if (payload['chainUpload'] != null && payload['chainUpload'] is! bool) {
+          throw ProtocolException(
+            ErrorCode.badMessage,
+            '"chainUpload" harus bool',
+          );
+        }
         // HP penerus untuk tiap anak (anak → deviceId HP). Wajib ada bila
         // node ini sub-relay: PC tidak punya kanal sinyal ke PC lain.
         final childOwners = payload['childOwners'];
@@ -900,12 +933,23 @@ class SignalMessage {
   factory SignalMessage.webClose({required String url}) =>
       SignalMessage(type: MessageType.webClose, payload: {'url': url});
 
+  /// Berkas baru tersedia.
+  ///
+  /// Tanpa `to` = broadcast ke semua HP (perilaku v1/v2). Dengan `to` =
+  /// perintah tarik berantai untuk satu PC (Stage 5); pesan dititipkan lewat
+  /// HP pemilik PC tujuan dan `from` **tidak** boleh ditulis ulang karena
+  /// dipakai PC tujuan untuk mencocokkan induknya.
   factory SignalMessage.fileUploaded({
     required String fileId,
     required String name,
     required int size,
     required ContentType type,
     String? uploaderDeviceId,
+    String? checksum,
+    String? sourceHubId,
+    String? from,
+    String? to,
+    String? pullToken,
   }) => SignalMessage(
     type: MessageType.fileUploaded,
     payload: {
@@ -914,6 +958,16 @@ class SignalMessage {
       'size': size,
       'type': type.name,
       'uploaderDeviceId': ?uploaderDeviceId,
+      // SHA-256 hex huruf kecil. Ada di semua pengumuman Stage 5; hilang pada
+      // server lama sehingga HP memakai pengelompokan lama.
+      'checksum': ?checksum,
+      // `host:port` hub asal rantai (dipertahankan di setiap hop).
+      'sourceHubId': ?sourceHubId,
+      // Alamat induk pengirim (untuk validasi PC tujuan) & tujuan beralamat.
+      'from': ?from,
+      'to': ?to,
+      // Token tarik berumur pendek untuk `GET /api/files/<fileId>`.
+      'pullToken': ?pullToken,
     },
   );
 
@@ -927,6 +981,7 @@ class SignalMessage {
     required String name,
     String? macAddress,
     String? version,
+    bool? chainUpload,
   }) => SignalMessage(
     type: MessageType.serverInfo,
     payload: {
@@ -934,6 +989,9 @@ class SignalMessage {
       'name': name,
       'macAddress': ?macAddress,
       'version': ?version,
+      // Build ini mendukung tarik berantai (Stage 5). HP hanya meng-upload
+      // sekali bila **semua** PC yang terhubung mengumumkannya.
+      'chainUpload': ?chainUpload,
     },
   );
 
@@ -1020,6 +1078,7 @@ class SignalMessage {
     String? to,
     Map<String, String> childOwners = const {},
     String? backupId,
+    bool? chainUpload,
   }) => SignalMessage(
     type: MessageType.topologyUpdate,
     payload: {
@@ -1037,6 +1096,9 @@ class SignalMessage {
       // di pesan peran supaya HP bisa langsung mempromosikannya saat hub
       // berhenti mengirim heartbeat.
       'backupId': ?backupId,
+      // Stage 5: hub siap menerima satu upload lalu menyebarkannya. False/absen
+      // berarti HP harus tetap meng-upload ke semua PC (mesh).
+      'chainUpload': ?chainUpload,
     },
   );
 

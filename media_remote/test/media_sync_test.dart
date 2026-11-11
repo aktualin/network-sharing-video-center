@@ -10,6 +10,7 @@ RemoteFile _file(
   int size, {
   String? serverId,
   String? uploader,
+  String? checksum,
 }) => RemoteFile(
   fileId: fileId,
   name: name,
@@ -17,6 +18,7 @@ RemoteFile _file(
   type: ContentType.file,
   serverId: serverId,
   uploaderDeviceId: uploader,
+  checksum: checksum,
 );
 
 void main() {
@@ -78,6 +80,60 @@ void main() {
 
       container.read(remoteFileGroupsProvider.notifier).rebuild([]);
       expect(container.read(remoteFileGroupsProvider), isEmpty);
+    });
+
+    test('checksum sama digabung walau nama/uploader berbeda', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      container.read(remoteFileGroupsProvider.notifier).rebuild([
+        _file(
+          'id-a',
+          'video.mp4',
+          100,
+          serverId: 'a',
+          uploader: 'hp1',
+          checksum: 'a' * 64,
+        ),
+        // Salinan hasil tarik berantai: nama sama, uploader bisa berbeda.
+        _file(
+          'id-b',
+          'video.mp4',
+          100,
+          serverId: 'b',
+          uploader: 'pc',
+          checksum: 'a' * 64,
+        ),
+      ]);
+
+      final groups = container.read(remoteFileGroupsProvider);
+      expect(groups, hasLength(1));
+      expect(groups.single.serverCount, 2);
+      expect(groups.single.fileIdByServer, {'a': 'id-a', 'b': 'id-b'});
+    });
+
+    test('checksum berbeda tetap terpisah walau nama & ukuran sama', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      container.read(remoteFileGroupsProvider.notifier).rebuild([
+        _file('id-a', 'video.mp4', 100, serverId: 'a', checksum: 'a' * 64),
+        _file('id-b', 'video.mp4', 100, serverId: 'b', checksum: 'b' * 64),
+      ]);
+
+      expect(container.read(remoteFileGroupsProvider), hasLength(2));
+    });
+
+    test('berkas ber-checksum tidak digabung dengan yang tanpa checksum', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      container.read(remoteFileGroupsProvider.notifier).rebuild([
+        _file('id-a', 'video.mp4', 100, serverId: 'a', checksum: 'a' * 64),
+        _file('id-b', 'video.mp4', 100, serverId: 'b'),
+      ]);
+
+      expect(container.read(remoteFileGroupsProvider), hasLength(2));
     });
   });
 }

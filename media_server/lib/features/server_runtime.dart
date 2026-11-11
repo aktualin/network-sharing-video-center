@@ -13,6 +13,7 @@ import 'relay/relay_leaf.dart';
 import 'relay/relay_manager.dart';
 import 'stage/stage_commands.dart';
 import 'stage/stage_sync.dart';
+import 'upload/upload_chain.dart';
 import 'webrtc/peer_manager.dart';
 import 'webrtc/quality_manager.dart';
 import 'webrtc/resolution_requests.dart';
@@ -47,6 +48,9 @@ class ServerRuntime {
     // Handler didaftarkan sebelum listen supaya pesan awal tidak terlewat.
     ref.read(relayManagerProvider).attach();
     ref.read(relayLeafProvider).attach();
+    // Upload berantai (Stage 5): handler `file_uploaded` beralamat harus
+    // terdaftar sebelum server menerima pesan dari HP.
+    ref.read(uploadChainProvider).attach();
     // Sinkronisasi status stage ke perangkat + persistensi stage.json.
     ref.read(stageSyncProvider).start();
     // Handler show_request & stage_command dari HP.

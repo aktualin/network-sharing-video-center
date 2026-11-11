@@ -10,6 +10,9 @@ dependencies:
   flutter:
     sdk: flutter
   flutter_webrtc: ^1.6.3
+  # SHA-256 untuk upload berantai (Stage 5): checksum dihitung sekali di HP,
+  # diverifikasi di setiap node sebelum berkas dipakai.
+  crypto: ^3.0.8
 
 dev_dependencies:
   flutter_lints: ^6.0.0

@@ -43,12 +43,12 @@ flutter test test/protocol_test.dart -j 1              # -j 1 avoids port-test f
 
 ### Current test state at HEAD — read this before assuming green
 
-- `media_remote`: **227 pass, 0 fail.**
-- `media_server`: **308 pass, 0 fail** (verified 2026-11-11, NSVC v3 Stage 4).
+- `media_remote`: **258 pass, 0 fail.**
+- `media_server`: **362 pass, 0 fail** (verified 2026-11-11, NSVC v3 Stage 5).
   Earlier baselines of 160/212 were from v2; the v3 stages (Stage 1 protocol
   bump — `protocolVersion` 1 → 2, `RelayRole`, hub/relay messages — then
-  Stages 2–4: hub, tree, failover) added the rest. The four failures
-  previously documented here — the
+  Stages 2–5: hub, tree, failover, chain upload) added the rest. The four
+  failures previously documented here — the
   `_OutputToggle` Row overflow in `stage_page.dart:244` and the
   `ref.read`-after-dispose in `output_manager.dart:69` reached via
   `YoutubeService._autoShow` — were fixed in the "Sesi 11 Nov 2026" pass (see
@@ -135,6 +135,19 @@ and `pairing_qr.dart`.
   Two hubs → smallest `host:port` wins, loser gets
   `error{TOPOLOGY_CONFLICT}` and stands down. Physical failover is **not**
   verified; don't claim the < 3 s target as met.
+- **Chain upload (v3 Stage 5):** the phone uploads **once** to the hub
+  (`POST /api/upload` with `checksum` + `chain=1`); the hub verifies the
+  SHA-256 it computes while writing, then sends addressed
+  `file_uploaded{to, from, pullToken, checksum}` through the phone that owns
+  each child. Nodes `GET /api/files/:id` from their parent with
+  `x-nsvc-pull-token` and `Range` (resume `.part`), verify the checksum, then
+  announce and forward to their own children. `from` is **not** rewritten when
+  the phone forwards (unlike relay signals) because the child matches it to
+  `parentId`. Chain only happens when every PC advertises
+  `server_info.chainUpload`, the hub advertises `topology_update.chainUpload`,
+  and the tree has children (`planUploadTargets`); otherwise the phone falls
+  back to mesh. Physical 500 MB / 100 PC / network-drop resume runs are
+  **not** verified — report them as TIDAK TERUJI.
 
 ### Stage
 

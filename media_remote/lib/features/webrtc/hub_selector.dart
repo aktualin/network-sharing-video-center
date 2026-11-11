@@ -23,6 +23,7 @@ class HubSelection {
     this.hubServerId,
     this.childIds = const [],
     this.backupHubId,
+    this.chainUpload = false,
   });
 
   /// `host:port` PC yang menyatakan dirinya hub (mis. `192.168.1.10:45678`).
@@ -42,6 +43,10 @@ class HubSelection {
   /// dilakukan saat failover (`HubEndpoint.normalize`).
   final String? backupHubId;
 
+  /// Hub menyatakan tree-nya lengkap sehingga satu upload dari HP bisa
+  /// disebarkan berantai (`topology_update.chainUpload`, Stage 5).
+  final bool chainUpload;
+
   bool get relayActive => hubServerId != null;
 
   /// Kembali ke mesh (relay dimatikan hub).
@@ -50,7 +55,7 @@ class HubSelection {
   @override
   String toString() =>
       'HubSelection(hub: $hubServerId, children: ${childIds.length}, '
-      'backup: ${backupHubId ?? '-'})';
+      'backup: ${backupHubId ?? '-'}, chain: $chainUpload)';
 }
 
 /// Server yang harus dibuka sesi medianya.
@@ -170,6 +175,8 @@ class HubSelector extends Notifier<HubSelection> {
     conn.on(MessageType.relayAnswer, (m) => forwardRelay(id, m));
     conn.on(MessageType.relayIce, (m) => forwardRelay(id, m));
     conn.on(MessageType.hubHeartbeat, (m) => onHubHeartbeat(id, m));
+    // Stage 5: hub menitipkan perintah tarik berantai lewat HP ini.
+    conn.on(MessageType.fileUploaded, (m) => forwardFileUpload(id, m));
   }
 
   void _attachToExisting() {
@@ -227,6 +234,7 @@ class HubSelector extends Notifier<HubSelection> {
       conn.removeHandler(MessageType.relayAnswer);
       conn.removeHandler(MessageType.relayIce);
       conn.removeHandler(MessageType.hubHeartbeat);
+      conn.removeHandler(MessageType.fileUploaded);
     }
   }
 
@@ -269,9 +277,11 @@ class HubSelector extends Notifier<HubSelection> {
 
       final backup = msg.str('backupId');
       final children = childIds ?? const <String>[];
+      final chain = msg.payload['chainUpload'] == true;
       final changed = current != serverId;
       if (!changed &&
           backup == state.backupHubId &&
+          chain == state.chainUpload &&
           _sameIds(children, state.childIds)) {
         return;
       }
@@ -283,6 +293,7 @@ class HubSelector extends Notifier<HubSelection> {
         hubServerId: serverId,
         childIds: children,
         backupHubId: backup,
+        chainUpload: chain,
       );
       if (changed) {
         _log.info(LogSource.webrtc, 'hub terdeteksi: $serverId');
@@ -517,6 +528,29 @@ class HubSelector extends Notifier<HubSelection> {
 
   /// Teruskan pesan relay dari [fromServerId] ke server tujuan (`to`).
   void forwardRelay(String fromServerId, SignalMessage msg) {
+    _forward(fromServerId, msg, preserveFrom: false);
+  }
+
+  /// Teruskan `file_uploaded` beralamat ke PC tujuan (Stage 5).
+  ///
+  /// Berbeda dari sinyal relay, field `from` **tidak** ditulis ulang: PC
+  /// tujuan mencocokkannya dengan `parentId` yang dihitung hub sendiri. Bila
+  /// HP menulis ulang `from` dengan `serverId` versinya (bisa hostname mDNS
+  /// sedangkan hub memakai IP), pencocokan gagal dan berkas tidak pernah
+  /// ditarik.
+  ///
+  /// Pengumuman biasa (tanpa `to`) diabaikan — bukan perintah tarik.
+  void forwardFileUpload(String fromServerId, SignalMessage msg) {
+    final to = msg.str('to');
+    if (to == null || to.isEmpty) return;
+    _forward(fromServerId, msg, preserveFrom: true);
+  }
+
+  void _forward(
+    String fromServerId,
+    SignalMessage msg, {
+    required bool preserveFrom,
+  }) {
     final target = relayTarget(
       fromServerId: fromServerId,
       to: msg.str('to'),
@@ -537,9 +571,14 @@ class HubSelector extends Notifier<HubSelection> {
     // (`serverId`), bukan identitas yang dihitung PC sendiri: hub bisa
     // menghitung IP sedangkan HP mengenalnya sebagai hostname mDNS. Tanpa
     // ini balasan leaf tidak akan cocok dengan daftar koneksi HP.
+    // Untuk `file_uploaded`, `from` sengaja dibiarkan apa adanya.
     final forwarded = SignalMessage(
       type: msg.type,
-      payload: {...msg.payload, 'from': fromServerId, 'to': target},
+      payload: {
+        ...msg.payload,
+        if (!preserveFrom) 'from': fromServerId,
+        'to': target,
+      },
     );
     if (!_mgr.sendTo(target, forwarded)) {
       _log.warn(

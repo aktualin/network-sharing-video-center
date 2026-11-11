@@ -176,6 +176,21 @@ Semua baris di bawah **belum dijalankan**; isi kolom Hasil apa adanya.
 | R12 | Backup dikosongkan, kill hub | HP kembali ke mesh; stream sampai ke semua PC yang terhubung | |
 | R13 | Hub versi lama (tanpa heartbeat) + HP versi baru | HP tidak mem-failover hanya karena diam; perilaku = Stage 3 | |
 
+### U — Upload berantai v3.5 (Stage 5, dijalankan di Stage 7)
+
+Semua baris di bawah **belum dijalankan**; isi kolom Hasil apa adanya.
+
+| # | Langkah | Harapan | Hasil |
+|---|---|---|---|
+| U1 | Hub + 2 leaf, upload 500 MB dari HP dengan rantai aktif | HP hanya mengirim **1** request (log `(rantai)`); hub menerima lalu tiap leaf menarik sendiri; ketiga PC punya berkas dengan checksum sama | |
+| U2 | Sama seperti U1, putus jaringan satu leaf saat menarik (10 s) lalu sambungkan | Leaf melanjutkan dari `.part` dengan `Range: bytes=<offset>-`; checksum akhir cocok; berkas terdaftar **sekali**; catat wall-clock | |
+| U3 | Ubah 1 byte berkas di hub setelah upload, biarkan leaf menarik | Checksum tidak cocok → `.part` dihapus, berkas **tidak** terdaftar, log jelas | |
+| U4 | Matikan hub sebelum HP meng-upload | HP jatuh ke mesh: semua PC lain menerima upload langsung; tidak ada PC yang kehilangan berkas | |
+| U5 | Satu PC masih build Stage 4 (tanpa `chainUpload`) di daftar PC | HP memilih mesh (log `PC versi lama: …`); semua PC menerima berkas | |
+| U6 | 500 MB ke 100 PC dengan rantai | Catat wall-clock sampai PC terakhir punya berkas + total trafik LAN. Target belum ditetapkan — **laporkan angka nyata** | |
+| U7 | Hapus berkas di hub saat leaf masih menarik | Tarikan gagal 401/404; leaf tidak mendaftarkan berkas; tidak ada entri hantu di UI | |
+| U8 | Tarik berantai selesai, lalu restart leaf | Berkas tetap terdaftar (fileId sama), tidak menarik ulang | |
+
 ## 3. Tabel performa
 
 | Stream | Layout | Profil (main/kecil) | CPU % | GPU % | RAM MB | Bitrate total | fps Program | Latensi | Hasil |

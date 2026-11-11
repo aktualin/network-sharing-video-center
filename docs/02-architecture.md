@@ -29,7 +29,7 @@ flowchart TB
     Mixer[AudioMixer]
     Player[Player media_kit per slot]
     YouTube[YouTubeSlot webview]
-    Upload[UploadService /api/upload]
+    Upload[UploadService /api/upload + UploadChain]
     Wallpaper[WallpaperService]
   end
 
@@ -91,6 +91,30 @@ hanya re-export + helper server. Bila dua PC sama-sama hub, id terkecil menang
 dan yang kalah menerima `error{TOPOLOGY_CONFLICT}` lalu berhenti menjadi hub.
 Jalur ini **belum diuji fisik**; lihat `13-scale-100-design.md` §13.
 
+### Upload berantai (v3 — Stage 5)
+
+`UploadService` (server) tetap menerima `POST /api/upload`, tetapi sekarang
+**selalu** menghitung SHA-256 saat menulis chunk dan memverifikasi field
+`checksum` dari HP (beda → `400 checksum_mismatch`, berkas dihapus).
+`PullTokenStore` menerbitkan token tarik per berkas (1 jam) supaya PC yang
+tidak punya `sessionToken` bisa `GET /api/files/:id` — termasuk dengan
+`Range` untuk resume.
+
+`UploadChain` (hub) memakai `childOwners` untuk menentukan anak yang harus
+menarik berkas, lalu menitipkan `file_uploaded{to, from, checksum,
+pullToken, sourceHubId}` lewat HP pemilik anak. `ChainDownloader` (node)
+menarik dari `http://<from>/api/files/<id>`, menyimpan `<fileId>.part`,
+memverifikasi checksum, mengganti nama, mendaftarkan, lalu mengumumkan ulang
+dan meneruskan perintah ke anaknya sendiri. Rantai berhenti di leaf.
+
+HP hanya meng-upload **sekali** bila semua PC mengumumkan
+`server_info.chainUpload`, hub mengumumkan `topology_update.chainUpload`, dan
+tree punya anak; selain itu ia mengirim langsung ke setiap PC (mesh). Bila hub
+menolak menyebarkan atau upload ke hub gagal, HP mengirim ke PC lain supaya
+tidak ada yang kehilangan berkas. Keputusan ini fungsi murni
+(`planUploadTargets`) dan diuji tanpa jaringan. Bukti otomatis + batas yang
+**belum teruji** ada di `13-scale-100-design.md` §14.
+
 ## Komponen Remote (`media_remote`)
 
 ```mermaid
@@ -103,7 +127,7 @@ flowchart TB
   Stats[StatsReporter getStats 2s]
   Quality[QualityApplier setParameters]
   Home[HomeScreen banner ON AIR]
-  Upload[UploadScreen dio]
+  Upload[UploadScreen + UploadService dio]
   YT[YouTubeScreen]
   Studio[StudioControlScreen operator]
 
@@ -114,7 +138,9 @@ flowchart TB
   Signaling -->|quality_request| Quality --> Sender
   Signaling -->|stage_state| Home
   Home --> Sender & Upload & YT & Studio
-  Upload -->|HTTP Bearer| ServerAPI[(server /api/upload)]
+  Upload -->|HTTP Bearer + checksum| ServerAPI[(server /api/upload)]
+  Upload -->|chain? planUploadTargets| HubSel[HubSelector]
+  HubSel -->|file_uploaded{to} diteruskan| Signaling
   Studio -->|stage_command| Signaling
 ```
 
@@ -215,10 +241,13 @@ sequenceDiagram
 sequenceDiagram
   participant R as Remote
   participant S as Server
-  R->>S: POST /api/upload (Bearer token, multipart)
-  S->>S: validasi ekstensi/ukuran ; simpan ; ContentRegistry.addFile
-  S-->>R: 200 {ok, fileId, name, size}
+  R->>R: SHA-256 berkas (streaming, sebelum kirim)
+  R->>S: POST /api/upload (Bearer, multipart file + checksum + chain?)
+  S->>S: tulis chunk + hitung SHA-256 ; cocokkan checksum
+  S->>S: validasi ekstensi/ukuran ; ContentRegistry.addFile
+  S-->>R: 200 {ok, fileId, name, size, checksum, chain, childCount}
   S->>S: broadcast file_uploaded
+  Note over R,S: Bila chain: hub menitipkan file_uploaded{to} lewat HP<br/>Node menarik GET /api/files/:id (Range + pull token)
   Note over S: Operator drag file ke slot → media_kit Player
 ```
 

@@ -82,6 +82,19 @@ class ConnectionManager extends Notifier<ConnectionManagerState> {
   /// Status koneksi terakhir ke serverId (null bila belum pernah dibuat).
   SignalingStatus? statusOf(String serverId) => state.connections[serverId];
 
+  /// True bila build server [serverId] mendukung tarik berantai (Stage 5).
+  bool supportsFileChain(String serverId) =>
+      _connections[serverId]?.supportsFileChain ?? false;
+
+  /// Peta serverId → dukungan tarik berantai untuk semua koneksi terhubung.
+  ///
+  /// Dipakai `UploadService` untuk memutuskan chain vs mesh; PC yang belum
+  /// pernah mengirim `server_info` dianggap belum mendukung.
+  Map<String, bool> get chainSupportByServer => {
+    for (final c in _connections.values)
+      if (c.isConnected) c.serverId: c.supportsFileChain,
+  };
+
   /// Hubungkan ke server baru.
   Future<bool> connect({
     required String host,
@@ -228,6 +241,12 @@ class ConnectionManager extends Notifier<ConnectionManagerState> {
   }
 
   void _onFileUploaded(ServerConnection conn, SignalMessage msg) {
+    // Pesan beralamat (`to`) adalah perintah **tarik berantai** untuk PC
+    // tujuan, bukan pengumuman untuk HP. `HubSelector` yang meneruskannya;
+    // bila ikut masuk daftar berkas HP, ia akan tampil seolah semua PC sudah
+    // punya salinan padahal belum.
+    final to = msg.str('to');
+    if (to != null && to.isNotEmpty) return;
     ref.read(remoteFilesProvider.notifier).apply(msg, serverId: conn.serverId);
   }
 

@@ -746,3 +746,151 @@ wall-clock < 3 s — semuanya ada di tabel TIDAK TERUJI di bawah.
 | Field "Backup hub" di UI | belum dijalankan di aplikasi; analyze bersih |
 | Alias mDNS vs IP untuk `backupId` | butuh dua mesin dengan nama host berbeda |
 
+
+## 14. Hasil awal Stage 5 (implementasi)
+
+Status: **kode selesai + uji otomatis hijau; DoD fisik (500 MB → 100 PC,
+resume saat jaringan putus, wall-clock) TIDAK TERUJI**. Tidak ada angka 500 MB
+atau 100 PC yang diukur di sesi ini.
+
+### Yang dibangun
+
+| Sisi | Berkas | Isi |
+|---|---|---|
+| Shared | `shared/lib/src/sha256_hex.dart` (baru) | `sha256Hex`, `isSha256Hex` (64 hex huruf kecil), `Sha256Accumulator` (streaming, `close` idempoten), `sha256Stream`. Memakai `crypto: ^3.0.8` — bukan implementasi sendiri. |
+| Shared | `shared/lib/src/file_checksum.dart` (baru) | `sha256File` (baca bertahap, tidak memuat berkas ke RAM). |
+| Shared | `shared/lib/src/protocol.dart` | `file_uploaded` field opsional `checksum` / `sourceHubId` / `from` / `to` / `pullToken`; `server_info.chainUpload`; `topology_update.chainUpload`. Validasi: checksum wajib 64 hex huruf kecil, kedua flag wajib bool. `protocolVersion` **tetap 2** — field opsional, penerima lama mengabaikannya. |
+| Server | `features/upload/pull_token_store.dart` (baru) | token acak per `fileId`, TTL 1 jam, `allows(token, fileId)` dengan waktu diinjeksi, `revoke(fileId)`, token kedaluwarsa dipangkas saat operasi berikutnya. |
+| Server | `features/upload/upload_service.dart` | Menghitung SHA-256 **saat menulis chunk** (satu lintasan I/O), memverifikasi field `checksum` (beda → 400 `checksum_mismatch` + hapus; bukan hex → 400 `bad_checksum`). `GET /api/files/:id`: `Range` 206 / 416 + `Content-Range` + `Accept-Ranges` + `x-nsvc-checksum`; auth Bearer **atau** `x-nsvc-pull-token`. `DELETE` mencabut token. Broadcast tidak lagi dilakukan di service (dipindah ke `UploadChain`) supaya tidak dobel. `parseRangeHeader` murni + `RangeParse`. |
+| Server | `features/upload/upload_chain.dart` (baru) | `ChainDownloader`: tarik `http://<from>/api/files/<id>` dengan `x-nsvc-pull-token`, simpan `<id>.part`, `Range: bytes=<offset>-`, verifikasi header/payload/isi, rename ke final. `UploadChain`: hitung anak dari `RelayManager.childOwners`, terbitkan pull token, kirim `file_uploaded{to}` lewat HP pemilik anak, lalu broadcast pengumuman. `HttpClientChainGet` = transport nyata. |
+| Server | `features/relay/relay_manager.dart` | `canChainUpload` = `isHub && _topology != null && pendingCandidates.isEmpty`; dikirim sebagai `topology_update.chainUpload` hanya di broadcast hub. |
+| Server | `core/network/signaling_hub.dart` | `server_info.chainUpload: true` untuk build ini. |
+| Server | `features/server_runtime.dart` | `UploadChain` di-attach agar upload berantai berjalan pada server yang benar-benar listen. |
+| Remote | `features/signaling/server_connection.dart` | `supportsFileChain` dari `server_info.chainUpload` (absen = server lama → false); `file_uploaded` diteruskan ke handler terdaftar selain pemroses daftar berkas. |
+| Remote | `features/signaling/connection_manager.dart` | `chainSupportByServer`; `file_uploaded` beralamat (`to` terisi) **tidak** dimasukkan ke daftar berkas HP. |
+| Remote | `features/webrtc/hub_selector.dart` | `HubSelection.chainUpload` (dicabut bila hub mengumumkan ulang tanpa field); `forwardFileUpload` meneruskan `file_uploaded{to}` **tanpa menulis ulang `from`**. |
+| Remote | `features/upload/upload_service.dart` | `UploadMode{mesh,chain}` + `planUploadTargets` (fungsi murni): chain hanya bila ≥ 2 PC, relay aktif, hub `chainUpload`, hub punya anak, dan **semua** PC mendukung. `UploadTask.checksum/note`, status `UploadStatus.hashing`; fallback mesh bila hub membalas `chain:false` atau upload ke hub gagal. |
+| Remote | `features/media/media_sync_service.dart` | Pengelompokan berkas memakai checksum (fallback nama+ukuran+uploader); jumlah PC = `serverId` unik. |
+| Remote | `ui/screens/upload_screen.dart` | Status "Checksum" dan catatan cara pengiriman ("Dikirim ke hub — disebar ke N PC" / "langsung ke N PC"). |
+
+### Alur rantai yang diimplementasikan
+
+1. HP membaca berkas sekali untuk SHA-256 (status `hashing` terlihat di UI),
+   lalu memutuskan target lewat `planUploadTargets`.
+2. Bila chain: satu `POST /api/upload` ke hub dengan `checksum` + `chain=1`.
+   Hub menulis chunk sambil menghitung hash; beda → 400 + berkas dihapus.
+3. Hub membalas `{chain: true, childCount, checksum}` lalu:
+   - broadcast `file_uploaded{checksum, sourceHubId}` (pengumuman), dan
+   - untuk tiap anak langsung: `file_uploaded{to, from: hub, pullToken,
+     checksum, size, sourceHubId}` **lewat HP** pemilik anak
+     (`topology_update.childOwners`).
+4. HP meneruskan pesan beralamat apa adanya (`from` tidak diubah; hanya `to`
+   yang ditulis ulang ke `serverId` versi HP).
+5. Node memvalidasi `to == dirinya`, `from == parentId`
+   (`HubEndpoint.normalize`), checksum valid, lalu menarik
+   `GET /api/files/<id>` dengan pull token dan `Range` bila `.part` sudah ada.
+6. Node memverifikasi checksum (header + payload + isi), rename `.part` →
+   final, mendaftarkan berkas, menyiarkan `file_uploaded` biasa, lalu
+   meneruskan perintah tarik ke anak-anaknya. Leaf berhenti di sini.
+7. Bila hub menolak menyebarkan atau upload ke hub gagal: HP mengirim
+   langsung ke PC yang belum menerima (fallback mesh).
+
+### Yang teruji otomatis
+
+- `media_server/test/file_checksum_test.dart` (10 test): vektor NIST,
+  `isSha256Hex`, `Sha256Accumulator` (potongan kecil, add setelah close,
+  close dua kali), berkas 1 MB bertahap, satu byte berubah → beda.
+- `media_server/test/pull_token_store_test.dart` (7 test): per-berkas, token
+  kosong/tak dikenal, TTL tepat batas, pemangkasan, revoke, token unik.
+- `media_server/test/upload_chain_test.dart` (18 test): tarik penuh, resume
+  `Range` 206, server mengabaikan `Range` (tulis ulang, tidak dobel),
+  checksum salah, header induk beda, 401, 404, 416, tarikan belum lengkap
+  (`.part` dipertahankan), berkas kosong, `.part` kebesaran, IPv6; plus
+  `parseRangeHeader` (`N-`, `a-b`, `-N`, 416, bentuk asing).
+- `media_server/test/upload_service_test.dart` (+10 test): checksum benar,
+  tanpa checksum, mismatch 400 + hapus, format salah 400, `Range` 206/416 +
+  `Content-Range`, pull token tanpa bearer, token berkas lain 401, delete
+  mencabut token.
+- `media_server/test/upload_chain_flow_test.dart` (2 test, **hub asli** +
+  WebSocket + HTTP nyata): HP melaporkan 2 kandidat → `chainUpload: true`;
+  upload `chain=1` → `chain:true`, `childCount:2`; dua `file_uploaded`
+  beralamat dengan `from` = id hub, `sourceHubId`, `pullToken`; token itu
+  dipakai `GET Range` → 206 isi benar. Tanpa anak → `chain:false`, tidak ada
+  pesan beralamat.
+- `media_remote/test/upload_service_test.dart` (16 test): gate chain/mesh
+  (semua PC mendukung, satu PC lama, hub belum siap, tanpa anak, hub
+  terputus, 1 PC, tanpa koneksi), urutan target deterministik, field
+  `RemoteFile`/`UploadTask`.
+- `media_remote/test/hub_selector_test.dart` (+5 test): `chainUpload` disimpan
+  & dicabut, `server_info.chainUpload` → `supportsFileChain`, server tanpa
+  field = tidak mendukung, `file_uploaded{to}` diteruskan **tanpa** menulis
+  ulang `from`, broadcast tanpa `to` tidak diteruskan.
+- `media_remote/test/media_sync_test.dart` (+3 test): checksum sama digabung
+  walau nama/uploader beda; checksum beda tetap terpisah; ber-checksum tidak
+  digabung dengan yang tanpa checksum.
+- Kedua `protocol_test.dart` (+7 test masing-masing, total **59**): field
+  Stage 5 round-trip, field tidak dikirim bila null, checksum bukan hex /
+  huruf besar ditolak, flag non-bool ditolak.
+- Hasil penuh sesi ini: `media_server` **362 test lulus**, `media_remote`
+  **258 test lulus**, `flutter analyze` bersih di `shared`, `media_server`,
+  dan `media_remote`.
+
+### Yang terverifikasi di sesi ini (bukan bukti 100 PC)
+
+`upload_chain_flow_test` menjalankan `ServerService` + `RelayManager`
+sungguhan di port acak, satu klien WebSocket, dan HTTP multipart nyata. Yang
+terbukti: hub menghitung & mencocokkan checksum, membalas `chain:true` dengan
+`childCount` benar, mengirim perintah tarik beralamat dengan `from` = id hub
+dan `sourceHubId`, serta pull token yang benar-benar bisa dipakai
+`GET` dengan `Range` → 206. Yang **tidak** dibuktikan: PC kedua yang
+menjalankan `ChainDownloader` (penarikan oleh node), transfer 500 MB, dan
+resume setelah jaringan putus.
+
+### Penyimpangan dari rencana (disengaja)
+
+1. **Checksum dihitung dalam lintasan baca terpisah, bukan "sekali baca".**
+   Field multipart `checksum` harus diketahui sebelum body dikirim, jadi HP
+   membaca berkas sekali untuk hash lalu sekali lagi saat upload. Untuk
+   berkas 500 MB itu dua kali baca disk. Alternatif (hash sambil mengirim)
+   tidak bisa memverifikasi di sisi server karena checksum baru diketahui
+   setelah body selesai. Status `UploadStatus.hashing` dibuat supaya jeda ini
+   terlihat di UI, bukan seperti hang.
+2. **`from` tidak ditulis ulang saat HP meneruskan `file_uploaded`.** Sinyal
+   relay menulis ulang `from`/`to` ke `serverId` versi HP, tetapi untuk
+   perintah tarik `from` harus tetap identitas yang dihitung hub: PC tujuan
+   mencocokkannya dengan `parentId`. Menulis ulang bisa gagal saat hub
+   memakai IP sedangkan HP mengenalnya lewat hostname mDNS.
+3. **Auth tarik memakai token per-berkas 1 jam, bukan `sessionToken`.**
+   PC tidak punya sesi WebSocket, jadi `sessionToken` tidak tersedia. Token
+   dicabut saat berkas dihapus; token berkas lain ditolak 401.
+4. **`chainUpload` di `topology_update` tetap `true` walau tree hanya hub.**
+   Syarat "punya anak" ditegakkan di HP (`planUploadTargets`), bukan di hub,
+   karena hub tidak tahu apakah HP ingin mengirim. Bila `childIds` kosong,
+   HP memilih mesh.
+5. **`server_info.chainUpload` ditambahkan sebagai gerbang versi.** Tanpa
+   field ini, HP tidak bisa membedakan server Stage 4 (tidak mengerti
+   `Range`/pull token) dari Stage 5. Field absen = tidak mendukung, sehingga
+   campuran versi otomatis jatuh ke mesh.
+6. **`UploadService` tidak lagi membroadcast sendiri.** Broadcast + perintah
+   tarik dipusatkan di `UploadChain.afterLocalUpload` supaya tidak ada dua
+   `file_uploaded` untuk satu upload.
+7. **Ukuran berkas di `file_uploaded` tetap `size` dari pengirim.** Node
+   memakai `size` itu untuk memutuskan tarikan sudah lengkap; checksum tetap
+   jadi verifikasi akhir. Bila `size` salah, tarikan gagal dan `.part`
+   dipertahankan — tidak ada berkas rusak yang didaftarkan.
+
+### Yang **TIDAK** teruji (jangan diklaim lulus)
+
+| Butir | Alasan |
+|---|---|
+| Upload 500 MB dari HP ke hub | butuh berkas 500 MB + HP/emulator; belum dijalankan |
+| Penyebaran ke 100 PC | butuh 100 proses/PC; belum dijalankan |
+| Resume saat jaringan putus (bukan simulasi) | `ChainDownloader` diuji dengan transport palsu; `upload_chain_flow_test` hanya memakai satu GET utuh |
+| Node nyata menarik dari induk (`ChainDownloader` di PC kedua) | flow test hanya membuktikan token + `Range` di sisi hub; belum ada dua PC nyata |
+| Wall-clock total & total trafik LAN | tidak diukur sama sekali |
+| Checksum mismatch antara dua PC nyata | diuji dengan transport palsu dan HTTP satu server |
+| Campuran versi nyata (APK Stage 5 + server Stage 4) | hanya unit test `supportsFileChain`/`planUploadTargets` |
+| Dua upload bersamaan dari dua HP | belum diuji; `UploadChain` belum punya antrean global |
+| Ruang disk & pembersihan `.part` yatim | belum ada kebijakan; `.part` yang gagal menetap sampai tarikan berikutnya |
+| UI upload di HP (status hashing/note) | analyze bersih; belum dijalankan di perangkat |
+| Pull token kedaluwarsa di tengah tarikan besar | TTL 1 jam diuji sebagai konstanta, bukan dengan tarikan berjam-jam |

@@ -270,10 +270,39 @@ konten `sourceId = "web:<id>"` (URL disimpan di registry server, bukan di source
 Melebihi 2 aktif → `error LIMIT_REACHED`. Dirender server lewat webview (`loadUrl`),
 bukan embed IFrame YouTube.
 
-### `file_uploaded` (S→R broadcast)
+### `file_uploaded` (S→R broadcast / S→R beralamat, v3 Stage 5)
 ```json
 { "fileId": "abc123", "name": "video.mp4", "size": 10485760, "type": "file", "uploaderDeviceId": "a1b2" }
 ```
+
+Field opsional v3 Stage 5 untuk **tarik berantai**:
+
+| Field | Opsional | Arti |
+|---|---|---|
+| `checksum` | ya | SHA-256 isi berkas, 64 hex huruf kecil |
+| `sourceHubId` | ya | `host:port` hub asal rantai (null/tidak ada = mesh) |
+| `from` | ya | `host:port` induk yang menyimpan berkas (dihitung hub) |
+| `to` | ya | `host:port` node tujuan; **ada** = perintah tarik, bukan pengumuman |
+| `pullToken` | ya | token tarik berumur 1 jam, hanya berlaku untuk `fileId` ini |
+
+- **Broadcast (tanpa `to`)** = berkas baru tersedia di PC pengirim; remote
+  menambahkannya ke daftar berkas dan mengelompokkannya per `checksum`.
+- **Beralamat (`to` terisi)** = perintah tarik untuk PC tujuan. Remote
+  **tidak** memasukkannya ke daftar berkas (kalau dimasukkan, berkas tampak
+  sudah ada di semua PC padahal belum), melainkan meneruskannya ke PC tujuan
+  lewat `HubSelector.forwardFileUpload`. Field `from` **tidak ditulis ulang**
+  HP — PC tujuan mencocokkannya dengan `parentId` yang dihitung hub sendiri.
+  Perbedaan ini penting: hub bisa menghitung IP sedangkan HP mengenalnya
+  sebagai hostname mDNS.
+- PC tujuan lalu `GET http://<from>/api/files/<fileId>` dengan header
+  `x-nsvc-pull-token` (dan `Range: bytes=<offset>-` bila melanjutkan `.part`),
+  memverifikasi checksum, lalu menyiarkan `file_uploaded` biasa ke remote
+  (yang akan mengirim perintah tarik ke anak-anaknya). Rantai berhenti di
+  leaf.
+- PC **mengabaikan** `file_uploaded` beralamat bila `to` bukan dirinya,
+  `from` ≠ `parentId` hasil `HubEndpoint.normalize`, atau checksum tidak
+  valid. Hub mengabaikan semua pesan beralamat (hub tidak menarik dari siapa
+  pun).
 
 ### `kick` (S→R)
 ```json
@@ -290,12 +319,19 @@ Server menutup koneksi setelah mengirim. `reason` ∈ `operator`, `blocked`, `se
 
 ### `server_info` (S→R)
 ```json
-{ "os": "Windows 10.0.19045", "name": "STUDIO-PC", "macAddress": "A4:83:E7:11:22:33", "version": "1.0.0" }
+{ "os": "Windows 10.0.19045", "name": "STUDIO-PC", "macAddress": "A4:83:E7:11:22:33", "version": "1.0.0", "chainUpload": true }
 ```
 Dikirim server tepat setelah `hello_ack`. Semua field bersifat best-effort —
 `macAddress` boleh tidak ada bila OS tidak menyediakannya (dibaca sekali saat
 server start via `getmac`/`ifconfig`/sysfs). Remote memakai `name` sebagai
 label PC di daftar.
+
+`chainUpload` (v3 Stage 5, opsional) menandai build server yang **mengerti**
+`file_uploaded` beralamat + `GET /api/files/:id` dengan `Range` dan
+`x-nsvc-pull-token`. Field absen = server versi lama. Remote hanya meng-upload
+sekali ke hub bila **semua** PC yang terhubung mengumumkan `true`; satu PC
+lama saja membuat remote kembali ke mesh supaya tidak ada PC yang kehilangan
+berkas.
 
 ### `window_command` (R→S)
 ```json
@@ -470,6 +506,7 @@ saingan — promosi backup memang menghasilkan hub baru.
 | `to` | ya | `host:port` node tujuan; **ada** = penugasan beralamat |
 | `childOwners` | ya | anak → `deviceId` HP yang meneruskan sinyal pengirim ke anak itu |
 | `backupId` | ya | `host:port` PC backup hub (Stage 4); hanya diisi hub |
+| `chainUpload` | ya | hub menyatakan tree siap menerima satu upload berantai (Stage 5) |
 
 - **HP → hub (laporan):** `topology_update{role: "none", childIds: [...]}` berisi
   PC lain yang dijumpai HP itu. Hub memakai laporan ini untuk membangun
@@ -486,6 +523,12 @@ saingan — promosi backup memang menghasilkan hub baru.
   dan memakainya saat failover; node lain mengabaikannya. Server tidak
   mengumumkan `backupId` bila nilainya kosong, tidak valid, atau menunjuk PC
   itu sendiri.
+- **`chainUpload`** (Stage 5) hanya muncul di broadcast hub, dan bernilai
+  `true` bila server ini hub, tree sudah dihitung, dan tidak ada kandidat anak
+  yang belum punya penugasan (`RelayManager.canChainUpload`). Nilainya tetap
+  `true` walau tree hanya berisi hub; HP yang wajib mensyaratkan `childIds`
+  tidak kosong sebelum memilih rantai. Bila hub mengumumkan ulang tanpa
+  `chainUpload`, HP **mencabut** nilai lama dan kembali ke mesh.
 
 ### `relay_offer` / `relay_answer` / `relay_ice` (node↔node)
 ```json
@@ -555,6 +598,51 @@ diabaikan.
 | `HUB_UNREACHABLE` | Hub tidak bisa dihubungi (ICE gagal / timeout / proses mati). |
 | `TOPOLOGY_CONFLICT` | Ada dua hub aktif bersamaan, atau tree tidak konsisten. |
 
+### Upload berantai (Stage 5)
+
+```mermaid
+sequenceDiagram
+  participant H as HP
+  participant HB as Hub
+  participant N as Node (anak)
+  participant C as Child (cucu)
+
+  H->>HB: POST /api/upload {file, checksum, chain=1}
+  HB->>HB: tulis chunk + hitung SHA-256, cocokkan checksum
+  HB-->>H: 200 {fileId, checksum, chain: true, childCount: 1}
+  HB-->>H: file_uploaded (broadcast, checksum+sourceHubId)
+  HB->>H: file_uploaded {to: N, from: HB, pullToken, checksum}
+  H->>N: teruskan file_uploaded (from tidak diubah)
+  N->>HB: GET /api/files/<id> + x-nsvc-pull-token [+ Range]
+  HB-->>N: 200/206 + x-nsvc-checksum
+  N->>N: verifikasi checksum → simpan final
+  N-->>H: file_uploaded (broadcast, sourceHubId: HB)
+  N->>H: file_uploaded {to: C, from: N, pullToken}
+  H->>C: teruskan
+  C->>N: GET ...
+```
+
+- Hanya **hub** yang menerima upload berantai. `chain=1` diabaikan node
+  biasa; response `chain:false` memberitahu HP bahwa ia harus mengirim
+  sendiri ke PC lain.
+- Hub memakai `childOwners`/penugasan tree untuk menentukan `to` tiap anak,
+  dan mengirim perintah tarik lewat HP pemilik anak itu (sama seperti
+  `relay_offer`). `from` diisi identitas induk **menurut hub**.
+- Node yang menerima perintah tarik memverifikasi `from == parentId`
+  (dinormalisasi `HubEndpoint.normalize`) sebelum menarik. Setelah berhasil,
+  ia menyiarkan `file_uploaded` biasa **dan** meneruskan perintah tarik ke
+  anak-anaknya sendiri.
+- Resume: `.part` disimpan di direktori upload; tarikan berikutnya memakai
+  `Range: bytes=<panjang .part>-`. Server yang mengabaikan `Range` (membalas
+  200) membuat penerima menulis ulang dari nol — tidak menghasilkan berkas
+  dobel. `416` membuang `.part` supaya bisa diulang.
+- Checksum wajib: header `x-nsvc-checksum` dari induk, `checksum` di
+  payload, dan checksum isi yang diterima harus sama. Beda satu byte →
+  gagal, `.part` dihapus, tidak didaftarkan.
+- Pull token berumur **1 jam** dan hanya berlaku untuk satu `fileId`.
+  Menghapus berkas di induk mencabut tokennya; berkas yang gagal ditarik
+  tidak muncul di registry node.
+
 `TOPOLOGY_CONFLICT` dari HP membawa `winnerHubId` dan `loserHubId`; PC yang
 kalah berhenti menjadi hub (`standDown`) sampai toggle hub di config-nya
 diubah.
@@ -565,12 +653,41 @@ diubah.
 |---|---|---|---|
 | GET | `/health` | — | `{ok:true, name, version, devices}` |
 | GET | `/ws` | — | upgrade WebSocket |
-| POST | `/api/upload` | Bearer | multipart field `file`; `{ok, fileId, name, size}` |
+| POST | `/api/upload` | Bearer | multipart field `file` + opsional `checksum`, `chain` |
 | GET | `/api/files` | Bearer | daftar file |
-| GET | `/api/files/:id` | Bearer | unduh/stream file (untuk thumbnail remote) |
+| GET | `/api/files/:id` | Bearer / pull token | unduh/stream file; mendukung `Range` untuk resume |
 | DELETE | `/api/files/:id` | Bearer (operator) | hapus |
 
 `Authorization: Bearer <sessionToken>`. Token tak dikenal → 401. Role kurang → 403.
+
+### `POST /api/upload` (v3 Stage 5)
+
+Field multipart: `file` (wajib), `checksum` (opsional, 64 hex huruf kecil),
+`chain` (`"1"` bila HP ingin hub menyebarkan). Server **selalu** menghitung
+SHA-256 saat menulis chunk; bila `checksum` dikirim dan berbeda → `400
+{"error":"checksum_mismatch"}`, berkas dihapus, tidak didaftarkan. Format
+bukan hex → `400 {"error":"bad_checksum"}`.
+
+```json
+{ "ok": true, "fileId": "abc123", "name": "video.mp4", "size": 10485760,
+  "checksum": "9f86d08…", "chain": true, "childCount": 2 }
+```
+
+`chain` = `true` hanya bila server ini hub dengan tree lengkap **dan** request
+membawa `chain=1`. `childCount` = jumlah node yang dikirimi perintah tarik.
+`chain:false` berarti HP harus mengirim sendiri ke PC lain (fallback mesh).
+
+### `GET /api/files/:id` (v3 Stage 5)
+
+- `Range: bytes=<start>-` atau `bytes=<start>-<end>` → `206` +
+  `Content-Range: bytes <start>-<end>/<size>`; di luar ukuran → `416` +
+  `Content-Range: bytes */<size>`. `Accept-Ranges: bytes` selalu dikirim.
+- Header `x-nsvc-checksum` berisi SHA-256 berkas (bila tersedia).
+- Auth: `Authorization: Bearer <sessionToken>` **atau**
+  `x-nsvc-pull-token: <token>`. Pull token diterbitkan per berkas, berumur
+  1 jam, dan dicabut saat berkas dihapus. Token untuk berkas lain ditolak
+  `401`.
+- `DELETE /api/files/:id` mencabut semua pull token berkas itu.
 
 ## Otorisasi
 
