@@ -1,0 +1,10 @@
+# Master ikon dari Figma "NSVC App Icon". Jalankan: dart run flutter_launcher_icons
+flutter_launcher_icons:
+  android: false
+  ios: false
+  image_path: "assets/icon/icon.png"
+  windows:
+    generate: true
+    icon_size: 256
+  macos:
+    generate: true

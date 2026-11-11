@@ -212,7 +212,7 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('NSVC Remote'),
+        title: const Text('NSVC Remote Server'),
         actions: [
           IconButton(
             tooltip: 'Scan ulang',

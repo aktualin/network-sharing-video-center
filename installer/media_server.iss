@@ -61,7 +61,7 @@ Name: "indonesian"; MessagesFile: "compiler:Languages\Indonesian.isl"
 #endif
 
 [Tasks]
-Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Files]
 ; Whole Flutter release bundle: exe, flutter_windows.dll, plugin DLLs

@@ -20,7 +20,7 @@ class NsvcRemoteApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'NSVC Remote',
+      title: 'NSVC Remote Server',
       debugShowCheckedModeBanner: false,
       theme: buildDarkTheme(),
       home: const AppGate(),

@@ -110,7 +110,7 @@ class SettingsScreen extends ConsumerWidget {
           const ListTile(
             contentPadding: EdgeInsets.zero,
             leading: Icon(Icons.info_outline),
-            title: Text('NSVC Remote'),
+            title: Text('NSVC Remote Server'),
             subtitle: Text('Versi 1.0.0'),
           ),
           const Text(
