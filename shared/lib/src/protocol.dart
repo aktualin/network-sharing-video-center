@@ -543,9 +543,19 @@ class SignalMessage {
       case MessageType.relayAnswer:
         _requireString('streamId');
         _requireString('sdp');
+        _optionalString('from');
+        _optionalString('to');
+        // `kind` hanya dikirim di offer (dipakai leaf untuk label sumber).
+        final relayKind = payload['kind'];
+        if (relayKind != null &&
+            (relayKind is! String || StreamKind.fromWire(relayKind) == null)) {
+          throw ProtocolException(ErrorCode.badMessage, 'kind tidak valid');
+        }
       case MessageType.relayIce:
         _requireString('streamId');
         _requireString('candidate');
+        _optionalString('from');
+        _optionalString('to');
       case MessageType.hubFailover:
         _requireString('newHubId');
         _requireString('newHubHost', min: 1, max: 255);
@@ -610,6 +620,18 @@ class SignalMessage {
       throw ProtocolException(
         ErrorCode.badMessage,
         'field "$key" format salah',
+      );
+    }
+  }
+
+  /// Field opsional: bila ada, harus string tidak kosong.
+  void _optionalString(String key) {
+    final v = payload[key];
+    if (v == null) return;
+    if (v is! String || v.isEmpty) {
+      throw ProtocolException(
+        ErrorCode.badMessage,
+        'field "$key" harus string tidak kosong',
       );
     }
   }
@@ -994,18 +1016,36 @@ class SignalMessage {
   factory SignalMessage.relayOffer({
     required String streamId,
     required String sdp,
+    String? from,
+    String? to,
+    String? kind,
   }) => SignalMessage(
     type: MessageType.relayOffer,
-    payload: {'streamId': streamId, 'sdp': sdp, 'sdpType': 'offer'},
+    payload: {
+      'streamId': streamId,
+      'sdp': sdp,
+      'sdpType': 'offer',
+      'kind': ?kind,
+      'from': ?from,
+      'to': ?to,
+    },
   );
 
   /// SDP answer untuk link relay.
   factory SignalMessage.relayAnswer({
     required String streamId,
     required String sdp,
+    String? from,
+    String? to,
   }) => SignalMessage(
     type: MessageType.relayAnswer,
-    payload: {'streamId': streamId, 'sdp': sdp, 'sdpType': 'answer'},
+    payload: {
+      'streamId': streamId,
+      'sdp': sdp,
+      'sdpType': 'answer',
+      'from': ?from,
+      'to': ?to,
+    },
   );
 
   /// ICE candidate untuk link relay.
@@ -1014,6 +1054,8 @@ class SignalMessage {
     required String candidate,
     String? sdpMid,
     int? sdpMLineIndex,
+    String? from,
+    String? to,
   }) => SignalMessage(
     type: MessageType.relayIce,
     payload: {
@@ -1021,6 +1063,8 @@ class SignalMessage {
       'candidate': candidate,
       'sdpMid': ?sdpMid,
       'sdpMLineIndex': ?sdpMLineIndex,
+      'from': ?from,
+      'to': ?to,
     },
   );
 

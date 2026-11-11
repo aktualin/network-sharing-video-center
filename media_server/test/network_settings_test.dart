@@ -43,6 +43,8 @@ void main() {
       List<IceServerConfig> servers = const [],
       int budget = 25000,
       int streams = 9,
+      bool relayHub = false,
+      int leaves = 8,
     }) =>
         NetworkDraft(
           transportMode: mode,
@@ -50,6 +52,8 @@ void main() {
           defaultProfile: QualityProfile.medium,
           budgetKbps: budget,
           maxStreams: streams,
+          relayHubEnabled: relayHub,
+          maxRelayLeaves: leaves,
         );
 
     test('default LAN tanpa ICE server valid', () {
@@ -76,6 +80,13 @@ void main() {
         streams: 40,
       ).validate();
       expect(errors.length, 4);
+    });
+
+    test('batas leaf relay divalidasi terpisah dari maxStreams', () {
+      expect(draft().validate(), isEmpty);
+      expect(draft(leaves: 0).validate(), hasLength(1));
+      expect(draft(leaves: 26).validate(), hasLength(1));
+      expect(draft(leaves: 25).validate(), isEmpty);
     });
   });
 

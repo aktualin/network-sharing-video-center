@@ -450,3 +450,59 @@ fix-and-rerun terbatas. **Jangan turunkan target diam-diam.**
 | 7. Risiko terbuka | §7 | ✅ |
 | **Juga:** bagian "NSVC v3" di `TODO.md` | `TODO.md` §"NSVC v3 — Skala 100 PC" | ✅ |
 | **Lulus bila:** rumus estimasi jelas, tidak ada kode berubah | §4 (semua rumus ditulis eksplisit); commit `92bc4db` hanya berisi `docs/` + `TODO.md` | ✅ |
+
+---
+
+## 11. Hasil awal Stage 2 (implementasi)
+
+Kode Stage 2 sudah masuk di branch `feat/scale-100-pc`; angka di §4 masih
+**estimasi**.
+
+### Yang dibangun
+
+| Sisi | Berkas | Isi |
+|---|---|---|
+| Server | `features/relay/relay_manager.dart` | Hub: kandidat anak dari HP, batas `maxRelayLeaves`, `addTrack` dari `MediaSource` hasil decode, offer/ICE per anak, tutup pada `failed` |
+| Server | `features/relay/relay_leaf.dart` | Leaf: terima `relay_offer`, jawab, daftarkan stream masuk sebagai sumber live + `content_registry` + `stage_sync` |
+| Server | `features/relay/relay_identity.dart` | `ip:port` + varian hostname untuk mencocokkan `to` |
+| Server | `config/app_config.dart`, `network_settings.dart`, `ui/pages/network_page.dart` | `relayHubEnabled` (default mati), `maxRelayLeaves` (default 8, 1–25), toggle + slider |
+| Remote | `features/webrtc/hub_selector.dart` | Deteksi hub dari `topology_update`, target sesi (`sessionTargets`), penerusan sinyal (`relayTarget`), laporan kandidat leaf |
+| Remote | `features/webrtc/peer_session_manager.dart` | Satu sesi media ke hub saat relay aktif; rekonsiliasi mesh ⇄ relay |
+| Remote | `features/webrtc/capture_sizing.dart` | `effectiveEncodeTargets()` — resolusi adaptif tidak turun karena jumlah PC |
+
+### Penyimpangan dari rencana (disengaja)
+
+1. **HP menjadi relai signaling.** Rencana menggambar `relay_offer` hub → child
+   langsung, padahal PC tidak punya kanal ke PC lain. Pesan relay dititipkan
+   lewat HP dengan field opsional `from`/`to`; HP menulis ulang keduanya
+   memakai `serverId` yang ia kenal. Tidak menaikkan `protocolVersion`.
+2. **Daftar anak tidak diisi manual di UI.** HP mengirim
+   `topology_update{role: none, childIds: [...]}` berisi PC lain yang ia
+   jumpai; hub memakai daftar itu sebagai kandidat, dipotong
+   `maxRelayLeaves`. Ini heuristik Stage 2, diganti pertukaran kandidat
+   proper di Stage 3/4.
+3. **Leaf menerima otomatis** selama bukan hub. Belum ada opt-in per-PC.
+4. **Satu sumber per hub.** Bila hub menerima sumber kedua (HP lain), sumber
+   itu diabaikan dengan peringatan sampai Stage 3 menambah multi-sumber.
+
+### Yang teruji otomatis
+
+- `RelayManager.normalizeCandidates` / `plannedLinks` (dedupe, buang diri
+  sendiri, batas, lewati yang gagal).
+- `RelayLeaf.deviceIdFor` / `sourceIdFor` — `sourceId` tetap terpecah benar
+  oleh `SourceId`.
+- `nodeIdsFor` — pencocokan `to` untuk IP, hostname, dan `hostname.local`.
+- Remote: `sessionTargets` (mesh vs hub vs hub putus), `relayTarget`
+  (echo/tanpa `to`/tidak terhubung), `effectiveEncodeTargets`.
+- Serialisasi protokol `from`/`to`/`kind` + penolakan nilai tidak valid.
+
+### Yang **TIDAK** teruji (jangan diklaim lulus)
+
+| Butir | Alasan |
+|---|---|
+| Video tampil di 2–3 PC leaf nyata | butuh ≥ 2 mesin + WebRTC native; `flutter test` tidak menjalankan media |
+| CPU hub saat fan-out 8 | belum ada mesin uji kedua / Windows |
+| `addTrack` track hasil `onTrack` ke PC lain | perilaku native libwebrtc; **risiko utama** — bila ditolak, perlu penerusan frame (bukan sekadar `addTrack`) |
+| Failover / re-parent | Stage 4 |
+
+Status Stage 2: **implementasi selesai, penerimaan fisik TIDAK TERUJI.**

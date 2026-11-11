@@ -14,6 +14,7 @@ import '../signaling/connection_state.dart';
 import '../signaling/server_connection.dart';
 import '../signaling/signaling_client.dart';
 import 'capture_sizing.dart';
+import 'hub_selector.dart';
 import 'peer_session.dart';
 
 export 'capture_sizing.dart' show adaptiveHeight, adaptiveWidth;
@@ -96,6 +97,21 @@ class PeerSessionManager extends Notifier<PeerSessionManagerState> {
       _onConnectionsChanged(prev, next);
     });
 
+    // Hub dipilih/dimatikan → ubah set PC tujuan (mesh ⇄ 1 hub).
+    ref.listen<HubSelection>(hubSelectorProvider, (prev, next) {
+      if (prev?.hubServerId == next.hubServerId) return;
+      _log.info(
+        LogSource.webrtc,
+        next.relayActive
+            ? 'relay aktif lewat ${next.hubServerId}, hanya 1 sesi media'
+            : 'relay nonaktif, kembali ke mesh',
+      );
+      if (_localStream == null) return;
+      _reconcileSessions();
+      _syncCaptureHeight();
+      unawaited(_applyEncoderScale(_currentEncoderScale()));
+    });
+
     ref.onDispose(() async {
       await _disposeAll();
     });
@@ -106,6 +122,16 @@ class PeerSessionManager extends Notifier<PeerSessionManagerState> {
   AppLogger get _log => ref.read(appLoggerProvider);
 
   MediaStream? get localStream => _localStream;
+
+  /// Jumlah target encode yang dipakai untuk menghitung ukuran capture.
+  ///
+  /// Saat relay aktif HP hanya menge-encode **satu** kali (ke hub), jadi
+  /// resolusi adaptif tidak boleh ikut turun hanya karena banyak PC
+  /// terhubung — lihat [effectiveEncodeTargets].
+  int get _encodeTargets => effectiveEncodeTargets(
+    relayActive: ref.read(hubSelectorProvider).relayActive,
+    pcCount: ref.read(connectionManagerProvider).connectedCount,
+  );
 
   // -------------------------------------------------------------------------
   // Mulai / stop
@@ -129,7 +155,7 @@ class PeerSessionManager extends Notifier<PeerSessionManagerState> {
     await _startForegroundService(mode: MediaShareMode.camera, withMic: useMic);
 
     final preset = state.resolutionPreset;
-    final count = ref.read(connectionManagerProvider).connectedCount;
+    final count = _encodeTargets;
     final w = adaptiveWidth(count, preset);
     final h = adaptiveHeight(count, preset);
 
@@ -202,7 +228,7 @@ class PeerSessionManager extends Notifier<PeerSessionManagerState> {
 
     try {
       final preset = state.resolutionPreset;
-      final count = ref.read(connectionManagerProvider).connectedCount;
+      final count = _encodeTargets;
       final w = adaptiveWidth(count, preset);
       final h = adaptiveHeight(count, preset);
 
@@ -248,16 +274,31 @@ class PeerSessionManager extends Notifier<PeerSessionManagerState> {
       clearError: true,
     );
 
-    // Buka satu PeerSession per server yang terhubung.
-    final mgr = ref.read(connectionManagerProvider.notifier);
+    // Buka satu PeerSession per server tujuan. Saat relay aktif tujuannya
+    // hanya hub — HP tetap 1 encoder, seberapa pun banyak PC terhubung.
+    final targets = _targets();
     var anyOk = false;
-    for (final conn in mgr.activeConnections) {
-      if (!conn.isConnected) continue;
+    for (final conn in targets) {
       final ok = await _openSessionFor(conn, stream, streamId, kind);
       if (ok) anyOk = true;
     }
 
-    return anyOk || mgr.activeConnections.isEmpty;
+    return anyOk || targets.isEmpty;
+  }
+
+  /// Server yang harus dibuka sesi medianya sekarang.
+  List<ServerConnection> _targets() {
+    final mgr = ref.read(connectionManagerProvider.notifier);
+    final connected = [
+      for (final c in mgr.activeConnections)
+        if (c.isConnected) c,
+    ];
+    final byId = {for (final c in connected) c.serverId: c};
+    final ids = sessionTargets(
+      connected: byId.keys,
+      hubServerId: ref.read(hubSelectorProvider).hubServerId,
+    );
+    return [for (final id in ids) ?byId[id]];
   }
 
   Future<bool> _openSessionFor(
@@ -266,6 +307,16 @@ class PeerSessionManager extends Notifier<PeerSessionManagerState> {
     String streamId,
     StreamKind kind,
   ) async {
+    // Jaga-jaga: saat relay aktif, hanya hub yang boleh punya sesi media.
+    final hubId = ref.read(hubSelectorProvider).hubServerId;
+    if (hubId != null && conn.serverId != hubId) {
+      _log.debug(
+        LogSource.webrtc,
+        'relay aktif, lewati ${conn.serverId} (hub: $hubId)',
+      );
+      return false;
+    }
+
     final cfg = ref.read(remoteConfigProvider);
     final session = PeerSession(
       serverId: conn.serverId,
@@ -309,7 +360,7 @@ class PeerSessionManager extends Notifier<PeerSessionManagerState> {
       kind: kind,
       preset: state.resolutionPreset,
       scale: state.captureScale,
-      pcCount: ref.read(connectionManagerProvider).connectedCount,
+      pcCount: _encodeTargets,
     ).encoderScaleDown;
   }
 
@@ -320,7 +371,7 @@ class PeerSessionManager extends Notifier<PeerSessionManagerState> {
   int? get _captureHeight {
     final kind = _kind;
     if (kind != StreamKind.camera) return null;
-    final count = ref.read(connectionManagerProvider).connectedCount;
+    final count = _encodeTargets;
     return adaptiveHeight(count, state.resolutionPreset);
   }
 
@@ -351,7 +402,7 @@ class PeerSessionManager extends Notifier<PeerSessionManagerState> {
     final nextFront = !state.cameraFront;
     try {
       final preset = state.resolutionPreset;
-      final count = ref.read(connectionManagerProvider).connectedCount;
+      final count = _encodeTargets;
       final sw = adaptiveWidth(count, preset);
       final sh = adaptiveHeight(count, preset);
       final newStream = await Helper.openCamera({
@@ -434,7 +485,7 @@ class PeerSessionManager extends Notifier<PeerSessionManagerState> {
       kind: kind,
       preset: preset,
       scale: state.captureScale,
-      pcCount: ref.read(connectionManagerProvider).connectedCount,
+      pcCount: _encodeTargets,
     );
     if (plan.reopenCapture) {
       await _reopenCamera(
@@ -479,7 +530,7 @@ class PeerSessionManager extends Notifier<PeerSessionManagerState> {
       kind: kind,
       preset: state.resolutionPreset,
       scale: scale,
-      pcCount: ref.read(connectionManagerProvider).connectedCount,
+      pcCount: _encodeTargets,
     );
     await _applyEncoderScale(plan.encoderScaleDown);
     _log.info(
@@ -552,58 +603,53 @@ class PeerSessionManager extends Notifier<PeerSessionManagerState> {
     ConnectionManagerState? prev,
     ConnectionManagerState next,
   ) {
+    // `next` tidak dipakai: target dihitung ulang dari state koneksi terkini
+    // (`ConnectionManager`), jadi cukup tahu ada perubahan.
+    _reconcileSessions(prev: prev);
+  }
+
+  /// Samakan set `PeerSession` dengan set PC tujuan saat ini.
+  ///
+  /// Dipanggil saat koneksi berubah **dan** saat hub dipilih/dimatikan,
+  /// sehingga perpindahan mesh ⇄ relay tidak meninggalkan sesi menggantung.
+  void _reconcileSessions({ConnectionManagerState? prev}) {
     final stream = _localStream;
     final streamId = _streamId;
     final kind = _kind;
     if (stream == null || streamId == null || kind == null) return;
 
-    final prevIds = prev?.connections.keys.toSet() ?? {};
-    final nextIds = next.connections.keys.toSet();
+    final targets = _targets();
+    final targetIds = {for (final c in targets) c.serverId};
 
-    // Server baru yang belum punya sesi → buka sesi.
-    for (final serverId in nextIds.difference(prevIds)) {
-      final status = next.connections[serverId];
-      if (status?.phase == ConnectionPhase.connected) {
-        final conn = ref
-            .read(connectionManagerProvider.notifier)
-            .connection(serverId);
-        if (conn != null && !_sessions.containsKey(serverId)) {
-          _log.info(
-            LogSource.webrtc,
-            'server baru terhubung, kirim stream ke $serverId',
-          );
-          unawaited(_openSessionFor(conn, stream, streamId, kind));
-        }
-      }
-    }
-
-    // Server yang reconnect — PC dibuat ulang jika sudah ada di sessions.
-    for (final serverId in nextIds.intersection(prevIds)) {
-      final prevStatus = prev?.connections[serverId];
-      final nextStatus = next.connections[serverId];
-      if (prevStatus?.phase != ConnectionPhase.connected &&
-          nextStatus?.phase == ConnectionPhase.connected) {
-        final conn = ref
-            .read(connectionManagerProvider.notifier)
-            .connection(serverId);
-        if (conn != null) {
-          final existing = _sessions[serverId];
-          if (existing != null) {
-            _log.info(
-              LogSource.webrtc,
-              'server $serverId reconnect, buat ulang PC',
-            );
-            unawaited(existing.recreatePeer(stream));
-          } else {
-            unawaited(_openSessionFor(conn, stream, streamId, kind));
-          }
-        }
-      }
-    }
-
-    // Server yang hilang → tutup sesi.
-    for (final serverId in prevIds.difference(nextIds)) {
+    // Sesi yang bukan target lagi (mis. setelah hub dipilih) ditutup.
+    for (final serverId in _sessions.keys.toList()) {
+      if (targetIds.contains(serverId)) continue;
+      _log.info(
+        LogSource.webrtc,
+        'tutup sesi media ke $serverId (bukan target relay)',
+      );
       _closeSession(serverId);
+    }
+
+    for (final conn in targets) {
+      final existing = _sessions[conn.serverId];
+      if (existing == null) {
+        _log.info(LogSource.webrtc, 'buka sesi media ke ${conn.serverId}');
+        unawaited(_openSessionFor(conn, stream, streamId, kind));
+        continue;
+      }
+      // Koneksi dibuat ulang (objek baru) atau baru pulih dari putus →
+      // PC lama tidak bisa dipakai lagi.
+      final justReconnected =
+          prev != null &&
+          prev.connections[conn.serverId]?.phase != ConnectionPhase.connected;
+      if (existing.conn != conn || justReconnected) {
+        _log.info(
+          LogSource.webrtc,
+          'server ${conn.serverId} reconnect, buat ulang PC',
+        );
+        unawaited(existing.recreatePeer(stream));
+      }
     }
   }
 

@@ -9,6 +9,8 @@ import 'devices/device_registry.dart';
 import 'discovery/mdns_broadcaster.dart';
 import 'pairing/pin_controller.dart';
 import 'player/media_control_service.dart';
+import 'relay/relay_leaf.dart';
+import 'relay/relay_manager.dart';
 import 'stage/stage_commands.dart';
 import 'stage/stage_sync.dart';
 import 'webrtc/peer_manager.dart';
@@ -41,6 +43,10 @@ class ServerRuntime {
     ref.read(deviceRegistryProvider.notifier).startPingLoop();
     // Handler WebRTC (offer/answer/ice) didaftarkan ke hub.
     ref.read(peerManagerProvider).attach();
+    // Relay: hub (fan-out ke PC lain) dan leaf (terima dari hub).
+    // Handler didaftarkan sebelum listen supaya pesan awal tidak terlewat.
+    ref.read(relayManagerProvider).attach();
+    ref.read(relayLeafProvider).attach();
     // Sinkronisasi status stage ke perangkat + persistensi stage.json.
     ref.read(stageSyncProvider).start();
     // Handler show_request & stage_command dari HP.
@@ -66,6 +72,8 @@ class ServerRuntime {
     // Umumkan port yang BENAR-BENAR dipakai: bisa berbeda dari cfg.port bila
     // port pilihan sedang dipakai dan ServerService memilih port berikutnya.
     final activePort = ref.read(serverServiceProvider).boundPort ?? cfg.port;
+    // Identitas relay (`ip:port`) baru pasti setelah port terikat.
+    await ref.read(relayManagerProvider).start();
     await ref
         .read(mdnsProvider.notifier)
         .start(serverName: cfg.serverName, port: activePort);
@@ -88,6 +96,8 @@ class ServerRuntime {
           await ref.read(serverServiceProvider).start(next.port);
         } catch (_) {}
         final port = ref.read(serverServiceProvider).boundPort ?? next.port;
+        // Port bisa berubah → identitas relay ikut berubah.
+        await ref.read(relayManagerProvider).start();
         await ref
             .read(mdnsProvider.notifier)
             .start(serverName: next.serverName, port: port);

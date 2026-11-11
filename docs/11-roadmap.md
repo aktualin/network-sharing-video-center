@@ -61,6 +61,10 @@ Rencana eksekusi: `.claude/plans/scale-100-pc.md` (branch `feat/scale-100-pc`).
 | **V3.6** | UI 100 PC + observability | `ListView.builder` + search + multi-select "Hubungkan semua"; rate limit broadcast 50/s; panel topologi (bitrate/loss per edge) | mDNS Android 100 server belum terbukti |
 | **V3.7** | Load & chaos test | `docs/14`: N = 20/50/100; latensi p95; CPU HP & hub; failover; chaos (kill hub / putus Wi-Fi 10 s / kill 10 node) | Angka gagal ditulis apa adanya, target tidak diturunkan diam-diam |
 
+Status per 2026-11-11: **V3.0, V3.1, V3.2** sudah diimplementasikan di branch
+`feat/scale-100-pc`. V3.2 lolos uji unit, tetapi penerimaan fisik (2–3 PC
+nyata, CPU hub) **belum dijalankan** — lihat `docs/13` §11.
+
 ### Target v3 (angka, wajib dilaporkan apa adanya)
 
 100 PC tampil < 10 s · p95 latensi < 500 ms · CPU HP < 60 % · failover < 3 s ·

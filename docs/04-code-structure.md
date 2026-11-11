@@ -33,6 +33,10 @@ lib/
 │   │   ├── quality_manager.dart      kirim quality_request, adaptasi loss/RTT
 │   │   ├── rtc_stats.dart            parser getStats (identik di remote)
 │   │   └── ice_filter.dart           filter candidate per TransportMode
+│   ├── relay/
+│   │   ├── relay_manager.dart        (v3) hub: fan-out 1 stream HP → ≤ maxRelayLeaves PC
+│   │   ├── relay_leaf.dart           (v3) leaf: terima relay_offer, tampilkan sebagai sumber
+│   │   └── relay_identity.dart       (v3) ip:port & hostname PC ini untuk field to
 │   ├── content/
 │   │   ├── shared_content.dart
 │   │   └── content_registry.dart
@@ -105,6 +109,7 @@ lib/
 │   ├── webrtc/
 │   │   ├── peer_session_manager.dart ORCHESTRATOR: Map<serverId, PeerSession> (v2)
 │   │   ├── peer_session.dart        satu RTCPeerConnection + offer/answer/ice
+│   │   ├── hub_selector.dart        (v3) pilih hub dari topology_update, teruskan sinyal relay
 │   │   ├── rtc_sender.dart           wrapper backward-compat atas PeerSessionManager
 │   │   ├── talkback_receiver.dart    talkback_offer/answer/ice → audio server→HP (v2)
 │   │   ├── rtc_stats.dart            parser getStats (identik di server), stats tiap 2 s

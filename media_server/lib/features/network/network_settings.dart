@@ -5,6 +5,7 @@ import '../../core/config/config_store.dart';
 import '../../core/logger/app_logger.dart';
 import '../../core/network/signaling_hub.dart';
 import '../../core/protocol/protocol.dart';
+import '../relay/relay_manager.dart';
 import 'ice_server_probe.dart';
 
 /// Draf pengaturan halaman Jaringan sebelum disimpan (B10.1).
@@ -15,6 +16,8 @@ class NetworkDraft {
     required this.defaultProfile,
     required this.budgetKbps,
     required this.maxStreams,
+    required this.relayHubEnabled,
+    required this.maxRelayLeaves,
   });
 
   factory NetworkDraft.fromConfig(AppConfig c) => NetworkDraft(
@@ -23,6 +26,8 @@ class NetworkDraft {
         defaultProfile: c.defaultProfile,
         budgetKbps: c.budgetKbps,
         maxStreams: c.maxStreams,
+        relayHubEnabled: c.relayHubEnabled,
+        maxRelayLeaves: c.maxRelayLeaves,
       );
 
   final TransportMode transportMode;
@@ -31,11 +36,19 @@ class NetworkDraft {
   final int budgetKbps;
   final int maxStreams;
 
+  /// PC ini menjadi hub relay (Stage 2: dipilih manual oleh operator).
+  final bool relayHubEnabled;
+
+  /// Batas jumlah PC anak di hub. Terpisah dari [maxStreams].
+  final int maxRelayLeaves;
+
   /// Batas yang ditampilkan UI (docs/09: budget 5–100 Mbps, stream 1–16).
   static const minBudgetKbps = 5000;
   static const maxBudgetKbps = 100000;
   static const minStreams = 1;
   static const maxStreamsLimit = 16;
+  static const minRelayLeaves = 1;
+  static const maxRelayLeavesLimit = 25;
 
   bool get hasTurn => iceServers.any((s) => s.isTurn);
 
@@ -65,6 +78,10 @@ class NetworkDraft {
     if (maxStreams < minStreams || maxStreams > maxStreamsLimit) {
       errors.add('maks stream harus 1–16');
     }
+    if (maxRelayLeaves < minRelayLeaves ||
+        maxRelayLeaves > maxRelayLeavesLimit) {
+      errors.add('maks PC leaf harus 1–25');
+    }
     return errors;
   }
 
@@ -74,6 +91,8 @@ class NetworkDraft {
     QualityProfile? defaultProfile,
     int? budgetKbps,
     int? maxStreams,
+    bool? relayHubEnabled,
+    int? maxRelayLeaves,
   }) =>
       NetworkDraft(
         transportMode: transportMode ?? this.transportMode,
@@ -81,6 +100,8 @@ class NetworkDraft {
         defaultProfile: defaultProfile ?? this.defaultProfile,
         budgetKbps: budgetKbps ?? this.budgetKbps,
         maxStreams: maxStreams ?? this.maxStreams,
+        relayHubEnabled: relayHubEnabled ?? this.relayHubEnabled,
+        maxRelayLeaves: maxRelayLeaves ?? this.maxRelayLeaves,
       );
 
   AppConfig applyTo(AppConfig c) => c.copyWith(
@@ -89,6 +110,8 @@ class NetworkDraft {
         defaultProfile: defaultProfile,
         budgetKbps: budgetKbps,
         maxStreams: maxStreams,
+        relayHubEnabled: relayHubEnabled,
+        maxRelayLeaves: maxRelayLeaves,
       );
 }
 
@@ -105,6 +128,8 @@ class NetworkSettingsService {
     final errors = draft.validate();
     if (errors.isNotEmpty) throw ArgumentError(errors.join('; '));
     await ref.read(configProvider.notifier).mutate(draft.applyTo);
+    // Peran hub / batas leaf berlaku segera (tanpa restart server).
+    await ref.read(relayManagerProvider).onConfigChanged();
     // Kredensial TURN tidak ditulis ke log.
     _log.info(LogSource.server,
         'pengaturan jaringan disimpan: mode ${draft.transportMode.wire}, '

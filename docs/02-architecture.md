@@ -21,6 +21,7 @@ flowchart TB
     Mdns[MdnsBroadcaster nsd]
     DeviceRegistry[DeviceRegistry ping/stats/role/block]
     PeerManager[PeerManager deviceId→RTCPeerConnection]
+    Relay[RelayManager hub + RelayLeaf]
     RendererPool[RendererPool]
     ContentRegistry[ContentRegistry live/file/youtube]
     Stage[StageController preview/program/scenes]
@@ -35,6 +36,8 @@ flowchart TB
   ServerService --> SignalingHub
   SignalingHub --> DeviceRegistry
   SignalingHub --> PeerManager
+  SignalingHub --> Relay
+  PeerManager --> Relay
   SignalingHub --> Stage
   SignalingHub --> ContentRegistry
   SignalingHub --> Wallpaper
@@ -53,6 +56,23 @@ flowchart TB
 ```
 
 Semua komponen di `Features` dan `Core` adalah Riverpod provider (lihat `04-code-structure.md`). UI hanya membaca state dan memanggil aksi; tidak ada logika jaringan di widget.
+
+### Relay (v3 — Stage 2)
+
+`RelayManager` (hub) menerima `MediaSource` yang sudah didecode `PeerManager`,
+lalu membuka satu `RTCPeerConnection` per PC anak dan meng-`addTrack` track
+dari stream yang sama. `RelayLeaf` adalah sisi sebaliknya: menerima
+`relay_offer`, menjawab, dan mendaftarkan stream masuk sebagai sumber live
+(`sourceId` = `relay-<ip>_<port>:relay:<streamId>`) sehingga stage/auto-show
+berjalan sama seperti sumber HP biasa.
+
+Keduanya **bukan pengganti** `PeerManager`: hub tetap menampilkan stream yang
+sama di layarnya sendiri (tidak dirender dua kali). Sinyal relay tetap lewat
+HP karena PC belum punya kanal ke PC lain — lihat
+[`03-protocol.md`](03-protocol.md) bagian "Hub/Relay Topology".
+Peran hub dipilih manual di halaman Jaringan (`relayHubEnabled`); leaf
+menerima otomatis selama bukan hub. Batas anak: `maxRelayLeaves` (default 8,
+terpisah dari `maxStreams`).
 
 ## Komponen Remote (`media_remote`)
 

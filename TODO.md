@@ -967,7 +967,7 @@ forwarding), bukan ditolak selamanya.
 
 - [x] Stage 0 — Dokumen desain + perbandingan ✅ (2026-11-11)
 - [x] Stage 1 — Protokol v2 (`protocolVersion` 1 → 2, `RelayRole`, pesan relay/topology) ✅ (2026-11-11)
-- [ ] Stage 2 — Hub tunggal, 1 HP → 8 PC (`RelayManager` + `hub_selector`)
+- [x] Stage 2 — Hub tunggal, 1 HP → 8 PC (`RelayManager` + `hub_selector`) — implementasi ✅ (2026-11-11), **penerimaan fisik TIDAK TERUJI**
 - [ ] Stage 3 — Tree bertingkat 1 → 100 (`topology_builder`)
 - [ ] Stage 4 — Failover hub < 3 s (`hub_election`, `hub_failover`)
 - [ ] Stage 5 — Upload berantai (checksum + resume)
@@ -999,6 +999,67 @@ forwarding), bukan ditolak selamanya.
   (+17 / +18 dari baseline 212 / 175). `flutter analyze` bersih di
   `shared`, `media_server`, `media_remote`.
 
+### Stage 2 — Hub tunggal, 1 HP → 8 PC (implementasi 2026-11-11)
+
+Status: **kode selesai + uji unit hijau; penerimaan fisik TIDAK TERUJI**
+(tidak ada PC kedua/Windows di sesi ini, media WebRTC tidak jalan di
+`flutter test`).
+
+- Server `features/relay/relay_manager.dart`: hub memakai **satu**
+  `MediaSource` hasil decode `PeerManager`, membuka `RTCPeerConnection` per
+  anak, `addTrack` semua track, kirim `relay_offer` + `relay_ice`, jawab
+  `relay_answer` + `relay_ice`. Batas `maxRelayLeaves` (default 8, 1–25);
+  anak yang `failed` tidak dicoba ulang sampai HP melapor daftar baru.
+  `_syncLinks` diserialisasi supaya dua pemanggil bersamaan tidak membuat
+  link ganda.
+- Server `features/relay/relay_leaf.dart`: leaf menerima `relay_offer`,
+  memverifikasi `to` terhadap `ip:port` / `hostname:port` /
+  `hostname.local:port`, menjawab, lalu mendaftarkan stream masuk sebagai
+  sumber live (`relay-<ip>_<port>:relay:<streamId>`) → `content_registry` +
+  `stage_sync.onSourceAdded` (auto-show seperti sumber HP).
+- Server `features/relay/relay_identity.dart`: identitas `ip:port` memakai
+  `boundPort` (bukan `cfg.port`).
+- Config/UI: `relayHubEnabled` (default **mati**), `maxRelayLeaves`; toggle
+  "Jadikan PC ini hub relay" + slider di halaman Jaringan, berlaku setelah
+  Simpan. `maxRelayLeaves` **berbeda** dari `maxStreams`.
+- Remote `features/webrtc/hub_selector.dart`: PC menerima
+  `topology_update{role: hub}` (dikirim ulang setiap HP terautentikasi),
+  lalu hanya membuka 1 `PeerSession` ke hub; `topology_update{role: none}`
+  mengembalikan ke mesh. HP meneruskan `relay_offer`/`relay_answer`/
+  `relay_ice` antar PC lewat field `to` dan menulis ulang `from`/`to`
+  memakai `serverId` yang ia kenal (IP vs hostname mDNS).
+- Remote `peer_session_manager.dart`: `_targets()` + `_reconcileSessions()`
+  menutup sesi non-target dan membuat ulang PC saat reconnect;
+  `capture_sizing.effectiveEncodeTargets()` membuat resolusi adaptif tidak
+  turun karena jumlah PC saat relay aktif.
+- Protokol: `relay_offer` mendapat field opsional `kind`; ketiga pesan relay
+  mendapat `from`/`to` opsional. **Tidak** menaikkan `protocolVersion`
+  (field opsional, klien lama mengabaikan).
+- Test: `media_server` **242 lulus**, `media_remote` **210 lulus**
+  (+13 / +17 dari Stage 1). `flutter analyze` bersih di 3 paket.
+
+**Penyimpangan / deviasi Stage 2:**
+
+1. HP menjadi relai signaling untuk pesan relay (PC tidak punya kanal ke PC
+   lain). Ini tidak ada di teks rencana; didokumentasikan di
+   `docs/03-protocol.md` + `docs/13` §11.
+2. Daftar kandidat leaf dikirim HP lewat `topology_update{role: none,
+   childIds}`, bukan diisi manual di UI server.
+3. Leaf menerima otomatis selama bukan hub (belum ada opt-in per-PC).
+4. Hanya **satu sumber** yang direlay (target Stage 2: 1 HP). Sumber kedua
+   diabaikan dengan peringatan sampai Stage 3.
+5. Test `PeerSessionManager._sessions.length == 1` dari rencana tidak bisa
+   dijalankan tanpa WebRTC native; yang diuji adalah `sessionTargets()`
+   (pure) + `relayTarget()`.
+
+**TIDAK TERUJI (jangan diklaim lulus):**
+
+| Butir | Alasan |
+|---|---|
+| 2–3 PC nyata menampilkan video | butuh ≥ 2 mesin + media WebRTC |
+| CPU hub fan-out 8 | mesin uji kedua tidak ada |
+| `addTrack` track hasil `onTrack` ke PC lain | perilaku native libwebrtc — risiko #7; kalau ditolak perlu penerusan frame |
+
 ## Yang di-supersede oleh v3
 
 | Lokasi | Isi lama | Status baru |
@@ -1022,7 +1083,8 @@ Stage 2).
 5. Bump protokol memutus semua APK/server lama sekaligus.
 6. Election dinamis ditunda — backup hub manual bukan solusi final.
 7. `addTrack` per child di hub mungkin tetap encoder per child di libwebrtc.
-   Kalau terbukti, fan-out turun & kedalaman naik — dicek di Stage 2.
+   Kalau terbukti, fan-out turun & kedalaman naik — Stage 2 mengimplementasikan
+   jalur ini tetapi **belum diverifikasi** (butuh 2+ mesin nyata).
 
 ## Target (angka, diverifikasi di Stage 7 — jangan turunkan diam-diam)
 

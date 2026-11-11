@@ -19,6 +19,17 @@ int adaptiveHeight(int pcCount, ResolutionPreset preset) {
   return 480;
 }
 
+/// Jumlah target encode yang benar-benar dipakai HP.
+///
+/// Saat relay aktif (ada hub), HP hanya membuka **satu** `PeerSession` — ke
+/// hub — jadi resolusi adaptif tidak boleh turun karena jumlah PC tujuan.
+/// Fungsi ini yang dipakai semua perhitungan ukuran capture supaya HP tidak
+/// mengirim 480p hanya karena 8 PC terhubung padahal ia cuma encode 1×.
+int effectiveEncodeTargets({required bool relayActive, required int pcCount}) {
+  if (relayActive) return 1;
+  return pcCount < 0 ? 0 : pcCount;
+}
+
 /// Skala output yang diminta user di HP (encoder downscale).
 ///
 /// Ini "zoom" tambahan: 100% = ukuran preset apa adanya, 75% = tiga perempat,

@@ -604,6 +604,71 @@ void main() {
       );
     });
 
+    test('relay offer/answer/ice membawa from/to/kind opsional', () {
+      final offer = SignalMessage.relayOffer(
+        streamId: 'relay:a:b',
+        sdp: 'v=0',
+        from: '192.168.1.10:45678',
+        to: '192.168.1.20:45678',
+        kind: 'camera',
+      );
+      final backOffer = SignalMessage.decode(offer.encode());
+      expect(backOffer.str('from'), '192.168.1.10:45678');
+      expect(backOffer.str('to'), '192.168.1.20:45678');
+      expect(backOffer.str('kind'), 'camera');
+
+      final answer = SignalMessage.relayAnswer(
+        streamId: 'relay:a:b',
+        sdp: 'v=0-a',
+        from: '192.168.1.20:45678',
+        to: '192.168.1.10:45678',
+      );
+      final backAnswer = SignalMessage.decode(answer.encode());
+      expect(backAnswer.str('from'), '192.168.1.20:45678');
+      expect(backAnswer.str('to'), '192.168.1.10:45678');
+
+      final ice = SignalMessage.relayIce(
+        streamId: 'relay:a:b',
+        candidate: 'candidate:1',
+        from: '192.168.1.20:45678',
+        to: '192.168.1.10:45678',
+      );
+      final backIce = SignalMessage.decode(ice.encode());
+      expect(backIce.str('from'), '192.168.1.20:45678');
+      expect(backIce.str('to'), '192.168.1.10:45678');
+    });
+
+    test('field relay opsional harus valid bila ada', () {
+      Map<String, dynamic> offer(Map<String, dynamic> extra) => {
+        'v': protocolVersion,
+        'type': 'relay_offer',
+        'id': 'x',
+        'payload': {'streamId': 'rl-1', 'sdp': 'v=0', ...extra},
+      };
+
+      expect(
+        () => SignalMessage.fromJson(offer({'kind': 'mic'})),
+        throwsA(isA<ProtocolException>()),
+      );
+      // Bukan string: harus ditolak sebagai BAD_MESSAGE, bukan cast error.
+      expect(
+        () => SignalMessage.fromJson(offer({'kind': 5})),
+        throwsA(isA<ProtocolException>()),
+      );
+      expect(
+        () => SignalMessage.fromJson(offer({'from': ''})),
+        throwsA(isA<ProtocolException>()),
+      );
+      expect(
+        () => SignalMessage.fromJson(offer({'to': 5})),
+        throwsA(isA<ProtocolException>()),
+      );
+      expect(
+        SignalMessage.fromJson(offer({'kind': 'screen'})).str('kind'),
+        'screen',
+      );
+    });
+
     test('hub_failover round-trip', () {
       final m = SignalMessage.hubFailover(
         newHubId: 'hub-2',

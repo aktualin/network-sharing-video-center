@@ -10,6 +10,7 @@ import '../../core/network/ws_connection.dart';
 import '../../core/protocol/protocol.dart';
 import '../content/content_registry.dart';
 import '../devices/device_registry.dart';
+import '../relay/relay_manager.dart';
 import '../stage/stage_sync.dart';
 import 'ice_filter.dart';
 import 'media_source.dart';
@@ -174,6 +175,8 @@ class PeerManager {
       _log.info(LogSource.webrtc, 'stream masuk: ${source.sourceId} (${kind.name})',
           deviceId: deviceId);
       ref.read(stageSyncProvider).onSourceAdded(source.sourceId);
+      // Bila PC ini hub, stream yang sama di-fan-out ke PC lain.
+      ref.read(relayManagerProvider).onSourceAvailable(source);
     };
 
     pc.onConnectionState = (RTCPeerConnectionState state) {
@@ -375,6 +378,7 @@ class PeerManager {
     ref.read(liveSourcesProvider.notifier).remove(sourceId);
     ref.read(contentRegistryProvider.notifier).remove(sourceId);
     ref.read(stageSyncProvider).onSourceLost(sourceId);
+    ref.read(relayManagerProvider).onSourceLost(sourceId);
     _log.info(LogSource.webrtc, 'stream dihentikan: $streamId', deviceId: deviceId);
   }
 
@@ -397,6 +401,7 @@ class PeerManager {
       ref.read(contentRegistryProvider.notifier).remove(s.sourceId);
       ref.read(rendererPoolProvider.notifier).releaseSource(s.sourceId);
       ref.read(stageSyncProvider).onSourceLost(s.sourceId);
+      ref.read(relayManagerProvider).onSourceLost(s.sourceId);
     }
     _log.info(LogSource.webrtc, 'PeerConnection ditutup', deviceId: deviceId);
   }

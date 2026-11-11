@@ -386,6 +386,18 @@ sequenceDiagram
 - **Hub → child** memakai `relay_offer` / `relay_answer` / `relay_ice`.
   Dipisahkan dari `offer`/`answer`/`ice` supaya server tahu ini stream
   relay, bukan sumber dari HP.
+- **Stage 2 — PC belum punya kanal ke PC lain.** Sesuai diagram di atas,
+  pesan relay seolah dikirim langsung hub → child; di implementasi Stage 2
+  pesan itu **dititipkan lewat HP**: hub mengirim ke HP, HP meneruskan ke PC
+  tujuan berdasarkan field `to` (HP satu-satunya yang punya WebSocket ke
+  semua PC). HP juga menulis ulang `from`/`to` memakai `serverId` yang ia
+  kenal (host:port dari discovery), karena hub bisa mengenali dirinya
+  sebagai IP sedangkan HP menemukannya lewat hostname mDNS. Detail:
+  [`13-scale-100-design.md`](13-scale-100-design.md) §"Hasil awal Stage 2".
+- Hub mengumumkan perannya lewat `topology_update{role: "hub"}` segera
+  setelah HP terautentikasi (dan setiap kali bentuk tree berubah). Saat
+  toggle hub dimatikan, hub mengirim `topology_update{role: "none"}` dan HP
+  kembali ke mesh.
 - `topology_update` dikirim setiap kali bentuk tree berubah (set anak
   berubah, node masuk/keluar, re-parent saat failover).
 - `hub_heartbeat` dikirim hub tiap ~500 ms ke semua node & HP. 2–3 heartbeat
@@ -401,13 +413,43 @@ sequenceDiagram
 `parentId` null (tidak ditulis) untuk hub. `tier` = indeks lapis relay
 (0 = hub). `fanOutMax` = batas anak per node relay.
 
+**Stage 2 — HP → hub:** HP mengirim `topology_update{role: "none",
+childIds: [...]}` berisi PC lain yang ia jumpai; hub memakai daftar itu
+sebagai kandidat leaf (dipotong `maxRelayLeaves`). Ini heuristik sementara —
+Stage 3 menggantinya dengan pertukaran kandidat antar-node.
+
 ### `relay_offer` / `relay_answer` / `relay_ice` (node↔node)
 ```json
-{ "streamId": "relay-1", "sdp": "v=0…", "sdpType": "offer" }
-{ "streamId": "relay-1", "candidate": "candidate:…", "sdpMid": "0", "sdpMLineIndex": 0 }
+{ "streamId": "relay:…", "sdp": "v=0…", "sdpType": "offer",
+  "kind": "screen", "from": "192.168.1.10:45678", "to": "192.168.1.20:45678" }
+
+{ "streamId": "relay:…", "sdp": "v=0…", "sdpType": "answer",
+  "from": "192.168.1.20:45678", "to": "192.168.1.10:45678" }
+
+{ "streamId": "relay:…", "candidate": "candidate:…", "sdpMid": "0",
+  "sdpMLineIndex": 0, "from": "192.168.1.20:45678",
+  "to": "192.168.1.10:45678" }
 ```
 Bentuknya sama dengan `offer`/`answer`/`ice`; bedanya hanya type pesan, supaya
 penerima tahu itu stream relay (bukan sumber).
+
+Field tambahan (opsional, **tidak** menaikkan `protocolVersion` — klien lama
+mengabaikannya):
+
+| Field | Ada di | Arti |
+|---|---|---|
+| `kind` | `relay_offer` | `screen` / `camera` — label sumber di leaf |
+| `from` | ketiganya | `host:port` pengirim asli (diisi hub/leaf, ditulis ulang HP) |
+| `to` | ketiganya | `host:port` tujuan; HP memakai ini untuk meneruskan |
+
+- Penerima `relay_offer` hanya memproses bila `to` tidak ada **atau** cocok
+  dengan salah satu identitasnya: `ip:port`, `hostname:port`, atau
+  `hostname.local:port` (port selalu ikut dibandingkan — banyak PC memakai
+  port default yang sama).
+- Bila `to` tidak ada, pesan dianggap pengiriman langsung (hanya mungkin bila
+  kelak PC punya kanal ke PC lain). Saat ini HP selalu mengisi `to`.
+- Penolakan `kind` yang bukan `screen`/`camera`, atau `from`/`to` kosong,
+  memakai `BAD_MESSAGE` yang sudah ada.
 
 ### `hub_failover` (S→R / node→node)
 ```json

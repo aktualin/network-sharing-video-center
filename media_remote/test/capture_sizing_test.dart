@@ -253,4 +253,40 @@ void main() {
       }
     });
   });
+
+  group('effectiveEncodeTargets — 1 encoder saat relay', () {
+    test('relay aktif selalu 1, berapa pun PC terhubung', () {
+      for (final n in [0, 1, 2, 5, 8, 50]) {
+        expect(effectiveEncodeTargets(relayActive: true, pcCount: n), 1);
+      }
+    });
+
+    test('tanpa relay memakai jumlah PC', () {
+      expect(effectiveEncodeTargets(relayActive: false, pcCount: 0), 0);
+      expect(effectiveEncodeTargets(relayActive: false, pcCount: 3), 3);
+      expect(effectiveEncodeTargets(relayActive: false, pcCount: 8), 8);
+    });
+
+    test('jumlah negatif dijepit ke 0', () {
+      expect(effectiveEncodeTargets(relayActive: false, pcCount: -2), 0);
+    });
+
+    test('preset auto tidak menurunkan resolusi saat relay (8 PC)', () {
+      final plain = planCapture(
+        kind: StreamKind.camera,
+        preset: ResolutionPreset.auto,
+        scale: CaptureScale.full,
+        pcCount: effectiveEncodeTargets(relayActive: false, pcCount: 8),
+      );
+      final relayed = planCapture(
+        kind: StreamKind.camera,
+        preset: ResolutionPreset.auto,
+        scale: CaptureScale.full,
+        pcCount: effectiveEncodeTargets(relayActive: true, pcCount: 8),
+      );
+      expect(plain.captureWidth, 640);
+      expect(relayed.captureWidth, 1280);
+      expect(relayed.captureHeight, 720);
+    });
+  });
 }

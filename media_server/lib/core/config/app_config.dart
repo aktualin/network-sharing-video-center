@@ -79,6 +79,9 @@ class AppConfig {
     this.defaultProfile = QualityProfile.medium,
     this.budgetKbps = 25000,
     this.maxStreams = 9,
+    // Relay hub (NSVC v3, Stage 2): PC ini meneruskan stream HP ke PC lain.
+    this.relayHubEnabled = false,
+    this.maxRelayLeaves = 8,
     this.pauseHidden = false,
     this.autoApproveShowRequest = true,
     this.autoFill = false,
@@ -100,6 +103,17 @@ class AppConfig {
   final QualityProfile defaultProfile;
   final int budgetKbps;
   final int maxStreams;
+
+  /// PC ini berperan hub relay (meneruskan stream HP ke PC lain).
+  ///
+  /// Default mati: perilaku v2 (mesh) tetap dipakai sampai operator
+  /// menyalakannya di halaman Jaringan.
+  final bool relayHubEnabled;
+
+  /// Batas jumlah PC anak yang dilayani hub. Berbeda dari [maxStreams]
+  /// (batas stream masuk dari HP).
+  final int maxRelayLeaves;
+
   final bool pauseHidden;
   final bool autoApproveShowRequest;
   final bool autoFill;
@@ -127,6 +141,8 @@ class AppConfig {
         'defaultProfile': defaultProfile.name,
         'budgetKbps': budgetKbps,
         'maxStreams': maxStreams,
+        'relayHubEnabled': relayHubEnabled,
+        'maxRelayLeaves': maxRelayLeaves,
         'pauseHidden': pauseHidden,
         'autoApproveShowRequest': autoApproveShowRequest,
         'autoFill': autoFill,
@@ -155,6 +171,8 @@ class AppConfig {
       defaultProfile: QualityProfile.fromWire(j['defaultProfile'] as String?),
       budgetKbps: j['budgetKbps'] as int? ?? d.budgetKbps,
       maxStreams: j['maxStreams'] as int? ?? d.maxStreams,
+      relayHubEnabled: j['relayHubEnabled'] as bool? ?? d.relayHubEnabled,
+      maxRelayLeaves: j['maxRelayLeaves'] as int? ?? d.maxRelayLeaves,
       pauseHidden: j['pauseHidden'] as bool? ?? d.pauseHidden,
       autoApproveShowRequest: j['autoApproveShowRequest'] as bool? ?? d.autoApproveShowRequest,
       autoFill: j['autoFill'] as bool? ?? d.autoFill,
@@ -178,6 +196,8 @@ class AppConfig {
     QualityProfile? defaultProfile,
     int? budgetKbps,
     int? maxStreams,
+    bool? relayHubEnabled,
+    int? maxRelayLeaves,
     bool? pauseHidden,
     bool? autoApproveShowRequest,
     bool? autoFill,
@@ -199,6 +219,8 @@ class AppConfig {
         defaultProfile: defaultProfile ?? this.defaultProfile,
         budgetKbps: budgetKbps ?? this.budgetKbps,
         maxStreams: maxStreams ?? this.maxStreams,
+        relayHubEnabled: relayHubEnabled ?? this.relayHubEnabled,
+        maxRelayLeaves: maxRelayLeaves ?? this.maxRelayLeaves,
         pauseHidden: pauseHidden ?? this.pauseHidden,
         autoApproveShowRequest: autoApproveShowRequest ?? this.autoApproveShowRequest,
         autoFill: autoFill ?? this.autoFill,

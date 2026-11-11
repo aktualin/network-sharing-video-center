@@ -5,6 +5,8 @@ import '../../core/config/app_config.dart';
 import '../../core/config/config_store.dart';
 import '../../core/protocol/protocol.dart';
 import '../../features/network/network_settings.dart';
+import '../../features/relay/relay_leaf.dart';
+import '../../features/relay/relay_manager.dart';
 import '../theme/app_theme.dart';
 
 /// Halaman Jaringan (B10.1): mode transport, ICE server, kualitas.
@@ -97,6 +99,11 @@ class _NetworkPageState extends ConsumerState<NetworkPage> {
           header: const Text('Kualitas'),
           initiallyExpanded: true,
           content: _QualitySection(draft: d, onChanged: _update),
+        ),
+        const SizedBox(height: AppSpacing.m),
+        Expander(
+          header: const Text('Relay hub (NSVC v3)'),
+          content: _RelaySection(draft: d, onChanged: _update),
         ),
         const SizedBox(height: AppSpacing.l),
         Row(
@@ -348,6 +355,101 @@ class _IceServerRowState extends ConsumerState<_IceServerRow> {
         ],
       ),
     );
+  }
+}
+
+/// Peran relay PC ini (Stage 2: dipilih manual, auto-election menyusul).
+class _RelaySection extends ConsumerWidget {
+  const _RelaySection({required this.draft, required this.onChanged});
+
+  final NetworkDraft draft;
+  final ValueChanged<NetworkDraft> onChanged;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final hub = ref.watch(relayManagerProvider);
+    final leaf = ref.watch(relayLeafProvider);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ToggleSwitch(
+          checked: draft.relayHubEnabled,
+          onChanged: (v) => onChanged(draft.copyWith(relayHubEnabled: v)),
+          content: const Text('Jadikan PC ini hub relay'),
+        ),
+        const SizedBox(height: AppSpacing.s),
+        Text(
+          'Maks PC leaf: ${draft.maxRelayLeaves}',
+          style: const TextStyle(fontSize: 12),
+        ),
+        Slider(
+          value: draft.maxRelayLeaves
+              .clamp(NetworkDraft.minRelayLeaves, NetworkDraft.maxRelayLeavesLimit)
+              .toDouble(),
+          min: NetworkDraft.minRelayLeaves.toDouble(),
+          max: NetworkDraft.maxRelayLeavesLimit.toDouble(),
+          divisions: NetworkDraft.maxRelayLeavesLimit - NetworkDraft.minRelayLeaves,
+          label: '${draft.maxRelayLeaves} PC',
+          onChanged: draft.relayHubEnabled
+                ? (v) => onChanged(draft.copyWith(maxRelayLeaves: v.round()))
+                : null,
+        ),
+        const Text(
+          'Hub menerima 1 stream dari HP lalu meneruskannya ke PC lain, '
+          'jadi HP hanya perlu 1 encoder. Simpan dulu untuk menerapkan '
+          'peran baru. Default mati: mesh biasa (v2).',
+          style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+        ),
+        const SizedBox(height: AppSpacing.s),
+        ..._status(ref, hub, leaf),
+      ],
+    );
+  }
+
+  List<Widget> _status(WidgetRef ref, RelayManager hub, RelayLeaf leaf) {
+    if (draft.relayHubEnabled != hub.isHub) {
+      return const [
+        Text(
+          'Peran berubah setelah Simpan.',
+          style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+        ),
+      ];
+    }
+    if (hub.isHub) {
+      final children = hub.childIds;
+      return [
+        Text(
+          'Hub aktif — ${hub.linkCount} link, '
+          '${hub.pendingCandidates.length} kandidat menunggu.',
+          style: const TextStyle(fontSize: 12),
+        ),
+        if (children.isNotEmpty)
+          Text(
+            'Anak: ${children.join(', ')}',
+            style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+          ),
+        if (hub.source == null)
+          const Text(
+            'Belum ada sumber: minta HP mulai share.',
+            style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+          ),
+      ];
+    }
+    if (leaf.linkCount > 0) {
+      return [
+        Text(
+          'Leaf dari hub ${leaf.hubIds.join(', ')} — '
+          '${leaf.linkCount} stream relay masuk.',
+          style: const TextStyle(fontSize: 12),
+        ),
+      ];
+    }
+    return const [
+      Text(
+        'Relay tidak aktif — HP mengirim ke semua PC (mesh).',
+        style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+      ),
+    ];
   }
 }
 
