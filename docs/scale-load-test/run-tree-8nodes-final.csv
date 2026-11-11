@@ -1,9 +1,0 @@
-fase,metrik,nilai
-tree,nodes,8
-tree,treeFormedMs,2
-tree,hubChildren,5
-tree,forwardedAssignments,13
-tree,droppedForwards,0
-tree,killedNodes,3
-tree,recoveryAfterKillMs,323
-tree,cpuRss,"{""tree"":{""hub"":""76.4"",""node-0"":""75.0"",""node-1"":""76.5"",""node-3"":""77.1"",""node-5"":""86.3"",""node-7"":""86.0""},""tree::cpu"":{""hub"":""0.0"",""node-0"":""0.0"",""node-1"":""0.0"",""node-3"":""0.0"",""node-5"":""0.0"",""node-7"":""0.0""}}"

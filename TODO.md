@@ -972,7 +972,7 @@ forwarding), bukan ditolak selamanya.
 - [x] Stage 4 — Failover hub < 3 s (`hub_election`, `hub_failover`) — implementasi ✅ (2026-11-11), **failover fisik TIDAK TERUJI**
 - [x] Stage 5 — Upload berantai (checksum + `Range` + pull token) — implementasi ✅ (2026-11-11), uji beban lokal 2–9 proses ✅ (lihat `tool/scale_probe.dart`), **DoD fisik (500 MB → 100 PC, resume, wall-clock LAN) TIDAK TERUJI**
 - [x] Stage 6 — UI 100 PC + rate limiting + observability (`BroadcastLimiter` + `BroadcastDispatcher`, ping bergilir, batch connect, halaman Topologi) — implementasi ✅ (2026-11-11), **beban 100 PC nyata TIDAK TERUJI**
-- [x] Stage 7 — Load test & chaos test (`tool/load_test_runner.dart`) — signalling & chaos dijalankan di satu mesin ✅ (2026-11-12), **syarat media/100 PC fisik TIDAK TERUJI** → `docs/14-scale-load-test-results.md`
+- [x] Stage 7 — Load test & chaos test (`tool/load_test_runner.dart` + `tools/load_test.sh` + `tools/verify.sh`) — signalling & chaos dijalankan di satu mesin ✅ (2026-11-12), **syarat media/100 PC fisik TIDAK TERUJI** → `docs/14-scale-load-test-results.md`
 
 ### Stage 1 — Protokol v2 (selesai 2026-11-11)
 
@@ -1450,7 +1450,7 @@ tanpa restart aplikasi. Hasil lengkap ada di
 
 **Perkakas baru**
 
-- `media_server/tool/load_test_runner.dart` (1 319 baris, hanya `dart:io`):
+- `media_server/tool/load_test_runner.dart` (hanya `dart:io`):
   - fase `signaling` — 1 hub headless + N klien WS in-process: ramp
     koneksi, latensi signaling p50/p95/p99, fan-out `file_uploaded` (lewat
     antrean ber-rate limit Stage 6) dan `stage_snapshot`, chaos Wi-Fi
@@ -1469,6 +1469,13 @@ tanpa restart aplikasi. Hasil lengkap ada di
   klien yang memutus socket tersebar rata), dan percentile latensi.
 - `media_server/test/load_test_config_test.dart` — 21 unit test untuk
   modul di atas.
+- `tools/load_test.sh` — build headless release, jalankan fase (`--phases`
+  untuk subset), bersihkan artefak lama, salin ke `docs/scale-load-test/`,
+  cetak ringkasan angka + status LULUS/GAGAL/TIDAK TERUJI.
+- `tools/load_test_summary.py` — baca artefak JSON per fase → tabel angka +
+  status (python3 opsional; skrip tetap jalan tanpa python3).
+- `tools/verify.sh` — satu perintah: `flutter analyze` (3 paket) →
+  `flutter test` (2 paket) → uji beban & chaos.
 - `docs/14-scale-load-test-results.md` (baru) + `docs/scale-load-test/` (JSON/CSV mentah).
 
 **Bukti otomatis**
@@ -1477,25 +1484,33 @@ tanpa restart aplikasi. Hasil lengkap ada di
   `media_remote` **278 test lulus**, `flutter analyze` bersih di 3 paket.
 - Logika murni runner (parser opsi, rencana chaos, percentile) dipisah ke
   `tool/load_test_config.dart` supaya bisa diuji tanpa menjalankan server.
+- Seluruh verifikasi bisa diulang **tanpa menjalankan aplikasi**:
+  `tools/verify.sh` (analyze + test + uji beban) atau `tools/load_test.sh`
+  (uji beban saja).
 
 **Angka (release build, macOS 8 CPU / 8 GB, loopback IP LAN)**
 
+Run yang artefaknya ter-commit di `docs/scale-load-test/`:
+
 | Yang diukur | 20 klien | 50 klien | 100 klien |
 |---|---|---|---|
-| Ramp koneksi | 77 ms | 92 ms | **106 ms** |
-| Latensi signaling p50/p95/p99 | 1/3/6 ms | 1/2/8 ms | **1/3/6 ms** |
-| CPU hub (puncak) | 20,3 % | 8,1 % | **8,2 %** |
-| RSS hub | 85,9 MB | 91,5 MB | 96,3 MB |
-| Fan-out `file_uploaded` (rate limit 50/detik) | 25 ms | 522 ms | **1 518 ms** (100/100 diterima) |
+| Ramp koneksi | 84 ms | 87 ms | **124 ms** |
+| Latensi signaling p50/p95/p99 | 1/3/4 ms | 2/5/13 ms | **2/7/8 ms** |
+| CPU hub (puncak) | 8,1 % | 16,5 % | **12,3 %** |
+| RSS hub | 89,4 MB | 90,0 MB | 96,7 MB |
+| Fan-out `file_uploaded` (rate limit 50/detik) | 34 ms | 546 ms | **1 523 ms** (100/100 diterima) |
 
 | Uji lain | Hasil |
 |---|---|
-| Tree 1 hub + 4 node | terbentuk 6 ms |
-| Tree 1 hub + 8 node | terbentuk 2 ms (run final) |
-| Kill 2 dari 4 node | tree diperbarui 330 ms |
-| Kill 3 dari 8 node | tree diperbarui 323 ms |
-| Kill hub utama → backup dipromosikan | 1 603 ms (target < 3 s) |
-| "Wi-Fi" putus 10 s pada 10 % klien → reconnect | 4–7 ms |
+| Tree 1 hub + 4 node | terbentuk 2 ms |
+| Tree 1 hub + 8 node | terbentuk 3 ms |
+| Kill 2 dari 4 node | tree diperbarui 321 ms |
+| Kill 3 dari 8 node | tree diperbarui 322 ms |
+| Kill hub utama → backup dipromosikan | 1 604 ms (target < 3 s) |
+| "Wi-Fi" putus 10 s pada 10 % klien → reconnect | 6 / 14 / 40 ms (20 / 50 / 100 klien) |
+
+Angka **varian antar run** (ramp 106–124 ms, p95 3–9 ms, CPU hub 8–16 %) —
+beban mesin, bukan perubahan kode.
 
 **Penyimpangan yang disengaja**
 
@@ -1556,9 +1571,9 @@ Target **tidak** diturunkan. Angka hasil uji beban ada di
 
 | Metrik | Target | Angka terukur (Stage 7) | Status |
 |---|---|---|---|
-| 100 PC semua tampil | < 10 s | ramp 100 klien 106 ms (signaling saja) | teruji sebagian |
-| p95 latensi glass-to-glass | < 500 ms | tidak ada jalur media yang diukur (p95 signaling 3 ms) | **belum terukur** |
+| 100 PC semua tampil | < 10 s | ramp 100 klien 124 ms (signaling saja) | teruji sebagian |
+| p95 latensi glass-to-glass | < 500 ms | tidak ada jalur media yang diukur (p95 signaling 7 ms) | **belum terukur** |
 | CPU HP sustained | < 60 % | tidak ada HP Android dalam run | **belum terukur** |
-| CPU hub | laporkan angka nyata | 8,2 % (100 klien, signaling saja) | teruji sebagian |
-| Failover hub | < 3 s | 1 603 ms (kill proses lokal → promosi backup) | teruji sebagian |
+| CPU hub | laporkan angka nyata | 12,3 % (100 klien, signaling saja) | teruji sebagian |
+| Failover hub | < 3 s | 1 604 ms (kill proses lokal → promosi backup) | teruji sebagian |
 

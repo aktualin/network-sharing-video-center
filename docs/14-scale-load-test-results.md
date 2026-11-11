@@ -24,7 +24,31 @@ topologi, failover), bukan perilaku OS Android.
 
 ## 2. Perkakas
 
-`media_server/tool/load_test_runner.dart` (baru, Stage 7):
+Semua dijalankan lewat **skrip** — tidak perlu menjalankan aplikasi desktop
+atau HP:
+
+```bash
+# sekali jalan: analyze + test (3 paket) + uji beban & chaos
+tools/verify.sh
+
+# hanya uji beban & chaos
+tools/load_test.sh                        # 100 klien, 8 node, semua fase
+tools/load_test.sh --clients 50           # skala lain
+tools/load_test.sh --phases signaling     # satu fase saja
+tools/load_test.sh --skip-build           # pakai binary yang sudah ada
+```
+
+Isi perkakas:
+
+| Berkas | Peran |
+|---|---|
+| `tools/verify.sh` | analyze + test di `shared`/`media_server`/`media_remote`, lalu memanggil `tools/load_test.sh` |
+| `tools/load_test.sh` | build `headless_server` release, jalankan ketiga fase, salin artefak ke `docs/scale-load-test/`, cetak ringkasan |
+| `tools/load_test_summary.py` | membaca artefak JSON terbaru per fase → tabel angka + status LULUS/GAGAL/TIDAK TERUJI |
+| `media_server/tool/load_test_runner.dart` | runner Dart (fase `signaling` / `tree` / `failover`) |
+| `media_server/tool/load_test_config.dart` | logika murni runner (parser opsi, rencana chaos, percentile) |
+
+Opsi umum runner (dipakai lewat skrip):
 
 ```bash
 cd media_server
@@ -40,9 +64,9 @@ dart run tool/load_test_runner.dart --mode all \
 | `tree` | 1 hub + M proses headless node relay + "HP palsu" (satu deviceId untuk semua server, seperti remote Android). Diukur: waktu pembentukan tree, jumlah anak hub, penugasan yang diteruskan, chaos kill sebagian node → waktu tree diperbarui, CPU/RSS tiap proses. |
 | `failover` | 2 server: hub utama (`relayHubEnabled`) + backup (`relayBackupHubId` ke backup). HP palsu memantau heartbeat 500 ms; setelah 1,5 s tanpa heartbeat mengirim `hub_failover` ke backup. Diukur: waktu permintaan failover dan waktu backup dipromosikan setelah hub utama dibunuh. |
 
-Perkakas juga: preflight port (gagal cepat kalau port sudah dipakai — server
-yang tertinggal akan binds ke port berikutnya dan membuat hasil menyesatkan) dan
-pembersihan semua proses server saat keluar, apa pun hasil fase tersebut.
+Runner juga: preflight port (gagal cepat kalau port sudah dipakai — server
+yang tertinggal akan binds ke port berikutnya dan membuat hasil menyesatkan)
+dan pembersihan semua proses server saat keluar, apa pun hasil fase tersebut.
 
 Logika murni runner dipisah ke `media_server/tool/load_test_config.dart`
 (parser opsi, rencana chaos, percentile) agar bisa diuji tanpa menjalankan
@@ -52,34 +76,33 @@ Artefak mentah tiap run ada di `docs/scale-load-test/` (JSON + CSV):
 
 | Berkas | Fase | Klien / node |
 |---|---|---|
-| `run-20clients.json` / `.csv` | signaling | 20 klien, 1 hub |
-| `run-50clients.json` / `.csv` | signaling | 50 klien, 1 hub |
-| `run-signaling-100clients.json` / `.csv` | signaling (run final) | 100 klien, 1 hub |
-| `run-100clients-4nodes-all-0041.json` / `.csv` | all (run pembanding) | 100 klien + 4 node |
-| `run-tree-8nodes-0042.json` | tree | 8 node |
-| `run-tree-8nodes-final.json` / `.csv` | tree (run final) | 8 node, kill 3 |
-| `run-failover-0043.json` | failover | 2 hub |
-| `run-failover-final.json` / `.csv` | failover (run final) | 2 hub |
-
+| `run-signaling-20clients.json` / `.csv` | signaling | 20 klien, 1 hub |
+| `run-signaling-50clients.json` / `.csv` | signaling | 50 klien, 1 hub |
+| `run-signaling-100clients.json` / `.csv` | signaling | 100 klien, 1 hub |
+| `run-tree-4nodes.json` / `.csv` | tree | 1 hub + 4 node, kill 2 |
+| `run-tree-8nodes.json` / `.csv` | tree | 1 hub + 8 node, kill 3 |
+| `run-failover.json` / `.csv` | failover | 2 hub |
 
 ## 3. Hasil — signaling (skala 20 / 50 / 100 klien)
 
-| Klien | Run | Ramp koneksi (t0 → semua terautentikasi) | Latensi signaling p50 | p95 | p99 | maks | CPU hub (puncak) | RSS hub (maks) |
-|---|---|---|---|---|---|---|---|---|
-| 20 | `run-20clients.json` | 77 ms | 1 ms | 3 ms | 6 ms | 10 ms | 20,3 % | 85,9 MB |
-| 50 | `run-50clients.json` | 92 ms | 1 ms | 2 ms | 8 ms | 8 ms | 8,1 % | 91,5 MB |
-| **100** | `run-signaling-100clients.json` (run final) | **106 ms** | **1 ms** | **3 ms** | **6 ms** | **6 ms** | **8,2 %** | **96,3 MB** |
+| Klien | Run | Ramp koneksi (t0 → semua terautentikasi) | Latensi signaling p50 | p95 | p99 | maks | Sampel | CPU hub (puncak) | RSS hub (maks) |
+|---|---|---|---|---|---|---|---|---|---|
+| 20 | `run-signaling-20clients.json` | 84 ms | 1 ms | 3 ms | 4 ms | 5 ms | 195 | 8,1 % | 89,4 MB |
+| 50 | `run-signaling-50clients.json` | 87 ms | 2 ms | 5 ms | 13 ms | 14 ms | 499 | 16,5 % | 90,0 MB |
+| **100** | `run-signaling-100clients.json` | **124 ms** | **2 ms** | **7 ms** | **8 ms** | **8 ms** | 1 050 | **12,3 %** | **96,7 MB** |
 
-Sampel latensi run 100 klien: 799 titik (ping server tiap 2 s per klien,
-dijawab `pong`). Run pembanding (`run-100clients-4nodes-all-0041.json`, mode
-`all`, jendela ukur 10 s) menghasilkan ramp 112 ms, p50 1 / p95 9 / p99 23 ms,
-CPU hub 11,4 %, RSS 95,5 MB — selisih antar run berasal dari jendela ukur
-dan beban fan-out yang berbeda, bukan dari perubahan kode.
+Sampel latensi: ping server tiap 2 s per klien, dijawab `pong`.
 
 **Interpretasi:** signalling 100 PC **tidak** jadi bottleneck — seluruh klien
-terautentikasi dalam 106 ms dan p95 latensi 3 ms. Batas `maxStreams = 9`
+terautentikasi dalam 124 ms dan p95 latensi 7 ms. Batas `maxStreams = 9`
 tetap tidak relevan di jalur ini (itu jumlah *stream* per server, bukan jumlah
 perangkat).
+
+> Catatan: angka ini **varian antar run**. Run berulang pada mesin yang sama
+> menghasilkan ramp 106–124 ms, p95 3–9 ms, CPU hub 8–16 % untuk 100 klien.
+> Selisihnya berasal dari beban mesin (Flutter tooling, proses lain) dan
+> urutan fase — bukan dari perubahan kode. Yang dipublikasikan di tabel atas
+> adalah run yang artefaknya ter-commit di `docs/scale-load-test/`.
 
 ## 4. Hasil — rate limit broadcast (Stage 6, terverifikasi di beban nyata)
 
@@ -88,9 +111,9 @@ Satu `file_uploaded` (broadcast lewat `BroadcastDispatcher`, token bucket
 
 | Klien | Run | Fan-out total (upload → semua klien terima) | Selisih antar klien (spread) | Diterima |
 |---|---|---|---|---|
-| 20 | `run-20clients.json` | 25 ms | 0 ms | 20/20 |
-| 50 | `run-50clients.json` | 522 ms | 502 ms | 50/50 |
-| **100** | `run-signaling-100clients.json` | **1 518 ms** | **1 502 ms** | **100/100** |
+| 20 | `run-signaling-20clients.json` | 34 ms | 3 ms | 20/20 |
+| 50 | `run-signaling-50clients.json` | 546 ms | 502 ms | 50/50 |
+| **100** | `run-signaling-100clients.json` | **1 523 ms** | **1 502 ms** | **100/100** |
 
 Angka ini **memakai disengaja**: 50/detik × 100 target ≈ 2 s, dikurangi burst
 awal 50. Tidak ada klien yang terlewat. Bandingkan `stage_snapshot` (broadcast
@@ -101,13 +124,12 @@ tidak diberi rate limit karena operator menunggu snapshot.
 
 | Uji | Run | Hasil |
 |---|---|---|
-| Tree 1 hub + 4 node | `run-100clients-4nodes-all-0041.json` | terbentuk dalam **6 ms**; anak hub 4 sebelum chaos (2 setelah 2 node dibunuh); 6 penugasan diteruskan; 0 drop |
-| Tree 1 hub + 8 node | `run-tree-8nodes-0042.json` | terbentuk dalam **5 ms**; anak hub 8 sebelum chaos (5 setelah 3 node dibunuh); 13 penugasan diteruskan; 0 drop |
-| Tree 1 hub + 8 node (run final) | `run-tree-8nodes-final.json` | terbentuk dalam **2 ms**; anak hub 8 sebelum chaos (5 setelah 3 node dibunuh); 13 penugasan diteruskan; 0 drop |
-| Kill 2 dari 4 node | `run-100clients-4nodes-all-0041.json` | tree diperbarui dalam **330 ms** |
-| Kill 3 dari 8 node | `run-tree-8nodes-final.json` | tree diperbarui dalam **323 ms** |
-| RSS per proses | `run-tree-8nodes-final.json` | hub 76 MB, node 75–86 MB |
-| CPU per proses | `run-tree-8nodes-final.json` | ≈ 0,0 % (hanya signalling, tanpa media) |
+| Tree 1 hub + 4 node | `run-tree-4nodes.json` | terbentuk dalam **2 ms**; anak hub 4 sebelum chaos (2 setelah 2 node dibunuh); 6 penugasan diteruskan; 0 drop |
+| Tree 1 hub + 8 node | `run-tree-8nodes.json` | terbentuk dalam **3 ms**; anak hub 8 sebelum chaos (5 setelah 3 node dibunuh); 13 penugasan diteruskan; 0 drop |
+| Kill 2 dari 4 node | `run-tree-4nodes.json` | tree diperbarui dalam **321 ms** |
+| Kill 3 dari 8 node | `run-tree-8nodes.json` | tree diperbarui dalam **322 ms** |
+| RSS per proses | `run-tree-8nodes.json` | hub 75 MB, node 76–86 MB |
+| CPU per proses | `run-tree-8nodes.json` | ≈ 0,0 % (hanya signalling, tanpa media) |
 
 Mekanisme pemulihan: node mati → soket HP putus → HP melaporkan ulang kandidat
 PC → hub menghitung ulang tree dan menyiarkan perannya lagi.
@@ -116,18 +138,18 @@ PC → hub menghitung ulang tree dan menyiarkan perannya lagi.
 
 | Chaos | Run | Hasil | Catatan |
 |---|---|---|---|
-| Kill hub utama (proses `SIGTERM`) | `run-failover-final.json` | permintaan failover **1 601 ms** setelah kill; backup dipromosikan **1 603 ms** setelah kill | 1,6 s ≈ heartbeat timeout 1,5 s + respons backup 2 ms |
-| Wi-Fi putus 10 detik pada 10 %klien (100 klien → 10 klien) | `run-signaling-100clients.json` | reconnect **7 ms** (100 klien) / 4 ms (20 & 50 klien) | simulasi: soket WS ditutup, lalu dibuka lagi; **bukan** Wi-Fi nyata |
+| Kill hub utama (proses `SIGTERM`) | `run-failover.json` | permintaan failover **1 600 ms** setelah kill; backup dipromosikan **1 604 ms** setelah kill | 1,6 s ≈ heartbeat timeout 1,5 s + respons backup 4 ms |
+| Wi-Fi putus 10 detik pada 10 %klien (100 klien → 10 klien) | `run-signaling-100clients.json` | reconnect **40 ms** (100 klien) / 14 ms (50 klien) / 6 ms (20 klien) | simulasi: soket WS ditutup, lalu dibuka lagi; **bukan** Wi-Fi nyata |
 
 ## 7. Penilaian terhadap kriteria lulus (`docs/13-scale-100-design.md` §8)
 
 | Metrik | Target | Angka diuji | Status |
 |---|---|---|---|
-| 100 PC semua tampil | < 10 s | ramp 100 klien **106 ms** (signaling saja, tanpa media) | **TERUJI sebagian** — jalur signaling; "tampil" (media + stage) tidak diukur |
-| p95 latensi glass-to-glass | < 500 ms | p95 signaling **3 ms** | **GAGAL / tidak comparable** — latensi media tidak diukur sama sekali (tidak ada encoder/decoder nyata) |
+| 100 PC semua tampil | < 10 s | ramp 100 klien **124 ms** (signaling saja, tanpa media) | **TERUJI sebagian** — jalur signaling; "tampil" (media + stage) tidak diukur |
+| p95 latensi glass-to-glass | < 500 ms | p95 signaling **7 ms** | **TIDAK TERUJI / tidak comparable** — latensi media tidak diukur sama sekali (tidak ada encoder/decoder nyata) |
 | CPU HP sustained | < 60 % | — | **TIDAK TERUJI** — tidak ada HP Android di run ini |
-| CPU hub | laporkan angka nyata | **8,2 %** puncak saat 100 klien + fan-out 1 518 pesan (run pembanding 11,4 %) | **TERUJI (signaling saja)** — beban media/encode tidak diukur |
-| Failover hub | < 3 s | **1 603 ms** | **TERUJI (proses lokal, tanpa media)** |
+| CPU hub | laporkan angka nyata | **12,3 %** puncak saat 100 klien + fan-out 1 523 pesan (rentang antar run 8–16 %) | **TERUJI (signaling saja)** — beban media/encode tidak diukur |
+| Failover hub | < 3 s | **1 604 ms** | **TERUJI (proses lokal, tanpa media)** |
 
 Tidak ada target yang diturunkan. Yang tidak terukur tetap ditulis "tidak
 teruji", bukan dianggap lulus.
@@ -171,13 +193,22 @@ teruji", bukan dianggap lulus.
 
 ## 10. Kesimpulan
 
-- Jalur **signaling** server kuat pada 100 perangkat: ramp 106 ms, p95 3 ms,
-  CPU hub 8,2 %, RSS 96 MB.
+- Jalur **signaling** server kuat pada 100 perangkat: ramp 124 ms, p95 7 ms,
+  CPU hub 12,3 %, RSS 97 MB.
 - Rate limit Stage 6 **terbukti bekerja** pada beban nyata: 100 target
   tersebar 1,5 s (sesuai 50/detik), tanpa ada yang terlewat.
 - Failover **terbukti** pada proses lokal: 1,6 s dari kill hub sampai backup
   dipromosikan (target < 3 s).
-- Pemulihan tree setelah node mati: **~323 ms**.
+- Pemulihan tree setelah node mati: **~321 ms**.
 - Semua angka ini **berlaku untuk signalling di loopback**. Beban media, CPU
   encode, dan perilaku Wi-Fi tetap terbuka dan harus diuji di perangkat nyata
   sebelum mengklaim sistem "siap 100 PC".
+
+## 11. Cara mengulang
+
+```bash
+tools/verify.sh          # analyze + test + uji beban, semuanya via skrip
+```
+
+Tidak ada aplikasi yang perlu dijalankan manual. Untuk mengulang hanya uji
+beban: `tools/load_test.sh` (tambah `--clients N` untuk skala lain).

@@ -1165,12 +1165,15 @@ class _Runner {
         .replaceAll(':', '-')
         .split('.')
         .first;
-    final jsonFile = File('${dir.path}/load-test-$stamp.json');
+    // Nama berkas memuat fase supaya artefak tiap fase bisa dicari
+    // terpisah (dipakai `tools/load_test.sh`).
+    final tag = opts.mode.name;
+    final jsonFile = File('${dir.path}/load-test-$tag-$stamp.json');
     await jsonFile.writeAsString(
       const JsonEncoder.withIndent('  ').convert(results),
     );
 
-    final csvFile = File('${dir.path}/load-test-$stamp.csv');
+    final csvFile = File('${dir.path}/load-test-$tag-$stamp.csv');
     final rows = <String>[_csvHeader];
     for (final phase in const ['signaling', 'tree', 'failover']) {
       final data = results[phase];

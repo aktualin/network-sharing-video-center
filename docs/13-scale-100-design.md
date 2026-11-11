@@ -407,15 +407,16 @@ hasil Stage 7.
 
 ## 8. Kriteria lulus (angka, wajib dilaporkan apa adanya)
 
-Diisi di Stage 7 → `docs/14-scale-load-test-results.md`.
+Diisi di Stage 7 → `docs/14-scale-load-test-results.md`. Semua angka di bawah
+diambil dari run yang artefaknya ter-commit di `docs/scale-load-test/`.
 
 | Metrik | Target | Status (lihat `docs/14-scale-load-test-results.md`) |
 |---|---|---|
-| 100 PC semua tampil | < 10 s | ramp 100 klien **106 ms** — tapi hanya jalur signaling, media tidak diukur (**teruji sebagian**) |
-| p95 latensi glass-to-glass | < 500 ms | **belum terukur** — tidak ada jalur media dalam uji beban (p95 signaling 3 ms) |
+| 100 PC semua tampil | < 10 s | ramp 100 klien **124 ms** — tapi hanya jalur signaling, media tidak diukur (**teruji sebagian**) |
+| p95 latensi glass-to-glass | < 500 ms | **belum terukur** — tidak ada jalur media dalam uji beban (p95 signaling 7 ms) |
 | CPU HP sustained | < 60 % | **belum terukur** — tidak ada HP Android dalam uji beban |
-| CPU hub | laporkan angka nyata (unknown terbesar) | **8,2 %** puncak pada 100 klien (signaling saja; beban encode tidak diukur) |
-| Failover hub | < 3 s | **1 603 ms** (proses lokal kill + promosi backup) — **teruji sebagian** |
+| CPU hub | laporkan angka nyata (unknown terbesar) | **12,3 %** puncak pada 100 klien (signaling saja; beban encode tidak diukur; rentang antar run 8–16 %) |
+| Failover hub | < 3 s | **1 604 ms** (proses lokal kill + promosi backup) — **teruji sebagian** |
 
 Bila ada yang gagal: tulis angka asli + tandai **GAGAL** di tabel, lalu
 fix-and-rerun terbatas. **Jangan turunkan target diam-diam.**
@@ -1063,15 +1064,27 @@ Rincian lengkap (termasuk semua batasan) ada di
 
 | Yang diukur | Angka |
 |---|---|
-| Ramp 100 klien WS ke 1 hub | 106 ms |
-| Latensi signaling p50/p95/p99 | 1 ms / 3 ms / 6 ms |
-| CPU & RSS hub pada 100 klien | 8,2 % / 96,3 MB |
-| Fan-out `file_uploaded` ke 100 klien (rate limit 50/detik) | 1 518 ms, 100/100 diterima |
-| Pembentukan tree (1 hub + 4 / 8 node) | 6 ms / 2 ms |
-| Tree diperbarui setelah 2–3 node dibunuh | 330 ms / 323 ms |
-| Failover: kill hub → backup dipromosikan | 1 603 ms (target < 3 s) |
-| Reconnect setelah "Wi-Fi" putus 10 s (10 % klien) | 4–7 ms |
+| Ramp 100 klien WS ke 1 hub | 124 ms |
+| Latensi signaling p50/p95/p99 | 2 ms / 7 ms / 8 ms |
+| CPU & RSS hub pada 100 klien | 12,3 % / 96,7 MB |
+| Fan-out `file_uploaded` ke 100 klien (rate limit 50/detik) | 1 523 ms, 100/100 diterima |
+| Pembentukan tree (1 hub + 4 / 8 node) | 2 ms / 3 ms |
+| Tree diperbarui setelah 2–3 node dibunuh | 321 ms / 322 ms |
+| Failover: kill hub → backup dipromosikan | 1 604 ms (target < 3 s) |
+| Reconnect setelah "Wi-Fi" putus 10 s (10 % klien) | 6–40 ms (20 / 50 / 100 klien) |
 
-Perkakas baru: `media_server/tool/load_test_runner.dart` (fase `signaling`,
-`tree`, `failover`; preflight port + pembersihan proses otomatis; keluaran
-JSON + CSV). Artefak run mentah: `docs/scale-load-test/`.
+Angka ini **varian antar run** (ramp 106–124 ms, p95 3–9 ms, CPU hub 8–16 %)
+karena beban mesin; yang dipublikasikan di atas adalah run yang artefaknya
+ter-commit di `docs/scale-load-test/`.
+
+Perkakas (semua lewat skrip, tanpa menjalankan aplikasi):
+
+- `media_server/tool/load_test_runner.dart` (fase `signaling`, `tree`,
+  `failover`; preflight port + pembersihan proses otomatis; keluaran
+  JSON + CSV) dan `media_server/tool/load_test_config.dart` (logika murni
+  yang bisa diuji tanpa I/O).
+- `tools/load_test.sh` — build headless, jalankan fase, salin artefak, cetak
+  ringkasan.
+- `tools/verify.sh` — analyze + test (3 paket) + uji beban, satu perintah.
+
+Artefak run mentah: `docs/scale-load-test/`.

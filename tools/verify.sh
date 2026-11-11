@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Verifikasi NSVC v3 skala 100 (Stage 5–7) — satu perintah, tanpa UI.
+#
+# Menjalankan berurutan:
+#   1. `flutter analyze` di shared, media_server, media_remote;
+#   2. `flutter test` di media_server dan media_remote;
+#   3. uji beban & chaos (`tools/load_test.sh`).
+#
+# Pakai:
+#   tools/verify.sh                 # analyze + test + uji beban
+#   tools/verify.sh --no-load       # hanya analyze + test
+#   tools/verify.sh --skip-build    # uji beban memakai binary yang ada
+#
+# Exit code: 0 bila semua langkah lulus; 1 bila ada yang gagal.
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+RUN_LOAD=1
+SKIP_BUILD=0
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --no-load)    RUN_LOAD=0; shift ;;
+    --skip-build) SKIP_BUILD=1; shift ;;
+    -h|--help)    sed -n '2,15p' "$0"; exit 0 ;;
+    *) echo "opsi tidak dikenal: $1" >&2; exit 64 ;;
+  esac
+done
+
+STATUS=0
+
+step() {
+  printf '\n== %s ==\n' "$*"
+}
+
+run_in() {
+  # run_in <label> <dir> <perintah...>
+  local label="$1" dir="$2"; shift 2
+  step "$label"
+  if ( cd "$dir" && "$@" ); then
+    printf '  [LULUS] %s\n' "$label"
+  else
+    printf '  [GAGAL] %s\n' "$label" >&2
+    STATUS=1
+  fi
+}
+
+run_in "analyze shared"      "$ROOT/shared"       flutter analyze
+run_in "analyze media_server" "$ROOT/media_server" flutter analyze
+run_in "analyze media_remote" "$ROOT/media_remote" flutter analyze
+
+# `flutter test` di shared tidak ada (tidak punya folder test/) — lewati.
+run_in "test media_server" "$ROOT/media_server" flutter test
+run_in "test media_remote" "$ROOT/media_remote" flutter test
+
+if [ "$RUN_LOAD" -eq 1 ]; then
+  step "uji beban & chaos (Stage 7)"
+  if [ "$SKIP_BUILD" -eq 1 ]; then
+    "$ROOT/tools/load_test.sh" --skip-build || STATUS=1
+  else
+    "$ROOT/tools/load_test.sh" || STATUS=1
+  fi
+fi
+
+printf '\n== Hasil verifikasi ==\n'
+if [ "$STATUS" -eq 0 ]; then
+  echo "  Semua langkah yang dijalankan LULUS."
+  echo "  Syarat yang butuh perangkat fisik tetap TIDAK TERUJI —"
+  echo "  lihat docs/14-scale-load-test-results.md bagian 'Yang TIDAK teruji'."
+else
+  echo "  Ada langkah GAGAL — lihat keluaran di atas." >&2
+fi
+exit "$STATUS"
