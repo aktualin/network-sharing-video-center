@@ -8,6 +8,7 @@ name: build
 on:
   push:
     branches: [main]
+    tags: ['v*']
   workflow_dispatch:
 
 permissions:
@@ -15,7 +16,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 env:
   FLUTTER_VERSION: '3.47.6'
@@ -114,3 +115,49 @@ jobs:
           name: windows-release
           path: media_server/build/windows/x64/runner/Release/
           if-no-files-found: error
+
+  # main / manual -> rilis bergulir "latest" (file ditimpa tiap build).
+  # tag v*        -> rilis bernomor versi.
+  release:
+    name: Publish GitHub Release
+    needs: [build-android, build-windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+
+      - name: Siapkan file rilis
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          cp dist/android-apk/app-release.apk out/NSVC-Remote-android.apk
+          cp dist/android-aab/app-release.aab out/NSVC-Remote-android.aab
+          (cd dist/windows-release && zip -qr ../../out/NSVC-Server-windows-x64.zip .)
+          ls -lh out
+
+      - name: Pindahkan tag latest ke commit ini
+        if: github.ref_type != 'tag'
+        run: |
+          git tag -f latest
+          git push -f origin refs/tags/latest
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'latest' }}
+          name: ${{ github.ref_type == 'tag' && github.ref_name || 'Build terbaru (main)' }}
+          prerelease: ${{ github.ref_type != 'tag' }}
+          overwrite_files: true
+          fail_on_unmatched_files: true
+          files: out/*
+          body: |
+            Commit: ${{ github.sha }}
+            Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+            - `NSVC-Remote-android.apk` — pasang langsung di HP Android
+            - `NSVC-Remote-android.aab` — untuk Google Play
+            - `NSVC-Server-windows-x64.zip` — ekstrak, jalankan `media_server.exe` (DLL & folder `data` harus tetap satu folder)
