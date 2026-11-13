@@ -25,7 +25,9 @@
   #error media_server.exe not found. Run flutter build windows --release in media_server first.
 #endif
 
-; Optional VC++ runtime: place vc_redist.x64.exe in installer\redist\ to bundle it.
+; VC++ runtime: place vc_redist.x64.exe in installer\redist\ to bundle it.
+; CI (build.yml) downloads it automatically before ISCC runs, so released
+; installers always carry it; the guard below only affects manual builds.
 #if FileExists(SourcePath + "redist\vc_redist.x64.exe")
   #define BundleVCRedist
 #endif

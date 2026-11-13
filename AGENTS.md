@@ -86,6 +86,11 @@ Flutter `3.47.6`. Jobs: `test` (analyze + test for both apps, Linux) →
 (only on `v*` tags). The Android job signs with keystore secrets if present,
 otherwise it falls back to debug signing. The Windows installer is built with
 `ISCC.exe /DAppVersion=<ver> installer/media_server.iss` from the repo root.
+The Windows job also copies the VC++ CRT DLLs (`msvcp140.dll`,
+`vcruntime140*.dll`) app-local into `Release\` and downloads
+`vc_redist.x64.exe` into `installer/redist/` — `flutter build windows` does
+neither, and without them the app fails on a clean PC with "MSVCP140.dll was
+not found".
 
 ### CI (`.github/workflows/ci.yml`)
 

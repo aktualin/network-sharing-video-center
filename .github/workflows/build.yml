@@ -108,13 +108,63 @@ jobs:
       - run: flutter pub get
       - run: flutter build windows --release
 
-      # Seluruh folder: media_server.exe, flutter_windows.dll, DLL plugin
-      # (libmpv, flutter_webrtc, webview_windows, ...) dan folder data\.
+      # `flutter build windows` TIDAK menyalin runtime Visual C++
+      # (msvcp140.dll, vcruntime140.dll, vcruntime140_1.dll) ke Release\,
+      # sehingga app gagal start di PC "bersih" dengan error
+      # "MSVCP140.dll was not found". Lapis 1: salin DLL CRT app-local dari
+      # toolchain VS runner — ikut terbawa ke zip portable maupun installer.
+      - name: Salin DLL CRT ke Release (app-local)
+        working-directory: .
+        shell: pwsh
+        run: |
+          $rel = 'media_server/build/windows/x64/runner/Release'
+          $crt = Get-ChildItem 'C:\Program Files*\Microsoft Visual Studio\*\*\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT' -Directory |
+            Where-Object { Test-Path (Join-Path $_.FullName 'msvcp140.dll') } |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $crt) { throw 'Folder Microsoft.VC*.CRT tidak ditemukan di runner ini.' }
+          foreach ($dll in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
+            $src = Join-Path $crt.FullName $dll
+            if (-not (Test-Path $src)) { throw "$dll tidak ada di $($crt.FullName)." }
+            Copy-Item $src (Join-Path $rel $dll) -Force
+          }
+          # Opsional bila ada di toolchain (dipakai sebagian binary/plugin).
+          foreach ($dll in 'msvcp140_1.dll', 'msvcp140_2.dll', 'concrt140.dll', 'vccorlib140.dll') {
+            $src = Join-Path $crt.FullName $dll
+            if (Test-Path $src) { Copy-Item $src (Join-Path $rel $dll) -Force }
+          }
+          Get-ChildItem $rel -Filter '*140*.dll' | ForEach-Object { "{0} ({1:N0} bytes)" -f $_.Name, $_.Length }
+
+      # Seluruh folder: media_server.exe, flutter_windows.dll, DLL CRT,
+      # DLL plugin (libmpv, flutter_webrtc, webview_windows, ...) dan data\.
       - uses: actions/upload-artifact@v4
         with:
           name: windows-release
           path: media_server/build/windows/x64/runner/Release/
           if-no-files-found: error
+
+      # Lapis 2: unduh vc_redist.x64.exe agar media_server.iss (guard
+      # BundleVCRedist) membundelnya — installer memasang runtime secara
+      # sistem-wide dan diam-diam bila PC tujuan belum punya.
+      - name: Unduh vc_redist.x64.exe untuk installer
+        working-directory: .
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force installer\redist | Out-Null
+          $out = 'installer\redist\vc_redist.x64.exe'
+          $ok = $false
+          for ($i = 1; $i -le 3 -and -not $ok; $i++) {
+            try {
+              Invoke-WebRequest 'https://aka.ms/vs/17/release/vc_redist.x64.exe' -OutFile $out -UseBasicParsing
+              $ok = $true
+            } catch {
+              Write-Warning "Unduhan percobaan $i gagal: $_"
+              Start-Sleep -Seconds 5
+            }
+          }
+          if (-not $ok) { throw 'Gagal mengunduh vc_redist.x64.exe setelah 3 percobaan.' }
+          $size = (Get-Item $out).Length
+          if ($size -lt 10MB) { throw "vc_redist.x64.exe hanya $size bytes — unduhan rusak." }
+          "vc_redist.x64.exe: {0:N1} MB" -f ($size / 1MB)
 
       - name: Build installer (Inno Setup)
         working-directory: .

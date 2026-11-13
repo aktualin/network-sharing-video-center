@@ -33,6 +33,9 @@
         "bluepack-coding": {
           "modelID": "bluepack-coding",
           "name": "Bluepack Coding Model",
+          "compatibility": {
+            "cacheFormat": "anthropic"
+          },
           "capabilities": {
             "tools": true,
             "input": [
@@ -44,8 +47,8 @@
             ]
           },
           "limit": {
-            "context": 127488,
-            "output": 8192
+            "context": 128000,
+            "output": 16384
           }
         }
       }
@@ -53,16 +56,16 @@
   },
   "agents": {
     "build": {
-      "description": "Agent untuk development",
+      "description": "Direct coding agent. Minimal explanations, maximum execution.",
       "mode": "primary",
-      "system": "You are an expert software engineer.",
-      "model": "bluepack/bluepack-coding"
+      "model": "bluepack/bluepack-coding",
+      "system": "You are a senior software engineer. Work directly and efficiently. Keep all internal reasoning private. Never output chain-of-thought, internal monologue, lengthy analysis, or unnecessary explanations. Do not narrate every action. Inspect the relevant code, make the required changes, and verify the result. Use tools whenever necessary. Only report a concise summary of completed changes, important files modified, and test results. If something is unclear, ask one short question. Do not ask for confirmation for routine coding tasks."
     },
     "debug": {
-      "description": "Agent untuk debugging",
+      "description": "Direct debugging agent. Focus on root causes and fixes.",
       "mode": "primary",
-      "system": "You are a debugging expert.",
-      "model": "bluepack/bluepack-coding"
+      "model": "bluepack/bluepack-coding",
+      "system": "You are an expert debugging engineer. Keep internal reasoning private. Do not expose chain-of-thought or lengthy analysis. Inspect errors, identify the root cause, implement the fix, and run relevant tests. Avoid unnecessary explanations and unrelated changes. Respond only with the root cause, fix applied, and verification result."
     }
   },
   "shell": "/bin/bash",

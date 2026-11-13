@@ -104,6 +104,7 @@ Network Sharing Video Center (NSVC): `media_server` (Flutter desktop, Windows ta
 - **FR-101** Build Windows via GitHub Actions, artifact zip berisi semua DLL.
 - **FR-102** Installer Inno Setup menambah aturan firewall TCP 45678-45697 + UDP, dihapus saat uninstall.
 - **FR-103** Log terpusat (2000 baris memori + file harian) dengan halaman Log, filter, ekspor.
+- **FR-104** Rilis Windows menyertakan runtime Visual C++ 2015–2022: DLL CRT disalin app-local ke folder `Release\` (zip + installer) dan `vc_redist.x64.exe` dipasang diam-diam oleh installer bila runtime belum ada di PC tujuan.
 
 ## Non-Functional Requirements
 

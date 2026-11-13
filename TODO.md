@@ -1725,3 +1725,42 @@ ada sinkron 4 file protokol.
 | Tampilan nyata di layar 4K / HP | **TIDAK TERUJI** — hanya widget test pada 360–1920 px |
 | Tampilan di perangkat Android sungguhan | **TIDAK TERUJI** |
 | Job CI GitHub | **TIDAK TERUJI** — repo belum pernah ada run |
+
+## Sesi 13 Nov 2026 — Fix installer Windows: MSVCP140.dll hilang
+
+Laporan user: install di Windows gagal dengan `The code execution cannot
+proceed because MSVCP140.dll was not found`.
+
+### Akar masalah (terverifikasi)
+
+- Artefak engine Flutter Windows (`windows-x64-flutter.zip`, dicek langsung isi
+  zip-nya) hanya memuat `flutter_windows.dll` — tanpa DLL CRT; aturan install
+  di `media_server/windows/CMakeLists.txt` juga tidak menyalinnya.
+- `installer/media_server.iss` punya logika bundling `vc_redist.x64.exe`
+  (guard `BundleVCRedist` + check `VCRedistNeeded`), tetapi file-nya opsional
+  dan CI tidak pernah menyediakannya → installer rilis tanpa runtime VC++.
+
+### Perbaikan (dua lapis, di `.github/workflows/build.yml` job build-windows)
+
+1. Langkah "Salin DLL CRT ke Release (app-local)": salin `msvcp140.dll`,
+   `vcruntime140.dll`, `vcruntime140_1.dll` (wajib, hard-fail bila tidak ada)
+   + `msvcp140_1/2.dll`, `concrt140.dll`, `vccorlib140.dll` (opsional) dari
+   `...\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT` runner ke folder `Release\`,
+   sebelum artifact zip di-upload → zip portable & installer sama-sama membawa DLL CRT.
+2. Langkah "Unduh vc_redist.x64.exe": unduh dari `https://aka.ms/vs/17/release/vc_redist.x64.exe`
+   ke `installer\redist\` (3x retry, validasi ukuran ≥ 10 MB, hard-fail) →
+   guard `BundleVCRedist` di .iss aktif, installer memasang runtime
+   sistem-wide secara diam-diam bila PC tujuan belum punya.
+
+Dokumen ikut diperbarui: `installer/README.md` (bagian VC++ Runtime ditulis
+ulang, klaim lama "flutter menyalin DLL runtime" salah), `AGENTS.md` (bagian
+CI), `docs/01-requirements.md` (FR-104), `docs/12-manual-test-checklist.md`
+(W5: install di PC bersih).
+
+### Status verifikasi
+
+| Item | Status |
+|---|---|
+| YAML `build.yml` valid | dicek lokal (parser) |
+| Build Windows + isi Release\ memuat DLL CRT | **TIDAK TERUJI** — hanya bisa diverifikasi lewat run CI windows-latest |
+| Install di PC Windows bersih (W5) | **TIDAK TERUJI** — menunggu installer baru dari CI |

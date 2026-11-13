@@ -33,17 +33,29 @@ Bahasa installer: Inggris, ditambah Indonesia bila file
 `Languages\Indonesian.isl` ada di folder Inno Setup (file ini tidak selalu ikut
 instalasi standar; unduh dari halaman terjemahan Inno Setup kalau perlu).
 
-## Visual C++ Runtime (opsional)
+## Visual C++ Runtime
 
 Aplikasi Flutter Windows butuh Microsoft Visual C++ Runtime (2015–2022, x64).
-`flutter build windows` hanya menyalin DLL runtime ke `Release\` kalau DLL itu
-ditemukan di mesin build, jadi PC tujuan yang "bersih" bisa gagal membuka
-aplikasi (error `MSVCP140.dll` / `VCRUNTIME140.dll` tidak ditemukan).
+`flutter build windows` **tidak** menyalin DLL runtime (`msvcp140.dll`,
+`vcruntime140.dll`, `vcruntime140_1.dll`) ke `Release\`, jadi tanpa penanganan
+khusus PC tujuan yang "bersih" gagal membuka aplikasi dengan error
+`The code execution cannot proceed because MSVCP140.dll was not found`.
 
-Untuk membundelnya, taruh `vc_redist.x64.exe` (dari situs Microsoft) di
-`installer\redist\vc_redist.x64.exe` sebelum menjalankan ISCC. Installer lalu
-memasangnya secara diam-diam, hanya bila runtime belum terpasang. Tanpa file itu
-script tetap bisa dikompilasi; langkah runtime dilewati.
+Workflow CI `build` (.github/workflows/build.yml) menanganinya dua lapis:
+
+1. **DLL CRT app-local** — sesudah build, DLL CRT disalin dari toolchain Visual
+   Studio runner ke `Release\`. Ikut terbawa ke zip portable maupun installer,
+   sehingga aplikasi bisa jalan walau runtime sistem belum terpasang.
+2. **`vc_redist.x64.exe`** — CI mengunduhnya ke `installer\redist\` sebelum
+   ISCC jalan. Installer lalu memasang runtime secara sistem-wide, diam-diam,
+   hanya bila belum terpasang (fungsi `VCRedistNeeded` di script `.iss`).
+
+Untuk build manual di Windows, lakukan keduanya sendiri: salin DLL dari
+`...\VC\Redist\MSVC\<versi>\x64\Microsoft.VC143.CRT\` ke `Release\`, dan taruh
+`vc_redist.x64.exe` (tautan resmi:
+<https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist>) di
+`installer\redist\` sebelum menjalankan ISCC. Tanpa file-file itu script tetap
+terkompilasi, tetapi aplikasi hanya jalan di PC yang sudah punya runtime.
 
 ## Aturan firewall yang dibuat
 

@@ -116,6 +116,7 @@ Uji di PC Windows asli (bukan hanya CI) dan HP fisik.
 | W2 | Buka EXE di Windows 11 (build ≥ 22000) | Efek mica aktif; bila DWM dimatikan (RDP), fallback acrylic/solid dan UI tetap tampil | |
 | W3 | Jalankan installer Inno Setup | Firewall rule TCP 45678 + UDP 5353 ditambahkan; app bisa dibuka dari Start Menu | |
 | W4 | Matikan efek transparan Windows (Settings → Personalization → Transparency off) | Jendela tetap terbaca (tidak transparan/hitam) | |
+| W5 | Install `NSVC-Server-Setup.exe` di PC Windows "bersih" (tanpa VC++ Redistributable) | Instalasi selesai tanpa error `MSVCP140.dll was not found`; app terbuka normal | |
 
 ### A — Audio berkas di setiap PC
 
