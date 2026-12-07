@@ -318,6 +318,41 @@ class ConnectionManager extends Notifier<ConnectionManagerState> {
     return _connections[serverId]?.send(msg) ?? false;
   }
 
+  /// Ganti nama alias server [serverId] menjadi [rawName].
+  ///
+  /// Nama disimpan **di PC**, lalu PC mengumumkannya lewat `server_info` ke
+  /// semua HP — termasuk HP ini, yang lalu menyimpannya ke daftar PC
+  /// tersimpan. Karena itu server harus sedang terhubung. Menunggu
+  /// konfirmasi itu maksimal [timeout].
+  Future<RenameServerResult> renameServer(
+    String serverId,
+    String rawName, {
+    Duration timeout = const Duration(seconds: 5),
+  }) async {
+    final name = sanitizeServerName(rawName);
+    if (name == null) return RenameServerResult.invalidName;
+    final conn = _connections[serverId];
+    if (conn == null || !conn.isConnected) {
+      return RenameServerResult.notConnected;
+    }
+    if (!conn.send(SignalMessage.serverRename(name: name))) {
+      return RenameServerResult.notConnected;
+    }
+    _log.info(LogSource.signaling, '[$serverId] minta ganti nama → "$name"');
+    final deadline = DateTime.now().add(timeout);
+    while (DateTime.now().isBefore(deadline)) {
+      final current = _connections[serverId];
+      if (current == null || !current.isConnected) {
+        return RenameServerResult.notConnected;
+      }
+      if (current.serverName == name) return RenameServerResult.renamed;
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      if (!ref.mounted) return RenameServerResult.notConnected;
+    }
+    _log.warn(LogSource.signaling, '[$serverId] ganti nama tidak dikonfirmasi');
+    return RenameServerResult.timeout;
+  }
+
   // -- Callbacks dari ServerConnection --------------------------------------
 
   void _onConnectionStateChanged(ServerConnection conn) {
@@ -394,6 +429,8 @@ class ConnectionManager extends Notifier<ConnectionManagerState> {
   }
 
   Future<void> _saveServer(ServerConnection conn) async {
+    if (!ref.mounted) return;
+    final session = _session;
     try {
       final dao = ref.read(serverDaoProvider);
       await dao.upsert(
@@ -408,11 +445,14 @@ class ConnectionManager extends Notifier<ConnectionManagerState> {
         ),
       );
       // Simpan juga ke session store (backward compat).
-      await _session.saveServer(host: conn.host, port: conn.port);
-      await _session.setPaired(true);
+      await session.saveServer(host: conn.host, port: conn.port);
+      await session.setPaired(true);
+      // Provider bisa dibuang selama menunggu I/O (mis. app ditutup).
+      if (!ref.mounted) return;
       // Refresh saved servers list.
       ref.invalidate(savedServersProvider);
     } catch (e) {
+      if (!ref.mounted) return;
       _log.warn(LogSource.signaling, 'gagal simpan server ke DB: $e');
     }
   }
@@ -425,6 +465,21 @@ class ConnectionManager extends Notifier<ConnectionManagerState> {
     }
     state = state.copyWith(connections: newConnections);
   }
+}
+
+/// Hasil [ConnectionManager.renameServer].
+enum RenameServerResult {
+  /// PC menyimpan nama baru dan sudah mengumumkannya.
+  renamed,
+
+  /// Nama kosong setelah dinormalisasi.
+  invalidName,
+
+  /// PC tidak terhubung — nama hanya bisa diganti lewat koneksi aktif.
+  notConnected,
+
+  /// PC tidak mengonfirmasi dalam batas waktu.
+  timeout,
 }
 
 final connectionManagerProvider =

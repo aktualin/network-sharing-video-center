@@ -1764,3 +1764,54 @@ CI), `docs/01-requirements.md` (FR-104), `docs/12-manual-test-checklist.md`
 | YAML `build.yml` valid | dicek lokal (parser) |
 | Build Windows + isi Release\ memuat DLL CRT | **TIDAK TERUJI** — hanya bisa diverifikasi lewat run CI windows-latest |
 | Install di PC Windows bersih (W5) | **TIDAK TERUJI** — menunggu installer baru dari CI |
+
+## Sesi 7 Des 2026 — Nama alias server (sinkron PC ↔ semua HP)
+
+Permintaan: server bisa diberi nama (bukan hafal IP:port). Default = username
+PC, bisa diubah di PC **atau** dari HP mana pun, dan nama selalu sama di PC +
+semua HP (tetap ditampilkan bersama IP:port).
+
+### Keputusan
+
+- **Satu nama, disimpan di PC** (`config.json` → `serverName`). HP tidak punya
+  alias lokal sendiri — kalau punya, nama bisa berbeda-beda antar HP.
+- Protokol: `server_info` + field opsional `serverName` (alias); `name` tetap
+  **hostname** (dipakai `HubSelector._resolveServerId`, jadi alias tidak boleh
+  menimpanya). Pesan baru `server_rename` (R→S, source/operator). Aditif →
+  `protocolVersion` tetap 2.
+- `sanitizeServerName` di `nsvc_shared` (buang kontrol, rapikan spasi, ≤ 40
+  tanpa memecah emoji) dipakai server dan HP → hasil identik.
+- `SignalingHub.renameServer` = satu jalur untuk Settings PC dan
+  `server_rename`; mengirim `server_info` ke **semua** HP.
+- `ServerRuntime`: ganti nama **tidak lagi** me-restart server (dulu
+  `closeAll()` → semua HP ditendang); cukup mDNS diumumkan ulang. Port tetap
+  me-restart server.
+- Default nama: `USERNAME` → `USER` → `LOGNAME` → `COMPUTERNAME` → hostname.
+  Config lama berisi default otomatis `MediaServer-<host>` dimigrasi sekali;
+  nama pilihan user tidak disentuh.
+- HP hanya bisa mengganti nama PC yang **sedang terhubung** (nama ada di PC);
+  `ConnectionManager.renameServer` menunggu konfirmasi `server_info` (5 s).
+- UI: Settings PC → `ServerNameField` (tombol Simpan, ikut berubah bila diganti
+  dari HP). HP → ikon pensil di daftar PC tersimpan & daftar PC terhubung,
+  dialog `RenameServerDialog`. Tile PC terhubung kini menampilkan IP:port dan,
+  di layar < 520 px, tombol aksi pindah ke baris bawah (sebelumnya nama hanya
+  dapat ±12 px di 360 px karena badge OPERATOR + 3 tombol).
+
+### Perbaikan ikutan
+
+- `ConnectionManager._saveServer` memakai `ref` setelah `await` → crash bila
+  provider dibuang saat I/O DB; kini cek `ref.mounted`.
+- `ServerRuntime.stop()` idempoten (dipanggil lagi dari `onDispose` →
+  `ref.read` di lifecycle).
+- Hostname > 40 karakter dipotong di `server_info` (sebelumnya membuat seluruh
+  `server_info` ditolak HP).
+
+### Status verifikasi
+
+| Item | Status |
+|---|---|
+| analyze shared / media_server / media_remote | bersih |
+| Unit + widget + e2e (server asli via `ServerRuntime` + 2 HP asli) | lulus — lihat `server_rename_e2e_test.dart` |
+| E2E menangkap bug lama (rename me-restart server) | dicek: mengembalikan perilaku lama → 5 test gagal |
+| mDNS di jaringan nyata menampilkan nama baru | **TIDAK TERUJI** — plugin `nsd` tidak ada di test host |
+| Uji manual PC Windows + HP Android fisik | **TIDAK TERUJI** |

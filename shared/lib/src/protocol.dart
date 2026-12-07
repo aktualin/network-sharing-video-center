@@ -16,6 +16,32 @@ import 'sha256_hex.dart';
 /// `UNSUPPORTED_VERSION`.
 const int protocolVersion = 2;
 
+/// Panjang maksimum nama alias server (unit UTF-16, sama seperti validasi
+/// field lain di protokol).
+const int maxServerNameLength = 40;
+
+/// Normalisasi nama alias server: buang karakter kontrol, rapikan spasi, lalu
+/// potong ke [maxServerNameLength] tanpa memecah emoji. `null` bila hasilnya
+/// kosong.
+///
+/// Dipakai server (Settings & `server_rename`) dan HP (dialog ganti nama)
+/// supaya nama yang disimpan di semua tempat identik.
+String? sanitizeServerName(String raw) {
+  final cleaned = raw
+      .replaceAll(RegExp(r'[\u0000-\u001F\u007F]'), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  if (cleaned.isEmpty) return null;
+  final out = StringBuffer();
+  for (final rune in cleaned.runes) {
+    final ch = String.fromCharCode(rune);
+    if (out.length + ch.length > maxServerNameLength) break;
+    out.write(ch);
+  }
+  final result = out.toString().trim();
+  return result.isEmpty ? null : result;
+}
+
 // ---------------------------------------------------------------------------
 // Enum
 // ---------------------------------------------------------------------------
@@ -62,6 +88,9 @@ enum MessageType {
   hubFailover('hub_failover'),
   hubElect('hub_elect'),
   hubHeartbeat('hub_heartbeat'),
+  // Nama alias server: HP meminta ganti nama, server mengumumkan ulang lewat
+  // `server_info` ke semua HP.
+  serverRename('server_rename'),
   error;
 
   const MessageType([String? wire]) : _wire = wire;
@@ -511,6 +540,9 @@ class SignalMessage {
       case MessageType.serverInfo:
         _requireString('os');
         _requireString('name', min: 1, max: 40);
+        // Nama alias server (yang bisa diubah dari PC atau HP). Opsional
+        // supaya pesan server lama yang hanya membawa hostname tetap valid.
+        if (payload['serverName'] != null) _requireServerName('serverName');
         // Stage 5: build yang mendukung tarik berantai. Opsional karena
         // server lama tidak mengirimnya.
         if (payload['chainUpload'] != null && payload['chainUpload'] is! bool) {
@@ -642,6 +674,8 @@ class SignalMessage {
             '"loadPct" wajib angka',
           );
         }
+      case MessageType.serverRename:
+        _requireServerName('name');
       case MessageType.stageSnapshot:
       case MessageType.kick:
         break;
@@ -672,6 +706,20 @@ class SignalMessage {
       throw ProtocolException(
         ErrorCode.badMessage,
         'field "$key" format salah',
+      );
+    }
+  }
+
+  /// Nama alias server: string ≤ [maxServerNameLength] yang tidak kosong
+  /// setelah dinormalisasi [sanitizeServerName].
+  void _requireServerName(String key) {
+    final v = payload[key];
+    if (v is! String ||
+        v.length > maxServerNameLength ||
+        sanitizeServerName(v) == null) {
+      throw ProtocolException(
+        ErrorCode.badMessage,
+        'field "$key" harus nama 1–$maxServerNameLength karakter',
       );
     }
   }
@@ -976,9 +1024,12 @@ class SignalMessage {
 
   // -- v2 --------------------------------------------------------------------
 
+  /// [name] = hostname PC (dipakai pencocokan alamat hub), [serverName] =
+  /// nama alias yang ditampilkan di semua HP.
   factory SignalMessage.serverInfo({
     required String os,
     required String name,
+    String? serverName,
     String? macAddress,
     String? version,
     bool? chainUpload,
@@ -987,12 +1038,20 @@ class SignalMessage {
     payload: {
       'os': os,
       'name': name,
+      'serverName': ?serverName,
       'macAddress': ?macAddress,
       'version': ?version,
       // Build ini mendukung tarik berantai (Stage 5). HP hanya meng-upload
       // sekali bila **semua** PC yang terhubung mengumumkannya.
       'chainUpload': ?chainUpload,
     },
+  );
+
+  /// HP meminta server memakai nama alias baru. Server menyimpannya lalu
+  /// mengirim `server_info` ke **semua** HP (termasuk pengirim).
+  factory SignalMessage.serverRename({required String name}) => SignalMessage(
+    type: MessageType.serverRename,
+    payload: {'name': name},
   );
 
   factory SignalMessage.windowCommand({required WindowCommand command}) =>

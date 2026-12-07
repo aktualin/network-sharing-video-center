@@ -57,13 +57,7 @@ class SettingsPage extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              InfoLabel(
-                label: 'Nama server (ditampilkan di HP)',
-                child: TextBox(
-                  controller: TextEditingController(text: cfg.serverName),
-                  onSubmitted: (v) => ctl.mutate((x) => x.copyWith(serverName: v.trim())),
-                ),
-              ),
+              const ServerNameField(),
               const SizedBox(height: AppSpacing.m),
               InfoLabel(
                 label: 'Port (server akan dimulai ulang)',

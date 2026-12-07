@@ -11,6 +11,7 @@ import '../../features/signaling/connection_state.dart';
 import '../../features/signaling/signaling_client.dart';
 import '../../features/pairing/pairing_qr.dart';
 import '../theme/app_theme.dart';
+import '../widgets/rename_server_dialog.dart';
 import 'pairing_dialog.dart';
 import 'qr_scan_screen.dart';
 
@@ -397,6 +398,14 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
                             _multiSelect ? _toggleSelect(id) : _connectSaved(s),
                         onLongPress: () => _toggleSelect(id),
                         onDelete: () => _deleteSaved(s),
+                        onRename: () => renameServerWithDialog(
+                          context,
+                          ref,
+                          serverId: id,
+                          host: s.host,
+                          port: s.port,
+                          currentName: s.name,
+                        ),
                       );
                     },
                   ),
@@ -609,6 +618,7 @@ class _SavedServerTile extends StatelessWidget {
     required this.server,
     required this.onTap,
     required this.onDelete,
+    this.onRename,
     this.onLongPress,
     this.selected = false,
     this.selectionMode = false,
@@ -617,6 +627,9 @@ class _SavedServerTile extends StatelessWidget {
   final SavedServer server;
   final VoidCallback onTap;
   final VoidCallback onDelete;
+
+  /// Ikon pensil → ganti nama alias server (di PC dan semua HP).
+  final VoidCallback? onRename;
 
   /// Tekan-tahan → masuk mode multi-pilih.
   final VoidCallback? onLongPress;
@@ -673,9 +686,25 @@ class _SavedServerTile extends StatelessWidget {
             ),
             trailing: selectionMode
                 ? null
-                : const Icon(
-                    LucideIcons.chevronRight,
-                    color: AppColors.textSecondary,
+                : Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (onRename != null)
+                        IconButton(
+                          key: Key('rename-saved-${server.key}'),
+                          tooltip: 'Ganti nama server',
+                          onPressed: onRename,
+                          icon: const Icon(
+                            LucideIcons.pencil,
+                            size: 18,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      const Icon(
+                        LucideIcons.chevronRight,
+                        color: AppColors.textSecondary,
+                      ),
+                    ],
                   ),
             onTap: onTap,
             onLongPress: onLongPress,

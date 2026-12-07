@@ -498,7 +498,8 @@ class HubSelector extends Notifier<HubSelection> {
   ///
   /// Server bisa menyebut dirinya lewat IP sedangkan HP menghubunginya lewat
   /// hostname mDNS (atau sebaliknya), jadi pencocokan memakai
-  /// [HubEndpoint.normalize] dan nama server yang dilaporkan di `server_info`.
+  /// [HubEndpoint.normalize] dan hostname yang dilaporkan di `server_info`
+  /// (bukan nama alias, yang bisa diganti user kapan saja).
   String? _resolveServerId(String? raw) {
     if (raw == null) return null;
     final text = raw.trim();
@@ -513,7 +514,7 @@ class HubSelector extends Notifier<HubSelection> {
     if (parsed != null) {
       final host = HubEndpoint.normalize(parsed.host);
       for (final conn in _mgr.activeConnections) {
-        final name = conn.serverName;
+        final name = conn.hostName ?? conn.serverName;
         if (name == null || name.isEmpty) continue;
         if (conn.port != parsed.port) continue;
         if (HubEndpoint.normalize(name) == host) return conn.serverId;

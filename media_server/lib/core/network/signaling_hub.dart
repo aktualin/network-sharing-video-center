@@ -23,7 +23,9 @@ typedef MessageHandler = Future<void> Function(
 /// Pusat routing pesan WebSocket: autentikasi (PIN, blokir, role), dispatch
 /// per type ke handler fitur, pengiriman ke device, broadcast, kick.
 class SignalingHub {
-  SignalingHub(this.ref);
+  SignalingHub(this.ref) {
+    registerHandler(MessageType.serverRename, _onServerRename);
+  }
 
   final Ref ref;
   final Map<String, WsConnection> _byDevice = {};
@@ -397,7 +399,7 @@ class SignalingHub {
     _pending.remove(conn);
     _byDevice[deviceId] = conn;
 
-    final serverName = cfg.serverName.isEmpty ? 'NSVC Server' : cfg.serverName;
+    final serverName = effectiveServerName(cfg);
     conn.send(
       SignalMessage.helloAck(
         sessionToken: conn.sessionToken!,
@@ -487,18 +489,85 @@ class SignalingHub {
   // MAC address diambil dari cache yang sudah diisi saat server start, supaya
   // handshake tidak menunda (tidak ada proses OS yang dijalankan di sini).
   void _sendServerInfo(WsConnection conn, String serverName) {
+    conn.send(_serverInfo(serverName));
+  }
+
+  SignalMessage _serverInfo(String serverName) {
     final identity = ref.read(serverIdentityProvider);
-    conn.send(
-      SignalMessage.serverInfo(
-        os: identity.osDescription(),
-        name: identity.hostName(serverName),
-        macAddress: identity.cachedMacAddress,
-        version: appVersion,
-        // Build ini bisa menarik berkas dari induk (Stage 5). HP hanya
-        // meng-upload sekali bila semua PC yang terhubung mengumumkannya.
-        chainUpload: true,
-      ),
+    var host = identity.hostName(serverName);
+    // `name` divalidasi maks 40 karakter di HP; hostname yang lebih panjang
+    // membuat seluruh `server_info` (termasuk nama alias) ditolak.
+    if (host.length > 40) host = host.substring(0, 40);
+    return SignalMessage.serverInfo(
+      os: identity.osDescription(),
+      name: host,
+      serverName: serverName,
+      macAddress: identity.cachedMacAddress,
+      version: appVersion,
+      // Build ini bisa menarik berkas dari induk (Stage 5). HP hanya
+      // meng-upload sekali bila semua PC yang terhubung mengumumkannya.
+      chainUpload: true,
     );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Nama alias server
+  // ---------------------------------------------------------------------------
+
+  /// Nama alias server yang sedang dipakai (sama dengan yang dilihat HP).
+  String get serverName => effectiveServerName(ref.read(configValueProvider));
+
+  /// Ganti nama alias server lalu umumkan `server_info` ke **semua** HP.
+  ///
+  /// Satu jalur untuk Settings PC dan `server_rename` dari HP, supaya nama di
+  /// PC, mDNS, dan semua HP selalu sama. Koneksi tidak diputus. Mengembalikan
+  /// nama yang tersimpan, atau `null` bila [raw] kosong setelah dinormalisasi.
+  Future<String?> renameServer(String raw, {String? byDeviceId}) async {
+    final name = sanitizeServerName(raw);
+    if (name == null) return null;
+    final previous = serverName;
+    if (ref.read(configValueProvider).serverName != name) {
+      await ref
+          .read(configProvider.notifier)
+          .mutate((c) => c.copyWith(serverName: name));
+    }
+    // Dikirim juga bila nama tidak berubah: HP pengirim memakainya sebagai
+    // konfirmasi.
+    final info = _serverInfo(name);
+    for (final c in _byDevice.values) {
+      c.send(info);
+    }
+    if (previous != name) {
+      final by = byDeviceId == null ? 'PC ini' : _devices.nameOf(byDeviceId);
+      _log.info(
+        LogSource.server,
+        'nama server "$previous" → "$name" (oleh $by)',
+        deviceId: byDeviceId,
+      );
+      ref
+          .read(activityFeedProvider.notifier)
+          .add(
+            'Nama server diganti menjadi "$name" oleh $by',
+            ActivityKind.system,
+          );
+    }
+    return name;
+  }
+
+  Future<void> _onServerRename(WsConnection conn, SignalMessage msg) async {
+    final renamed = await renameServer(
+      msg.str('name') ?? '',
+      byDeviceId: conn.deviceId,
+    );
+    if (renamed == null) {
+      conn.send(
+        SignalMessage.error(
+          code: ErrorCode.badMessage,
+          message: 'nama server tidak boleh kosong',
+          replyTo: msg.id,
+        ),
+      );
+    }
   }
 
   // ---------------------------------------------------------------------------

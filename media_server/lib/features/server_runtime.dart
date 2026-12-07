@@ -80,39 +80,46 @@ class ServerRuntime {
     await ref.read(relayManagerProvider).start();
     await ref
         .read(mdnsProvider.notifier)
-        .start(serverName: cfg.serverName, port: activePort);
+        .start(serverName: effectiveServerName(cfg), port: activePort);
     ref
         .read(activityFeedProvider.notifier)
         .add('Server dimulai di port $activePort', ActivityKind.system);
 
-    // Restart bila port / nama berubah.
+    // Port berubah → restart server (semua HP tersambung ulang).
+    // Nama berubah → cukup umumkan ulang mDNS; koneksi HP tetap hidup dan
+    // `SignalingHub.renameServer` sudah mengirim `server_info` ke semua HP.
     var lastPort = cfg.port;
     var lastName = cfg.serverName;
     ref.listen(configValueProvider, (prev, next) async {
-      if (next.port != lastPort || next.serverName != lastName) {
-        lastPort = next.port;
-        lastName = next.serverName;
-        log.info(
-          LogSource.server,
-          'konfigurasi berubah → restart server & mDNS',
-        );
+      final portChanged = next.port != lastPort;
+      final nameChanged = next.serverName != lastName;
+      if (!portChanged && !nameChanged) return;
+      lastPort = next.port;
+      lastName = next.serverName;
+      if (portChanged) {
+        log.info(LogSource.server, 'port berubah → restart server & mDNS');
         try {
           await ref.read(serverServiceProvider).start(next.port);
         } catch (_) {}
-        final port = ref.read(serverServiceProvider).boundPort ?? next.port;
         // Port bisa berubah → identitas relay ikut berubah.
         await ref.read(relayManagerProvider).start();
-        await ref
-            .read(mdnsProvider.notifier)
-            .start(serverName: next.serverName, port: port);
+      } else {
+        log.info(LogSource.server, 'nama server berubah → mDNS diperbarui');
       }
+      final port = ref.read(serverServiceProvider).boundPort ?? next.port;
+      await ref
+          .read(mdnsProvider.notifier)
+          .start(serverName: effectiveServerName(next), port: port);
     });
   }
 
   Future<void> stop() async {
+    // Idempoten: `onDispose` memanggil stop lagi setelah stop eksplisit, dan
+    // `ref.read` di dalam lifecycle dilarang Riverpod.
+    if (!_started) return;
+    _started = false;
     await ref.read(mdnsProvider.notifier).stop();
     await ref.read(serverServiceProvider).stop();
-    _started = false;
   }
 }
 

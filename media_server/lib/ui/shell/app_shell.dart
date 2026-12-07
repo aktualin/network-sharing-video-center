@@ -76,7 +76,7 @@ class _AppShellState extends ConsumerState<AppShell> {
     final page = ref.watch(selectedPageProvider);
     final cfg = ref.watch(configValueProvider);
     final online = ref.watch(serverStatusProvider.select((s) => s.running));
-    final name = cfg.serverName.isEmpty ? 'NSVC Server' : cfg.serverName;
+    final name = effectiveServerName(cfg);
 
     // Mode output: hanya program, tanpa navigasi.
     final output = ref.watch(outputManagerProvider);
@@ -257,7 +257,7 @@ class _PinCard extends ConsumerWidget {
 
     void openQr() => _showQr(
       context,
-      PairingQr(host: ip, port: port, pin: pin, name: cfg.serverName),
+      PairingQr(host: ip, port: port, pin: pin, name: effectiveServerName(cfg)),
     );
 
     return LayoutBuilder(

@@ -81,7 +81,8 @@ Arah: `R→S` remote ke server, `S→R` server ke remote, `↔` dua arah.
 | `web_close` | R→S | source/operator | tutup halaman web |
 | `file_uploaded` | S→R | — | broadcast file baru |
 | `kick` | S→R | — | putus paksa |
-| `server_info` | S→R | — | OS, nama, MAC server (v2) |
+| `server_info` | S→R | — | OS, hostname, nama alias, MAC server (v2); dikirim ulang ke semua HP saat nama alias berubah |
+| `server_rename` | R→S | source/operator | ganti nama alias server; server membalas `server_info` ke semua HP |
 | `window_command` | R→S | source | minimize/restore jendela server (v2) |
 | `window_state` | S→R | — | state jendela server saat ini (v2) |
 | `resolution_request` | R→S | source | ganti resolusi capture di HP (v2) |
@@ -319,12 +320,24 @@ Server menutup koneksi setelah mengirim. `reason` ∈ `operator`, `blocked`, `se
 
 ### `server_info` (S→R)
 ```json
-{ "os": "Windows 10.0.19045", "name": "STUDIO-PC", "macAddress": "A4:83:E7:11:22:33", "version": "1.0.0", "chainUpload": true }
+{ "os": "Windows 10.0.19045", "name": "STUDIO-PC", "serverName": "PC-01", "macAddress": "A4:83:E7:11:22:33", "version": "1.0.0", "chainUpload": true }
 ```
 Dikirim server tepat setelah `hello_ack`. Semua field bersifat best-effort —
 `macAddress` boleh tidak ada bila OS tidak menyediakannya (dibaca sekali saat
-server start via `getmac`/`ifconfig`/sysfs). Remote memakai `name` sebagai
-label PC di daftar.
+server start via `getmac`/`ifconfig`/sysfs).
+
+- `name` — **hostname** PC (maks 40). Dipakai remote hanya untuk mencocokkan
+  alamat hub (`HubSelector._resolveServerId`), bukan untuk label.
+- `serverName` — **nama alias** server (opsional, 1–40 setelah
+  `sanitizeServerName`). Remote memakainya sebagai label PC di semua daftar
+  dan menyimpannya ke `saved_servers.name`. Server lama yang tidak
+  mengirimnya → remote memakai `name` seperti sebelumnya.
+
+Server juga mengirim `server_info` ke **semua** HP yang terhubung setiap kali
+nama alias berubah — dari halaman Settings PC maupun lewat `server_rename` dari
+HP mana pun — sehingga nama di PC, mDNS, dan semua HP selalu sama. Ganti nama
+**tidak** me-restart server (koneksi HP tetap hidup); hanya registrasi mDNS
+yang diumumkan ulang dengan nama baru.
 
 `chainUpload` (v3 Stage 5, opsional) menandai build server yang **mengerti**
 `file_uploaded` beralamat + `GET /api/files/:id` dengan `Range` dan
@@ -332,6 +345,27 @@ label PC di daftar.
 sekali ke hub bila **semua** PC yang terhubung mengumumkan `true`; satu PC
 lama saja membuat remote kembali ke mesh supaya tidak ada PC yang kehilangan
 berkas.
+
+### `server_rename` (R→S)
+```json
+{ "name": "Lab Utama" }
+```
+HP meminta server memakai nama alias baru. `name` wajib string ≤ 40 yang tidak
+kosong setelah `sanitizeServerName` (karakter kontrol dibuang, spasi
+dirapikan); selain itu → `error {code: "BAD_MESSAGE"}`. Boleh dikirim role
+`source` maupun `operator`.
+
+Server menyimpan nama ke `config.json` (`serverName`), lalu mengirim
+`server_info` berisi `serverName` baru ke **semua** HP — termasuk pengirim,
+yang memakainya sebagai konfirmasi (`ConnectionManager.renameServer` menunggu
+maks 5 s). Karena nama disimpan di PC, HP hanya bisa mengganti nama PC yang
+sedang terhubung. HP yang sedang tidak terhubung menerima nama baru lewat
+`hello_ack.serverName` + `server_info` saat tersambung lagi.
+
+Nama default server = username yang login di PC (`USERNAME` di Windows,
+`USER`/`LOGNAME` di macOS/Linux), lalu nama komputer. Config lama yang masih
+berisi default otomatis `MediaServer-<host>` dimigrasi sekali ke default baru;
+nama pilihan user tidak diubah.
 
 ### `window_command` (R→S)
 ```json
@@ -696,6 +730,7 @@ membawa `chain=1`. `childCount` = jumlah node yang dikirimi perintah tarik.
 | Kirim stream, stats, show_request, youtube_open/close, web_open/close | ✓ | ✓ |
 | Upload file | ✓ | ✓ |
 | `window_command`, `resolution_request` | ✓ | ✓ |
+| `server_rename` (ganti nama alias PC) | ✓ | ✓ |
 | `control`, `stage_command`, `wallpaper_set`, DELETE file | ✗ | ✓ |
 | Menerima `stage_snapshot` | ✗ | ✓ |
 

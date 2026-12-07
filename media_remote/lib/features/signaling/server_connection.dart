@@ -50,6 +50,9 @@ class ServerConnection {
   String? _token;
   Role? _role;
   String? _serverName;
+
+  /// Hostname PC dari `server_info.name` — terpisah dari nama alias.
+  String? _hostName;
   bool _sessionReady = false;
   int _attempt = 0;
   bool _disposed = false;
@@ -111,7 +114,11 @@ class ServerConnection {
   SignalingStatus get state => _state;
   String? get sessionToken => _token;
   Role? get role => _role;
+  /// Nama alias server (sama di PC dan di semua HP).
   String? get serverName => _serverName;
+
+  /// Hostname PC (mis. `DESKTOP-ABC`), dipakai mencocokkan alamat hub.
+  String? get hostName => _hostName;
   bool get isConnected => _state.phase == ConnectionPhase.connected;
 
   /// True bila server menolak autentikasi pada percobaan terakhir.
@@ -164,6 +171,7 @@ class ServerConnection {
     _token = null;
     _role = null;
     _serverName = null;
+    _hostName = null;
     _supportsFileChain = false;
     _setState(const SignalingStatus());
   }
@@ -346,9 +354,13 @@ class ServerConnection {
     // Stage 5: build yang bisa menarik berkas dari induk. Field absen =
     // server lama, jangan pernah dianggap mendukung.
     _supportsFileChain = msg.payload['chainUpload'] == true;
-    final label = name.isNotEmpty
-        ? name
-        : (osName.isNotEmpty ? osName : _serverName);
+    if (name.isNotEmpty) _hostName = name;
+    // `serverName` = nama alias (diganti dari PC atau HP mana pun). Server
+    // lama hanya mengirim hostname di `name`.
+    final alias = sanitizeServerName(msg.str('serverName') ?? '');
+    final label =
+        alias ??
+        (name.isNotEmpty ? name : (osName.isNotEmpty ? osName : _serverName));
     if (label != null && label != _serverName) {
       _serverName = label;
       _setState(_state.copyWith(serverName: _serverName));

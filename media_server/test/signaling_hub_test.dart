@@ -391,6 +391,102 @@ void main() {
     });
   });
 
+  group('nama alias server', () {
+    /// Lewati pesan sampai `server_info` dengan alias [alias] tiba.
+    Future<SignalMessage> serverInfoNamed(TestClient cl, String alias) async {
+      for (var i = 0; i < 20; i++) {
+        final m = await cl.next();
+        if (m.type == MessageType.serverInfo && m.str('serverName') == alias) {
+          return m;
+        }
+        if (m.type == MessageType.kick) fail('HP ditendang: ${m.payload}');
+      }
+      fail('server_info "$alias" tidak tiba');
+    }
+
+    Future<TestClient> paired(String deviceId) async {
+      final cl = connect();
+      cl.send(hello(deviceId, '1234'));
+      await cl.expectType(MessageType.helloAck);
+      return cl;
+    }
+
+    test('hello_ack & server_info awal memakai alias dari config', () async {
+      await c
+          .read(configProvider.notifier)
+          .mutate((x) => x.copyWith(serverName: 'PC-01'));
+      final cl = connect();
+      cl.send(hello('dev-aliasack', '1234'));
+      final ack = await cl.expectType(MessageType.helloAck);
+      expect(ack.str('serverName'), 'PC-01');
+      final info = await serverInfoNamed(cl, 'PC-01');
+      // `name` tetap hostname PC (dipakai pencocokan alamat hub di HP).
+      expect(info.str('name'), isNotEmpty);
+      await cl.close();
+    });
+
+    test('server_rename dari satu HP → tersimpan di PC & diumumkan ke semua '
+        'HP tanpa memutus koneksi', () async {
+      final a = await paired('dev-renamea1');
+      final b = await paired('dev-renameb1');
+
+      a.send(SignalMessage.serverRename(name: '  Lab   Utama '));
+
+      final infoA = await serverInfoNamed(a, 'Lab Utama');
+      final infoB = await serverInfoNamed(b, 'Lab Utama');
+      expect(infoA.str('serverName'), 'Lab Utama');
+      expect(infoB.str('serverName'), 'Lab Utama');
+      expect(c.read(configValueProvider).serverName, 'Lab Utama');
+      expect(c.read(signalingHubProvider).serverName, 'Lab Utama');
+      // Ganti nama tidak boleh me-restart server / menendang HP.
+      expect(c.read(signalingHubProvider).connectedCount, 2);
+
+      // HP yang tersambung belakangan langsung menerima nama baru.
+      final third = connect();
+      third.send(hello('dev-renamec1', '1234'));
+      final ack = await third.expectType(MessageType.helloAck);
+      expect(ack.str('serverName'), 'Lab Utama');
+
+      await a.close();
+      await b.close();
+      await third.close();
+    });
+
+    test('rename dari Settings PC (renameServer) diumumkan ke HP', () async {
+      final cl = await paired('dev-renamepc');
+      final saved = await c
+          .read(signalingHubProvider)
+          .renameServer('Studio\nDepan');
+      expect(saved, 'Studio Depan');
+      final info = await serverInfoNamed(cl, 'Studio Depan');
+      expect(info.str('serverName'), 'Studio Depan');
+      expect(c.read(configValueProvider).serverName, 'Studio Depan');
+      await cl.close();
+    });
+
+    test('renameServer dengan nama kosong ditolak, nama lama dipertahankan',
+        () async {
+      await c
+          .read(configProvider.notifier)
+          .mutate((x) => x.copyWith(serverName: 'Tetap'));
+      expect(await c.read(signalingHubProvider).renameServer('   '), isNull);
+      expect(c.read(configValueProvider).serverName, 'Tetap');
+    });
+
+    test('server_rename kosong dari HP → BAD_MESSAGE, nama tidak berubah',
+        () async {
+      await c
+          .read(configProvider.notifier)
+          .mutate((x) => x.copyWith(serverName: 'Awal'));
+      final cl = await paired('dev-renamebad');
+      cl.send(SignalMessage.serverRename(name: '   '));
+      final err = await cl.expectType(MessageType.error);
+      expect(err.payload['code'], 'BAD_MESSAGE');
+      expect(c.read(configValueProvider).serverName, 'Awal');
+      await cl.close();
+    });
+  });
+
   test('constantTimeEquals', () {
     expect(constantTimeEquals('abc', 'abc'), isTrue);
     expect(constantTimeEquals('abc', 'abd'), isFalse);

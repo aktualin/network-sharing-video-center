@@ -182,4 +182,44 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pumpAndSettle();
   });
+
+  testWidgets(
+    'PC tersimpan: nama + IP:port + ikon ganti nama, muat di layar 360 px',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final now = DateTime.now();
+      await _pump(
+        tester,
+        const [],
+        savedServers: [
+          SavedServer(
+            host: '192.168.1.10',
+            port: 45678,
+            name: 'Ruang Multimedia Lantai Dua',
+            lastConnectedAt: now,
+            createdAt: now,
+          ),
+        ],
+      );
+
+      expect(find.text('Ruang Multimedia Lantai Dua'), findsOneWidget);
+      expect(find.textContaining('192.168.1.10:45678'), findsOneWidget);
+      final rename = find.byKey(const Key('rename-saved-192.168.1.10:45678'));
+      expect(rename, findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // Belum terhubung → nama tidak bisa diganti (disimpan di PC), beri
+      // petunjuk alih-alih membuka dialog.
+      await tester.tap(rename);
+      await tester.pump();
+      expect(find.text('Ganti nama server'), findsNothing);
+      expect(find.textContaining('Hubungkan ke'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+    },
+  );
 }

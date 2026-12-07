@@ -404,10 +404,12 @@ void main() {
         SignalMessage.serverInfo(
           os: 'windows',
           name: 'Studio',
+          serverName: 'PC-01',
           macAddress: 'aa:bb:cc',
           version: '1.0',
           chainUpload: true,
         ),
+        SignalMessage.serverRename(name: 'PC-02'),
         SignalMessage.windowCommand(command: WindowCommand.minimize),
         SignalMessage.windowState(state: WindowState.minimized),
         SignalMessage.resolutionRequest(preset: ResolutionPreset.p720),
@@ -971,5 +973,83 @@ void main() {
     expect(SignalMessage.decode(ok).str('sourceId'), 'file:abc');
     final live = SignalMessage.showRequest(sourceId: 'hp-lain:s1').encode();
     expect(() => SignalMessage.decode(live), throwsA(isA<ProtocolException>()));
+  });
+
+  group('nama alias server', () {
+    Map<String, dynamic> raw(String type, Map<String, dynamic> payload) => {
+      'v': protocolVersion,
+      'type': type,
+      'id': 'x',
+      'payload': payload,
+    };
+
+    test('sanitizeServerName merapikan spasi & karakter kontrol', () {
+      expect(sanitizeServerName('  PC-01  '), 'PC-01');
+      expect(sanitizeServerName('Lab\t\n  Utama'), 'Lab Utama');
+      expect(sanitizeServerName('   '), isNull);
+      expect(sanitizeServerName(''), isNull);
+      expect(sanitizeServerName('\u0000\u0007'), isNull);
+    });
+
+    test('sanitizeServerName memotong ke 40 tanpa memecah emoji', () {
+      expect(sanitizeServerName('a' * 50), 'a' * maxServerNameLength);
+      // 39 huruf + emoji 2 unit UTF-16 = 41 → emoji dibuang utuh.
+      final cut = sanitizeServerName('${'b' * 39}😀')!;
+      expect(cut, 'b' * 39);
+      expect(cut.length, lessThanOrEqualTo(maxServerNameLength));
+    });
+
+    test('server_rename round-trip', () {
+      final m = SignalMessage.serverRename(name: 'PC-01');
+      final back = SignalMessage.decode(m.encode());
+      expect(back.type, MessageType.serverRename);
+      expect(m.type.wire, 'server_rename');
+      expect(back.str('name'), 'PC-01');
+    });
+
+    test('server_rename tanpa nama / kosong / > 40 ditolak', () {
+      for (final payload in [
+        <String, dynamic>{},
+        {'name': ''},
+        {'name': '   '},
+        {'name': 5},
+        {'name': 'x' * 41},
+      ]) {
+        expect(
+          () => SignalMessage.fromJson(raw('server_rename', payload)),
+          throwsA(isA<ProtocolException>()),
+          reason: '$payload',
+        );
+      }
+    });
+
+    test('server_info membawa hostname (name) & alias (serverName)', () {
+      final m = SignalMessage.serverInfo(
+        os: 'windows',
+        name: 'DESKTOP-ABC',
+        serverName: 'PC-01',
+      );
+      final back = SignalMessage.decode(m.encode());
+      expect(back.str('name'), 'DESKTOP-ABC');
+      expect(back.str('serverName'), 'PC-01');
+    });
+
+    test('server_info tanpa serverName tetap valid (server lama)', () {
+      final m = SignalMessage.serverInfo(os: 'windows', name: 'DESKTOP-ABC');
+      expect(m.payload.containsKey('serverName'), isFalse);
+      expect(SignalMessage.decode(m.encode()).str('serverName'), isNull);
+    });
+
+    test('server_info dengan serverName tidak valid ditolak', () {
+      for (final alias in ['', '  ', 'x' * 41, 7]) {
+        expect(
+          () => SignalMessage.fromJson(
+            raw('server_info', {'os': 'w', 'name': 'h', 'serverName': alias}),
+          ),
+          throwsA(isA<ProtocolException>()),
+          reason: '$alias',
+        );
+      }
+    });
   });
 }
