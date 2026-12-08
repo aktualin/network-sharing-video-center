@@ -192,7 +192,7 @@ jobs:
     name: Build macOS (media_server)
     # Pin runner Apple Silicon yang juga dipakai CI untuk hasil arm64 yang
     # konsisten. Aplikasi belum ditandatangani atau dinotariskan.
-    runs-on: macos-26-arm64
+    runs-on: macos-26
     defaults:
       run:
         working-directory: media_server

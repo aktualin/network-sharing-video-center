@@ -5,7 +5,7 @@
 # di tiga runner GitHub:
 #
 #   ubuntu-latest  -> runner Linux
-#   macos-26-arm64 -> runner macOS Apple Silicon (Xcode + CocoaPods tersedia)
+#   macos-26      -> runner macOS 26 Apple Silicon (Xcode + CocoaPods tersedia)
 #   windows-latest -> runner Windows
 #
 # Isi workflow:
@@ -45,7 +45,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-26-arm64, windows-latest]
+        os: [ubuntu-latest, macos-26, windows-latest]
         package: [shared, media_server, media_remote]
     defaults:
       run:
@@ -85,7 +85,7 @@ jobs:
     name: Uji beban & chaos (macOS)
     # `tools/load_test.sh` membangun `headless_server` untuk **macOS**
     # (`flutter build macos`), jadi job ini harus jalan di runner macOS.
-    runs-on: macos-26-arm64
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
 

@@ -98,7 +98,7 @@ not found".
 ### CI (`.github/workflows/ci.yml`)
 
 Runs on every push/PR. `verify` job = matrix `ubuntu-latest` /
-`macos-26-arm64` / `windows-latest` × `shared` / `media_server` /
+`macos-26` / `windows-latest` × `shared` / `media_server` /
 `media_remote`, running `flutter analyze` + `flutter test` (test skipped for
 `shared` — it has no `test/` dir). The `load` job runs `tools/verify.sh` on
 **macOS Apple Silicon** because `tools/load_test.sh` builds `headless_server`
