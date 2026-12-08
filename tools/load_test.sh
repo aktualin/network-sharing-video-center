@@ -10,7 +10,8 @@
 #   4. mencetak ringkasan angka + status LULUS/GAGAL/TIDAK TERUJI.
 #
 # Tidak ada aplikasi desktop/HP yang dijalankan — semuanya lewat proses
-# headless + klien WebSocket in-process.
+# headless + klien WebSocket in-process. mDNS dinonaktifkan karena klien
+# terhubung langsung ke localhost dan runner CI mungkin tidak punya multicast.
 #
 # Pakai:
 #   tools/load_test.sh                     # semua fase, 100 klien, 8 node

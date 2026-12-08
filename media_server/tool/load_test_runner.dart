@@ -129,6 +129,9 @@ class _Server {
         'NSVC_NAME': label,
         'NSVC_DATA_DIR': dataDir.absolute.path,
         'NSVC_PIN': pin,
+        // Load-test clients connect directly over localhost; mDNS is unrelated
+        // and can block startup on hosted runners without a usable multicast interface.
+        'NSVC_DISABLE_MDNS': '1',
       },
     );
     final sink = logFile.openWrite();

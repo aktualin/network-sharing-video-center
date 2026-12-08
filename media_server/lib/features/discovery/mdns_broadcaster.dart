@@ -38,6 +38,11 @@ class MdnsBroadcaster extends Notifier<MdnsStatus> {
 
   Future<void> start({required String serverName, required int port}) async {
     await stop();
+    if (Platform.environment['NSVC_DISABLE_MDNS'] == '1') {
+      _log.info(LogSource.mdns, 'mDNS dinonaktifkan lewat NSVC_DISABLE_MDNS');
+      return;
+    }
+
     final host = Platform.localHostname.split('.').first;
     final name = serverName.isEmpty ? 'MediaServer-$host' : serverName;
     try {
