@@ -99,6 +99,9 @@ class _Server {
 
   Process? process;
   String? address;
+  Completer<String>? _ready;
+  String _stdoutTail = '';
+  String _outputTail = '';
 
   String get httpBase => 'http://$address';
   String get wsUrl => 'ws://$address/ws';
@@ -116,7 +119,7 @@ class _Server {
         if (operatorDevices.isNotEmpty) 'operatorDevices': operatorDevices,
       }),
     );
-    final sink = logFile.openWrite();
+    _ready = Completer<String>();
     process = await Process.start(
       File(binary).absolute.path,
       const [],
@@ -128,33 +131,75 @@ class _Server {
         'NSVC_PIN': pin,
       },
     );
-    process!.stdout.listen(sink.add);
-    process!.stderr.listen(sink.add);
+    final sink = logFile.openWrite();
+    process!.stdout.listen((data) => _recordOutput(data, sink, isStdout: true));
+    process!.stderr.listen((data) => _recordOutput(data, sink));
     unawaited(process!.exitCode.then((_) => sink.close()));
   }
 
-  Future<void> waitReady(Duration timeout) async {
-    final deadline = DateTime.now().add(timeout);
-    while (DateTime.now().isBefore(deadline)) {
-      final text = logFile.existsSync() ? logFile.readAsStringSync() : '';
-      final match = RegExp(r'alamat\s*:\s*([^\s:]+):(\d+)').firstMatch(text);
-      if (match != null && text.contains('headless server siap')) {
-        final boundPort = int.tryParse(match.group(2) ?? '') ?? port;
-        if (boundPort != port) {
-          throw StateError(
-            '$label memakai port $boundPort, bukan $port — '
-            'port sudah dipakai proses lain',
-          );
-        }
-        address = '${match.group(1)}:$port';
-        return;
-      }
-      await Future<void>.delayed(const Duration(milliseconds: 150));
+  void _recordOutput(List<int> data, IOSink sink, {bool isStdout = false}) {
+    sink.add(data);
+    unawaited(sink.flush());
+
+    final text = utf8.decode(data, allowMalformed: true);
+    _outputTail = _appendTail(_outputTail, text);
+    if (!isStdout) return;
+
+    _stdoutTail = _appendTail(_stdoutTail, text);
+    final match = RegExp(r'alamat\s*:\s*([^\s:]+):(\d+)')
+        .firstMatch(_stdoutTail);
+    final ready = _ready;
+    if (_stdoutTail.contains('headless server siap') &&
+        match != null &&
+        ready != null &&
+        !ready.isCompleted) {
+      ready.complete('${match.group(1)}:${match.group(2)}');
     }
-    final tail = logFile.existsSync()
-        ? _tail(logFile.readAsStringSync(), 12)
-        : '(log kosong)';
-    throw StateError('$label tidak siap dalam ${timeout.inSeconds}s\n$tail');
+  }
+
+  String _appendTail(String current, String text) {
+    const maxLength = 16 * 1024;
+    final combined = '$current$text';
+    return combined.length <= maxLength
+        ? combined
+        : combined.substring(combined.length - maxLength);
+  }
+
+  Future<void> waitReady(Duration timeout) async {
+    final ready = _ready;
+    final child = process;
+    if (ready == null || child == null) {
+      throw StateError('$label process was not started');
+    }
+
+    final reportedAddress =
+        await Future.any<String>([
+          ready.future,
+          child.exitCode.then<String>((code) {
+            throw StateError(
+              '$label exited with code $code before readiness\n'
+              '${_tail(_outputTail, 12)}',
+            );
+          }),
+        ]).timeout(
+          timeout,
+          onTimeout: () => throw StateError(
+            '$label tidak siap dalam ${timeout.inSeconds}s\n'
+            '${_tail(_outputTail, 12)}',
+          ),
+        );
+    final match = RegExp(r'^([^\s:]+):(\d+)$').firstMatch(reportedAddress);
+    if (match == null) {
+      throw StateError('$label reported an invalid address: $reportedAddress');
+    }
+    final boundPort = int.tryParse(match.group(2) ?? '') ?? port;
+    if (boundPort != port) {
+      throw StateError(
+        '$label memakai port $boundPort, bukan $port — '
+        'port sudah dipakai proses lain',
+      );
+    }
+    address = '${match.group(1)}:$port';
   }
 
   Future<void> stop() async {
@@ -688,10 +733,10 @@ class _Runner {
       try {
         final socket = await ServerSocket.bind(InternetAddress.anyIPv4, port);
         await socket.close();
-      } catch (_) {
+      } on SocketException catch (error) {
         throw StateError(
-          'port $port sudah dipakai — jalankan `pkill -f '
-          'media_server.app/Contents/MacOS/media_server` lalu ulangi',
+          'port $port tidak tersedia: ${error.message}. '
+          'Identifikasi proses pemilik port sebelum mengulang uji.',
         );
       }
     }
@@ -700,8 +745,8 @@ class _Runner {
   /// Start server + catat supaya selalu dibersihkan.
   Future<void> _startServer(_Server server) async {
     await server.start(opts.binary, opts.pin);
-    await server.waitReady(opts.timeout);
     _started.add(server);
+    await server.waitReady(opts.timeout);
   }
 
   String _machineInfo() {

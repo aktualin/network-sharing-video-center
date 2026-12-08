@@ -1,17 +1,17 @@
 # CI lintas-platform NSVC.
 #
-# `build.yml` hanya build rilis (Android + Windows) dan jalan saat push ke
-# `main` / tag. Workflow ini selalu jalan pada setiap push & PR, di tiga
-# runner GitHub:
+# `build.yml` membangun Android, Windows, dan macOS, lalu merilis pada push
+# `main` atau tag versi. Workflow ini selalu jalan pada setiap push & PR,
+# di tiga runner GitHub:
 #
 #   ubuntu-latest  -> runner Linux
-#   macos-latest   -> runner macOS (Xcode + CocoaPods tersedia)
+#   macos-26-arm64 -> runner macOS Apple Silicon (Xcode + CocoaPods tersedia)
 #   windows-latest -> runner Windows
 #
 # Isi workflow:
 #   1. `verify`  — `flutter analyze` + `flutter test` untuk shared,
 #                   media_server, dan media_remote di ketiga runner.
-#   2. `load`    — uji beban & chaos (Stage 7) di runner Linux.
+#   2. `load`    — uji beban & chaos (Stage 7) di runner macOS Apple Silicon.
 #
 # Catatan cakupan platform:
 #   - `media_remote` hanya punya target **Android** (`media_remote/android`).
@@ -45,7 +45,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, macos-26-arm64, windows-latest]
         package: [shared, media_server, media_remote]
     defaults:
       run:
@@ -75,7 +75,7 @@ jobs:
     name: Uji beban & chaos (macOS)
     # `tools/load_test.sh` membangun `headless_server` untuk **macOS**
     # (`flutter build macos`), jadi job ini harus jalan di runner macOS.
-    runs-on: macos-latest
+    runs-on: macos-26-arm64
     steps:
       - uses: actions/checkout@v4
 
@@ -97,4 +97,4 @@ jobs:
         with:
           name: scale-load-test
           path: media_server/build/load_test/
-          if-no-files-found: warn
+          if-no-files-found: error

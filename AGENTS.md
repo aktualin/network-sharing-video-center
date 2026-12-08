@@ -71,7 +71,7 @@ flutter build windows --release                        # server build (Windows /
 flutter build apk --release                            # remote build
 tools/perf_snapshot.sh <label> <seconds>               # CPU/RAM CSV while dev
 tools/create_android_keystore.sh                       # release keystore (writes outside the repo)
-tools/verify.sh [--no-load]                            # analyze + test + simulasi fan-out + uji audio + uji beban
+tools/verify.sh [--no-load] [--skip-build] [--no-copy] # analyze + test + simulasi fan-out + uji audio + uji beban
 tools/audio_check.sh                                    # uji jalur audio HP → server (tanpa perangkat)
 tools/load_test.sh [--skip-build]                      # uji beban & chaos (bangun headless_server macOS)
 ```
@@ -82,10 +82,12 @@ window. Config via env: `NSVC_PORT`, `NSVC_NAME`, and PIN read from
 
 ### CI (`.github/workflows/build.yml`)
 
-Flutter `3.47.6`. Jobs: `test` (analyze + test for both apps, Linux) →
-`windows` (build + zip + Inno Setup installer) → `android` (APK) → `release`
-(only on `v*` tags). The Android job signs with keystore secrets if present,
-otherwise it falls back to debug signing. The Windows installer is built with
+Flutter `3.47.6`. Jobs build Android (APK + AAB), Windows (build + zip +
+Inno Setup installer), and macOS (Apple Silicon `.app` + portable ZIP) before
+publishing. Pushes to `main` update rolling `latest`; `v*` tags publish
+versioned releases. Manual dispatch builds artifacts only. The Android job
+signs with keystore secrets if present, otherwise it falls back to debug
+signing. The Windows installer is built with
 `ISCC.exe /DAppVersion=<ver> installer/media_server.iss` from the repo root.
 The Windows job also copies the VC++ CRT DLLs (`msvcp140.dll`,
 `vcruntime140*.dll`) app-local into `Release\` and downloads
@@ -96,10 +98,11 @@ not found".
 ### CI (`.github/workflows/ci.yml`)
 
 Runs on every push/PR. `verify` job = matrix `ubuntu-latest` /
-`macos-latest` / `windows-latest` × `shared` / `media_server` /
+`macos-26-arm64` / `windows-latest` × `shared` / `media_server` /
 `media_remote`, running `flutter analyze` + `flutter test` (test skipped for
 `shared` — it has no `test/` dir). The `load` job runs `tools/verify.sh` on
-**macOS** because `tools/load_test.sh` builds `headless_server` for macOS.
+**macOS Apple Silicon** because `tools/load_test.sh` builds `headless_server`
+for macOS.
 
 There is **no iOS job**: `media_remote` has no `ios/` platform folder. Adding
 one means a new platform target plus iOS screen capture / foreground service —

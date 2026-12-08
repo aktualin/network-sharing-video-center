@@ -190,10 +190,9 @@ jobs:
 
   build-macos:
     name: Build macOS (media_server)
-    # Target macOS ada di `media_server/macos/`. Dibangun di runner macOS
-    # (Xcode + CocoaPods tersedia). Tidak dipakai untuk GitHub Release —
-    # hanya artefak pengembangan (signed/notarized distribution belum ada).
-    runs-on: macos-latest
+    # Pin runner Apple Silicon yang juga dipakai CI untuk hasil arm64 yang
+    # konsisten. Aplikasi belum ditandatangani atau dinotariskan.
+    runs-on: macos-26-arm64
     defaults:
       run:
         working-directory: media_server
@@ -209,20 +208,30 @@ jobs:
       - run: flutter pub get
       - run: flutter build macos --release
 
+      - name: Package portable macOS app
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          ditto -c -k --sequesterRsrc --keepParent \
+            build/macos/Build/Products/Release/media_server.app \
+            "$GITHUB_WORKSPACE/out/NSVC-Server-macos-arm64.zip"
+
       - uses: actions/upload-artifact@v4
         with:
           name: macos-release
-          path: media_server/build/macos/Build/Products/Release/media_server.app
+          path: |
+            media_server/build/macos/Build/Products/Release/media_server.app
+            out/NSVC-Server-macos-arm64.zip
           if-no-files-found: error
 
-  # main / manual (dari main) -> rilis bergulir "latest" (file ditimpa tiap build).
-  # tag v*                     -> rilis bernomor versi.
-  # Hanya main/tag yang boleh menulis ke halaman Releases, supaya
-  # `workflow_dispatch` dari branch fitur tidak menimpa rilis "latest".
+  # Push ke main -> rilis bergulir "latest"; tag v* -> rilis bernomor versi.
+  # workflow_dispatch hanya membangun artifact dan tidak pernah menulis release.
   release:
     name: Publish GitHub Release
-    needs: [build-android, build-windows]
-    if: github.ref_type == 'tag' || github.ref_name == 'main'
+    needs: [build-android, build-windows, build-macos]
+    if: >-
+      github.event_name != 'workflow_dispatch' &&
+      (github.ref_type == 'tag' || github.ref_name == 'main')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -245,10 +254,11 @@ jobs:
           cp dist/android-aab/app-release.aab out/NSVC-Remote-android.aab
           (cd dist/windows-release && zip -qr ../../out/NSVC-Server-windows-x64.zip .)
           cp dist/windows-installer/*.exe out/NSVC-Server-Setup.exe
+          cp dist/macos-release/out/NSVC-Server-macos-arm64.zip out/
           ls -lh out
 
       - name: Pindahkan tag latest ke commit ini
-        if: github.ref_type != 'tag'
+        if: github.event_name == 'push' && github.ref_name == 'main'
         run: |
           set -euo pipefail
           git config user.name  'github-actions[bot]'
@@ -272,12 +282,13 @@ jobs:
             - `NSVC-Remote-android.aab` — untuk Google Play
             - `NSVC-Server-Setup.exe` — installer Windows (shortcut Desktop + Start Menu, aturan firewall)
             - `NSVC-Server-windows-x64.zip` — versi portable: ekstrak, jalankan `media_server.exe`
+            - `NSVC-Server-macos-arm64.zip` — versi portable macOS Apple Silicon
 
   # Selalu jalan di akhir, sukses maupun gagal. Butuh secret TELEGRAM_BOT_TOKEN
   # dan TELEGRAM_CHAT_ID; tanpa itu langkahnya dilewati.
   notify:
     name: Notifikasi Telegram
-    needs: [build-android, build-windows, release]
+    needs: [build-android, build-windows, build-macos, release]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -287,6 +298,7 @@ jobs:
           CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           ANDROID: ${{ needs.build-android.result }}
           WINDOWS: ${{ needs.build-windows.result }}
+          MACOS: ${{ needs.build-macos.result }}
           RELEASE: ${{ needs.release.result }}
           REF: ${{ github.ref_name }}
           SHA: ${{ github.sha }}
@@ -299,7 +311,7 @@ jobs:
             echo "::warning::Secret Telegram belum diisi, notifikasi dilewati."; exit 0
           fi
           icon() { case "$1" in success) echo "✅";; skipped) echo "⏭";; cancelled) echo "⛔";; *) echo "❌";; esac; }
-          if [ "$ANDROID" = success ] && [ "$WINDOWS" = success ] && { [ "$RELEASE" = success ] || [ "$RELEASE" = skipped ]; }; then
+          if [ "$ANDROID" = success ] && [ "$WINDOWS" = success ] && [ "$MACOS" = success ] && { [ "$RELEASE" = success ] || [ "$RELEASE" = skipped ]; }; then
             title="✅ NSVC build BERHASIL"
           else
             title="❌ NSVC build GAGAL"
@@ -308,6 +320,7 @@ jobs:
           Branch: $REF (${SHA:0:7}) oleh $ACTOR
           $(icon "$ANDROID") Android: $ANDROID
           $(icon "$WINDOWS") Windows: $WINDOWS
+          $(icon "$MACOS") macOS: $MACOS
           $(icon "$RELEASE") Release: $RELEASE
           Run: $RUN_URL"
           if [ "$RELEASE" = success ]; then
@@ -318,7 +331,8 @@ jobs:
           • APK: $dl/NSVC-Remote-android.apk
           • AAB: $dl/NSVC-Remote-android.aab
           • Installer Windows: $dl/NSVC-Server-Setup.exe
-          • Windows portable: $dl/NSVC-Server-windows-x64.zip"
+          • Windows portable: $dl/NSVC-Server-windows-x64.zip
+          • macOS Apple Silicon: $dl/NSVC-Server-macos-arm64.zip"
           fi
           curl -sS -f -X POST "https://api.telegram.org/bot${TOKEN}/sendMessage" \
             --data-urlencode "chat_id=${CHAT_ID}" \

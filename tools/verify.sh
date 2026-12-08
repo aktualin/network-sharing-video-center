@@ -12,6 +12,7 @@
 #   tools/verify.sh                 # analyze + test + uji beban
 #   tools/verify.sh --no-load       # hanya analyze + test
 #   tools/verify.sh --skip-build    # uji beban memakai binary yang ada
+#   tools/verify.sh --no-copy       # jangan salin hasil uji ke docs/
 #
 # Exit code: 0 bila semua langkah lulus; 1 bila ada yang gagal.
 set -uo pipefail
@@ -19,12 +20,14 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 RUN_LOAD=1
 SKIP_BUILD=0
+COPY_LOAD_OUTPUT=1
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --no-load)    RUN_LOAD=0; shift ;;
     --skip-build) SKIP_BUILD=1; shift ;;
-    -h|--help)    sed -n '2,15p' "$0"; exit 0 ;;
+    --no-copy)    COPY_LOAD_OUTPUT=0; shift ;;
+    -h|--help)    sed -n '2,16p' "$0"; exit 0 ;;
     *) echo "opsi tidak dikenal: $1" >&2; exit 64 ;;
   esac
 done
@@ -70,11 +73,14 @@ fi
 
 if [ "$RUN_LOAD" -eq 1 ]; then
   step "uji beban & chaos (Stage 7)"
+  set --
   if [ "$SKIP_BUILD" -eq 1 ]; then
-    "$ROOT/tools/load_test.sh" --skip-build || STATUS=1
-  else
-    "$ROOT/tools/load_test.sh" || STATUS=1
+    set -- "$@" --skip-build
   fi
+  if [ "$COPY_LOAD_OUTPUT" -eq 0 ]; then
+    set -- "$@" --no-copy
+  fi
+  "$ROOT/tools/load_test.sh" "$@" || STATUS=1
 fi
 
 printf '\n== Hasil verifikasi ==\n'

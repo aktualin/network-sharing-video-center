@@ -38,7 +38,7 @@
 - [ ] `NSCameraUsageDescription`, `NSMicrophoneUsageDescription` (dibutuhkan flutter_webrtc walau server hanya menerima)
 
 ### `macos/Podfile`
-- [ ] `platform :osx, '10.15'` (flutter_webrtc & media_kit minimum)
+- [x] `platform :osx, '12.0'` (target selaras dengan Runner Xcode project)
 
 ### Lain
 - Xcode penuh wajib (bukan hanya Command Line Tools) untuk build macOS.

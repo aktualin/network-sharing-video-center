@@ -67,10 +67,7 @@ if [ ! -x "$BINARY" ]; then
   exit 1
 fi
 
-# --- 2. bersihkan sisa proses dari run sebelumnya --------------------------
-pkill -f "media_server.app/Contents/MacOS/media_server" 2>/dev/null || true
-sleep 1
-
+# --- 2. siapkan folder output ----------------------------------------------
 RUN_DIR="$SERVER_DIR/build/load_test"
 mkdir -p "$RUN_DIR"
 # Bersihkan artefak run lama supaya langkah "salin" tidak pernah mengambil
@@ -116,7 +113,11 @@ fi
 # --- 4. ringkasan ----------------------------------------------------------
 say "Ringkasan"
 if command -v python3 >/dev/null 2>&1; then
-  python3 "$ROOT/tools/load_test_summary.py" "$ARTIFACT_DIR" "$CLIENTS" "$NODES"
+  SUMMARY_DIR="$ARTIFACT_DIR"
+  if [ "$COPY" -eq 0 ]; then
+    SUMMARY_DIR="$RUN_DIR"
+  fi
+  python3 "$ROOT/tools/load_test_summary.py" "$SUMMARY_DIR" "$CLIENTS" "$NODES"
 else
   echo "  python3 tidak ada — ringkasan dilewati, lihat JSON di $ARTIFACT_DIR"
 fi

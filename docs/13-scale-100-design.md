@@ -1233,9 +1233,10 @@ dalam rentang `kPortProbeLimit`).
 
 `.github/workflows/ci.yml` (baru) menjalankan `flutter analyze` + `flutter test`
 untuk `shared`, `media_server`, dan `media_remote` di tiga runner GitHub
-(`ubuntu-latest`, `macos-latest`, `windows-latest`), plus uji beban & chaos di
-runner **macOS** (karena `tools/load_test.sh` membangun `headless_server` untuk
-macOS). `.github/workflows/build.yml` ditambah job `build-macos`.
+(`ubuntu-latest`, `macos-26-arm64`, `windows-latest`), plus uji beban & chaos
+di runner **macOS Apple Silicon** (karena `tools/load_test.sh` membangun
+`headless_server` untuk macOS). `.github/workflows/build.yml` membangun
+Android, Windows, dan macOS sebelum membuat release.
 
 Job build **iOS** sengaja tidak ada: `media_remote` tidak punya folder
 platform `ios/`, dan menambahkannya berarti membuat platform baru +
