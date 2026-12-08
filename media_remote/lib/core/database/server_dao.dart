@@ -90,22 +90,27 @@ class ServerDao {
   /// Field null tidak ditimpa — gunakan [update] untuk itu.
   Future<int> upsert(SavedServer server) async {
     final db = await _db.db;
-    final existing = await findByHostPort(server.host, server.port);
-    if (existing == null) {
-      return db.insert('saved_servers', server.toMap());
-    }
-    // Pertahankan field yang tidak diubah: pakai copyWith lalu update.
-    final merged = existing.copyWith(
-      name: server.name,
-      pin: server.pin,
-      sessionToken: server.sessionToken,
-      os: server.os,
-      macAddress: server.macAddress,
-      lastConnectedAt: server.lastConnectedAt,
-    );
-    await db.update('saved_servers', merged.toMap(),
-        where: 'id = ?', whereArgs: [existing.id]);
-    return existing.id!;
+    return db.transaction((txn) async {
+      final rows = await txn.query('saved_servers',
+          where: 'host = ? AND port = ?',
+          whereArgs: [server.host, server.port],
+          limit: 1);
+      if (rows.isEmpty) return txn.insert('saved_servers', server.toMap());
+
+      final existing = SavedServer.fromMap(rows.first);
+      // Pertahankan field yang tidak diubah: pakai copyWith lalu update.
+      final merged = existing.copyWith(
+        name: server.name,
+        pin: server.pin,
+        sessionToken: server.sessionToken,
+        os: server.os,
+        macAddress: server.macAddress,
+        lastConnectedAt: server.lastConnectedAt,
+      );
+      await txn.update('saved_servers', merged.toMap(),
+          where: 'id = ?', whereArgs: [existing.id]);
+      return existing.id!;
+    });
   }
 
   /// Daftar semua PC tersimpan, urut berdasarkan koneksi terakhir (terbaru dulu).

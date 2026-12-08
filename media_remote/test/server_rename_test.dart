@@ -73,7 +73,11 @@ void main() {
     final mgr = c.read(connectionManagerProvider.notifier);
     final serverId = '127.0.0.1:${fake.socketPort}';
     await mgr.connect(host: '127.0.0.1', port: fake.socketPort, pin: '1234');
-    await waitFor(() => mgr.connection(serverId)?.serverName == 'PC-01');
+    await waitFor(
+      () =>
+          mgr.connection(serverId)?.serverName == 'PC-01' &&
+          mgr.connection(serverId)?.hostName == 'DESKTOP-ABC',
+    );
     return (mgr, serverId);
   }
 

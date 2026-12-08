@@ -19,7 +19,7 @@ void main() {
     });
 
     tearDown(() async {
-      c.dispose();
+      await disposeTestContainer(c);
       await dir.delete(recursive: true);
     });
 

@@ -56,8 +56,17 @@ class AppLogger extends Notifier<List<LogEntry>> {
   @override
   List<LogEntry> build() {
     ref.keepAlive();
-    ref.onDispose(() => _sink?.close());
+    ref.onDispose(close);
     return const [];
+  }
+
+  Future<void> close() async {
+    final sink = _sink;
+    _sink = null;
+    _sinkDay = null;
+    if (sink == null) return;
+    await sink.flush();
+    await sink.close();
   }
 
   void log(LogLevel level, String source, String message, {String? deviceId}) {

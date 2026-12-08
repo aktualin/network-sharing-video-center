@@ -58,8 +58,8 @@ void main() {
       remote.dispose();
       await serverA.read(serverServiceProvider).stop();
       await serverB.read(serverServiceProvider).stop();
-      serverA.dispose();
-      serverB.dispose();
+      await disposeTestContainer(serverA);
+      await disposeTestContainer(serverB);
       await dirA.delete(recursive: true);
       await dirB.delete(recursive: true);
     });

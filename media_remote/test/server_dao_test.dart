@@ -90,6 +90,19 @@ void main() {
     expect(rows.first.pin, '5678');
   });
 
+  test('upsert bersamaan untuk server yang sama tidak membuat duplikat', () async {
+    final now = DateTime.now();
+    final ids = await Future.wait([
+      dao.upsert(SavedServer(host: '10.0.0.6', port: 45678, name: 'A', createdAt: now)),
+      dao.upsert(SavedServer(host: '10.0.0.6', port: 45678, name: 'B', createdAt: now)),
+    ]);
+
+    expect(ids[0], ids[1]);
+    final rows = await dao.listAll();
+    expect(rows, hasLength(1));
+    expect(rows.single.name, anyOf('A', 'B'));
+  });
+
   test('deleteByHostPort menghapus baris sesuai kunci', () async {
     final now = DateTime.now();
     await dao.upsert(SavedServer(host: 'h1', port: 1, createdAt: now));

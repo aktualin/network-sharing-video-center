@@ -91,7 +91,7 @@ void main() {
       hp.dispose();
     }
     await server.read(serverRuntimeProvider).stop();
-    server.dispose();
+    await disposeTestContainer(server);
     await dir.delete(recursive: true);
   });
 
