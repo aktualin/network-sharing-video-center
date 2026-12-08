@@ -211,6 +211,8 @@ class UploadService {
     String? checksumField;
     var chainRequested = false;
     var fileSeen = false;
+    var missingFileName = false;
+    var unsupportedType = false;
     // Hash dihitung saat byte ditulis — tidak perlu membaca berkas ulang.
     final hash = Sha256Accumulator();
 
@@ -236,24 +238,17 @@ class UploadService {
 
         final raw = data.filename;
         if (raw == null || raw.trim().isEmpty) {
-          return Response.badRequest(
-            body: jsonEncode({'ok': false, 'error': 'filename_required'}),
-            headers: {'content-type': 'application/json'},
-          );
+          missingFileName = true;
+          await data.part.drain<void>();
+          continue;
         }
         rawName = raw;
 
         final safeName = FileStore.sanitizeFileName(raw);
         if (!FileStore.isAllowed(safeName)) {
-          return Response(
-            415,
-            body: jsonEncode({
-              'ok': false,
-              'error': 'unsupported_type',
-              'allowed': FileStore.allowedExtensions.toList()..sort(),
-            }),
-            headers: {'content-type': 'application/json'},
-          );
+          unsupportedType = true;
+          await data.part.drain<void>();
+          continue;
         }
 
         fileId = _uuid.v4();
@@ -292,6 +287,25 @@ class UploadService {
       _log.error(LogSource.upload, 'upload gagal: $e');
       return Response.internalServerError(
         body: jsonEncode({'ok': false, 'error': 'internal'}),
+        headers: {'content-type': 'application/json'},
+      );
+    }
+
+    if (missingFileName) {
+      return Response.badRequest(
+        body: jsonEncode({'ok': false, 'error': 'filename_required'}),
+        headers: {'content-type': 'application/json'},
+      );
+    }
+
+    if (unsupportedType) {
+      return Response(
+        415,
+        body: jsonEncode({
+          'ok': false,
+          'error': 'unsupported_type',
+          'allowed': FileStore.allowedExtensions.toList()..sort(),
+        }),
         headers: {'content-type': 'application/json'},
       );
     }

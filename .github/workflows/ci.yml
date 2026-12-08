@@ -58,7 +58,7 @@ jobs:
         if: runner.os == 'Linux' && matrix.package == 'media_server'
         run: |
           sudo apt-get update
-          sudo apt-get install -y pkg-config libgtk-3-dev libx11-dev libxi-dev
+          sudo apt-get install -y pkg-config libgtk-3-dev libx11-dev libxi-dev xvfb
 
       - uses: subosito/flutter-action@v2
         with:
@@ -73,8 +73,12 @@ jobs:
 
       # `shared/` tidak punya folder test/ — `flutter test` di sana gagal
       # dengan "Test directory not found".
+      - name: flutter test (Ubuntu headless)
+        if: runner.os == 'Linux' && matrix.package == 'media_server'
+        run: xvfb-run -a flutter test
+
       - name: flutter test
-        if: matrix.package != 'shared'
+        if: matrix.package != 'shared' && (runner.os != 'Linux' || matrix.package != 'media_server')
         run: flutter test
 
   load:

@@ -103,7 +103,8 @@ Runs on every push/PR. `verify` job = matrix `ubuntu-latest` /
 `shared` — it has no `test/` dir). The `load` job runs `tools/verify.sh` on
 **macOS Apple Silicon** because `tools/load_test.sh` builds `headless_server`
 for macOS. Ubuntu `media_server` installs `pkg-config` and the GTK 3, X11, and
-Xi development packages required by Flutter native assets.
+Xi development packages required by Flutter native assets, plus Xvfb for
+headless widget tests.
 
 There is **no iOS job**: `media_remote` has no `ios/` platform folder. Adding
 one means a new platform target plus iOS screen capture / foreground service —

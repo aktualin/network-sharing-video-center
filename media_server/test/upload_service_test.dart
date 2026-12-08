@@ -266,6 +266,8 @@ void main() {
             );
       final sent = await res.send();
       expect(sent.statusCode, 415);
+      final body = jsonDecode(await sent.stream.bytesToString());
+      expect(body['error'], 'unsupported_type');
     });
 
     test('daftar file bisa diambil dan dihapus oleh operator', () async {
