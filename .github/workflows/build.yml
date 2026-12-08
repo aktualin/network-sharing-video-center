@@ -16,7 +16,12 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+  # false: jangan pernah membatalkan run yang sedang berjalan (push ke main /
+  # workflow_dispatch). cancel-in-progress: true pada ref non-tag memanggil
+  # SIGTERM ke proses `flutter build` -> gradle exit 143 + "The operation was
+  # canceled." (lihat issue actions/runner-images#13263). Job `release` tetap
+  # punya group concurrency sendiri (publish-release-<tag>, cancel: false).
+  cancel-in-progress: false
 
 env:
   FLUTTER_VERSION: '3.47.6'

@@ -1832,3 +1832,14 @@ semua HP (tetap ditampilkan bersama IP:port).
   false` — satu penulis per rilis, upload aset tidak terpotong.
 - `git tag -f latest` kini menetapkan identitas bot sebelum push tag.
 - Notifikasi Telegram menghitung `release: skipped` sebagai bukan kegagalan.
+- **Perbaikan error build CI `assembleRelease` exit 143 + "The operation was
+  canceled." (8 Des 2026):** workflow-level `concurrency` di
+  `.github/workflows/build.yml` diubah dari
+  `cancel-in-progress: ${{ github.ref_type != 'tag' }}` → `false`. Akar: run
+  sebelumnya di-cancel (SIGTERM ke proses `flutter build`/gradle) oleh run baru
+  yang memakai group yang sama (`${{ github.workflow }}-${{ github.ref }}`) —
+  konsisten dengan akar penyebab issue `actions/runner-images#13263` (bukan OOM,
+  bukan timeout). Workflow `build` tidak punya trigger `pull_request`, jadi
+  auto-cancel tidak punya fungsi sah di sini; job `release` tetap dilindungi
+  group concurrency sendiri (`publish-release-<tag>`, `cancel-in-progress:
+  false`).
