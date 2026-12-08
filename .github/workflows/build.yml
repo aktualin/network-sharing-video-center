@@ -210,14 +210,21 @@ jobs:
           path: media_server/build/macos/Build/Products/Release/media_server.app
           if-no-files-found: error
 
-  # main / manual -> rilis bergulir "latest" (file ditimpa tiap build).
-  # tag v*        -> rilis bernomor versi.
+  # main / manual (dari main) -> rilis bergulir "latest" (file ditimpa tiap build).
+  # tag v*                     -> rilis bernomor versi.
+  # Hanya main/tag yang boleh menulis ke halaman Releases, supaya
+  # `workflow_dispatch` dari branch fitur tidak menimpa rilis "latest".
   release:
     name: Publish GitHub Release
     needs: [build-android, build-windows]
+    if: github.ref_type == 'tag' || github.ref_name == 'main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    # Satu penulis per rilis; jangan pernah batalkan di tengah upload aset.
+    concurrency:
+      group: publish-release-${{ github.ref_type == 'tag' && github.ref_name || 'latest' }}
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
 
@@ -238,10 +245,13 @@ jobs:
       - name: Pindahkan tag latest ke commit ini
         if: github.ref_type != 'tag'
         run: |
+          set -euo pipefail
+          git config user.name  'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
           git tag -f latest
           git push -f origin refs/tags/latest
 
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'latest' }}
           name: ${{ github.ref_type == 'tag' && github.ref_name || 'Build terbaru (main)' }}
@@ -284,7 +294,7 @@ jobs:
             echo "::warning::Secret Telegram belum diisi, notifikasi dilewati."; exit 0
           fi
           icon() { case "$1" in success) echo "✅";; skipped) echo "⏭";; cancelled) echo "⛔";; *) echo "❌";; esac; }
-          if [ "$ANDROID" = success ] && [ "$WINDOWS" = success ] && [ "$RELEASE" = success ]; then
+          if [ "$ANDROID" = success ] && [ "$WINDOWS" = success ] && { [ "$RELEASE" = success ] || [ "$RELEASE" = skipped ]; }; then
             title="✅ NSVC build BERHASIL"
           else
             title="❌ NSVC build GAGAL"

@@ -1815,3 +1815,20 @@ semua HP (tetap ditampilkan bersama IP:port).
 | E2E menangkap bug lama (rename me-restart server) | dicek: mengembalikan perilaku lama → 5 test gagal |
 | mDNS di jaringan nyata menampilkan nama baru | **TIDAK TERUJI** — plugin `nsd` tidak ada di test host |
 | Uji manual PC Windows + HP Android fisik | **TIDAK TERUJI** |
+
+## Rilis CI (8 Des 2026)
+
+- `.github/workflows/build.yml` job `release` sudah menerbitkan halaman
+  Releases persis seperti yang diinginkan: `main`/`workflow_dispatch` dari
+  `main` → rilis bergulir **`latest`** ("Build terbaru (main)", `prerelease`),
+  tag `v*` → rilis bernomor. Aset: `NSVC-Remote-android.apk`,
+  `NSVC-Remote-android.aab`, `NSVC-Server-Setup.exe`,
+  `NSVC-Server-windows-x64.zip`.
+- Perbaikan: `softprops/action-gh-release` dinaikkan `v2` → `v3` (v2.6.2
+  memakai Node 20 yang sudah deprecated di runner GitHub sejak Sep 2025).
+- Job `release` diberi `if: github.ref_type == 'tag' || github.ref_name == 'main'`
+  supaya `workflow_dispatch` dari branch fitur tidak menimpa rilis `latest`.
+- Ditambah `concurrency: publish-release-<tag>` dengan `cancel-in-progress:
+  false` — satu penulis per rilis, upload aset tidak terpotong.
+- `git tag -f latest` kini menetapkan identitas bot sebelum push tag.
+- Notifikasi Telegram menghitung `release: skipped` sebagai bukan kegagalan.
